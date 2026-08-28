@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- PyTorch as a runtime dependency for the native tensor implementation
+
 ### Changed
 
 - Raise the minimum supported Python version to 3.11.5 to support security updates

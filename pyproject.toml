@@ -37,6 +37,7 @@ dependencies = [
     "scipy",
     "matplotlib",
     "safetensors",
+    "torch",
     "tqdm",
 ]
 
