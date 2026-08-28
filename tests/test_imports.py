@@ -83,6 +83,7 @@ def test_data_namespace():
     from latents import data
 
     # Check that data classes are in the namespace of data
+    assert "GroupLayout" in dir(data)
     assert "ObsStatic" in dir(data)
     assert "ObsTimeSeries" in dir(data)
 

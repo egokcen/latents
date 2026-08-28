@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - PyTorch as a runtime dependency for the native tensor implementation
+- `GroupLayout` for validated feature-last tensor grouping
 
 ### Changed
 
