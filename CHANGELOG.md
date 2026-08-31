@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - PyTorch as a runtime dependency for the native tensor implementation
 - `GroupLayout` for validated feature-last tensor grouping
+- `DiagonalGaussianPosterior` for independent Gaussian posterior statistics
+- `FullCovarianceGaussianPosterior` for Gaussian covariance statistics
+- `GammaPosterior` for reusable Gamma posterior parameters and statistics
+- `GaussianObservationParams` for concrete linear-Gaussian model parameters
+- Conditional Gaussian observation likelihoods backed by PyTorch distributions
 
 ### Changed
 

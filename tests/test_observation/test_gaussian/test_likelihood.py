@@ -1,0 +1,173 @@
+"""Test conditional likelihood functions for Gaussian observations."""
+
+import pytest
+import torch
+import torch.nn.functional as F
+
+from latents.observation.gaussian import (
+    GaussianObservationParams,
+    conditional_distribution,
+    conditional_mean,
+)
+
+
+def make_params(*, dtype: torch.dtype = torch.float64) -> GaussianObservationParams:
+    """Construct deterministic parameters for focused likelihood tests."""
+    return GaussianObservationParams(
+        loading=torch.tensor(
+            [
+                [1.0, 0.5, -0.5],
+                [-0.25, 2.0, 0.75],
+                [0.5, -1.0, 1.25],
+                [1.5, 0.25, -0.75],
+            ],
+            dtype=dtype,
+        ),
+        offset=torch.tensor([0.5, -1.0, 1.5, 0.0], dtype=dtype),
+        noise_precision=torch.tensor([2.0, 4.0, 1.0, 0.5], dtype=dtype),
+    )
+
+
+class TestConditionalMean:
+    """Tests for mapping latent variables into observation space."""
+
+    @pytest.mark.parametrize("leading_shape", [(), (5,), (2, 4)])
+    def test_matches_linear_mapping(self, leading_shape: tuple[int, ...]) -> None:
+        """Conditional means support unbatched and batched latent variables."""
+        params = make_params()
+        latent_variables = torch.arange(
+            3 * torch.Size(leading_shape).numel(),
+            dtype=torch.float64,
+        ).reshape(*leading_shape, 3)
+
+        actual = conditional_mean(latent_variables, params)
+        expected = latent_variables @ params.loading.mT + params.offset
+
+        assert actual.shape == (*leading_shape, params.observation_dim)
+        torch.testing.assert_close(actual, expected)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """Conditional means preserve the shared input dtype and device."""
+        params = make_params(dtype=dtype)
+        latent_variables = torch.ones(4, params.latent_dim, dtype=dtype)
+
+        mean = conditional_mean(latent_variables, params)
+
+        assert mean.dtype == dtype
+        assert mean.device == latent_variables.device
+
+    def test_rejects_invalid_params(self) -> None:
+        """Parameters must use the Gaussian observation value object."""
+        with pytest.raises(TypeError, match="GaussianObservationParams object"):
+            conditional_mean(torch.ones(3), object())  # type: ignore[arg-type]
+
+    def test_rejects_non_tensor_latent_variables(self) -> None:
+        """Latent variables must be provided as a tensor."""
+        with pytest.raises(
+            TypeError,
+            match=r"latent_variables must be a torch\.Tensor",
+        ):
+            conditional_mean([1.0, 2.0, 3.0], make_params())  # type: ignore[arg-type]
+
+    def test_rejects_nonfloating_latent_variables(self) -> None:
+        """Latent variables must use a floating-point dtype."""
+        with pytest.raises(TypeError, match="floating-point tensor"):
+            conditional_mean(torch.ones(3, dtype=torch.int64), make_params())
+
+    @pytest.mark.parametrize("shape", [(), (2,), (4, 2)])
+    def test_rejects_incompatible_latent_dimension(
+        self, shape: tuple[int, ...]
+    ) -> None:
+        """The final dimension must match the loading matrix latent dimension."""
+        with pytest.raises(ValueError, match="final dimension 3"):
+            conditional_mean(torch.ones(shape), make_params())
+
+    def test_rejects_mismatched_dtype(self) -> None:
+        """Latent variables and parameters must have the same dtype."""
+        with pytest.raises(ValueError, match="identical dtypes"):
+            conditional_mean(torch.ones(3, dtype=torch.float32), make_params())
+
+    def test_rejects_mismatched_device(self) -> None:
+        """Latent variables and parameters must reside on the same device."""
+        with pytest.raises(ValueError, match="same device"):
+            conditional_mean(
+                torch.ones(3, dtype=torch.float64, device="meta"), make_params()
+            )
+
+
+class TestConditionalDistribution:
+    """Tests for the native PyTorch conditional distribution adapter."""
+
+    def test_properties_match_model_parameters(self) -> None:
+        """Distribution moments follow the linear mean and noise precision."""
+        params = make_params()
+        latent_variables = torch.arange(12, dtype=torch.float64).reshape(4, 3)
+        distribution = conditional_distribution(latent_variables, params)
+        expected_mean = latent_variables @ params.loading.mT + params.offset
+        expected_variance = params.noise_precision.reciprocal().expand_as(expected_mean)
+
+        assert isinstance(distribution, torch.distributions.Independent)
+        assert distribution.batch_shape == torch.Size((4,))
+        assert distribution.event_shape == torch.Size((params.observation_dim,))
+        torch.testing.assert_close(distribution.mean, expected_mean)
+        torch.testing.assert_close(distribution.variance, expected_variance)
+
+    def test_log_prob_matches_pytorch_reference(self) -> None:
+        """Log probabilities agree with an independently constructed distribution."""
+        params = make_params()
+        latent_variables = torch.arange(12, dtype=torch.float64).reshape(4, 3)
+        observations = torch.arange(16, dtype=torch.float64).reshape(4, 4)
+        distribution = conditional_distribution(latent_variables, params)
+        expected_mean = latent_variables @ params.loading.mT + params.offset
+        reference = torch.distributions.Independent(
+            torch.distributions.Normal(
+                expected_mean,
+                params.noise_precision.rsqrt(),
+                validate_args=False,
+            ),
+            1,
+            validate_args=False,
+        )
+
+        actual = distribution.log_prob(observations)
+
+        assert actual.shape == (4,)
+        torch.testing.assert_close(actual, reference.log_prob(observations))
+
+    def test_log_prob_preserves_autograd(self) -> None:
+        """Log probabilities remain connected to all differentiable inputs."""
+        latent_variables = torch.randn(4, 3, dtype=torch.float64, requires_grad=True)
+        loading = torch.randn(4, 3, dtype=torch.float64, requires_grad=True)
+        offset = torch.randn(4, dtype=torch.float64, requires_grad=True)
+        raw_noise_precision = torch.randn(4, dtype=torch.float64, requires_grad=True)
+        noise_precision = F.softplus(raw_noise_precision) + 1e-6
+        params = GaussianObservationParams(
+            loading=loading,
+            offset=offset,
+            noise_precision=noise_precision,
+        )
+        observations = torch.randn(4, 4, dtype=torch.float64)
+
+        objective = (
+            conditional_distribution(latent_variables, params)
+            .log_prob(observations)
+            .sum()
+        )
+        gradients = torch.autograd.grad(
+            objective,
+            (latent_variables, loading, offset, raw_noise_precision),
+        )
+
+        assert all(torch.isfinite(gradient).all() for gradient in gradients)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """Distribution statistics preserve input dtype and device."""
+        params = make_params(dtype=dtype)
+        latent_variables = torch.ones(4, params.latent_dim, dtype=dtype)
+        distribution = conditional_distribution(latent_variables, params)
+
+        for statistic in (distribution.mean, distribution.variance):
+            assert statistic.dtype == dtype
+            assert statistic.device == latent_variables.device
