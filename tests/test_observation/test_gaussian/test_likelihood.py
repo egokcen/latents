@@ -11,7 +11,7 @@ from latents.observation.gaussian import (
 )
 
 
-def make_params(*, dtype: torch.dtype = torch.float64) -> GaussianObservationParams:
+def _make_params(*, dtype: torch.dtype = torch.float64) -> GaussianObservationParams:
     """Construct deterministic parameters for focused likelihood tests."""
     return GaussianObservationParams(
         loading=torch.tensor(
@@ -34,7 +34,7 @@ class TestConditionalMean:
     @pytest.mark.parametrize("leading_shape", [(), (5,), (2, 4)])
     def test_matches_linear_mapping(self, leading_shape: tuple[int, ...]) -> None:
         """Conditional means support unbatched and batched latent variables."""
-        params = make_params()
+        params = _make_params()
         latent_variables = torch.arange(
             3 * torch.Size(leading_shape).numel(),
             dtype=torch.float64,
@@ -49,7 +49,7 @@ class TestConditionalMean:
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
         """Conditional means preserve the shared input dtype and device."""
-        params = make_params(dtype=dtype)
+        params = _make_params(dtype=dtype)
         latent_variables = torch.ones(4, params.latent_dim, dtype=dtype)
 
         mean = conditional_mean(latent_variables, params)
@@ -68,12 +68,12 @@ class TestConditionalMean:
             TypeError,
             match=r"latent_variables must be a torch\.Tensor",
         ):
-            conditional_mean([1.0, 2.0, 3.0], make_params())  # type: ignore[arg-type]
+            conditional_mean([1.0, 2.0, 3.0], _make_params())  # type: ignore[arg-type]
 
     def test_rejects_nonfloating_latent_variables(self) -> None:
         """Latent variables must use a floating-point dtype."""
         with pytest.raises(TypeError, match="floating-point tensor"):
-            conditional_mean(torch.ones(3, dtype=torch.int64), make_params())
+            conditional_mean(torch.ones(3, dtype=torch.int64), _make_params())
 
     @pytest.mark.parametrize("shape", [(), (2,), (4, 2)])
     def test_rejects_incompatible_latent_dimension(
@@ -81,18 +81,18 @@ class TestConditionalMean:
     ) -> None:
         """The final dimension must match the loading matrix latent dimension."""
         with pytest.raises(ValueError, match="final dimension 3"):
-            conditional_mean(torch.ones(shape), make_params())
+            conditional_mean(torch.ones(shape), _make_params())
 
     def test_rejects_mismatched_dtype(self) -> None:
         """Latent variables and parameters must have the same dtype."""
         with pytest.raises(ValueError, match="identical dtypes"):
-            conditional_mean(torch.ones(3, dtype=torch.float32), make_params())
+            conditional_mean(torch.ones(3, dtype=torch.float32), _make_params())
 
     def test_rejects_mismatched_device(self) -> None:
         """Latent variables and parameters must reside on the same device."""
         with pytest.raises(ValueError, match="same device"):
             conditional_mean(
-                torch.ones(3, dtype=torch.float64, device="meta"), make_params()
+                torch.ones(3, dtype=torch.float64, device="meta"), _make_params()
             )
 
 
@@ -101,7 +101,7 @@ class TestConditionalDistribution:
 
     def test_properties_match_model_parameters(self) -> None:
         """Distribution moments follow the linear mean and noise precision."""
-        params = make_params()
+        params = _make_params()
         latent_variables = torch.arange(12, dtype=torch.float64).reshape(4, 3)
         distribution = conditional_distribution(latent_variables, params)
         expected_mean = latent_variables @ params.loading.mT + params.offset
@@ -115,7 +115,7 @@ class TestConditionalDistribution:
 
     def test_log_prob_matches_pytorch_reference(self) -> None:
         """Log probabilities agree with an independently constructed distribution."""
-        params = make_params()
+        params = _make_params()
         latent_variables = torch.arange(12, dtype=torch.float64).reshape(4, 3)
         observations = torch.arange(16, dtype=torch.float64).reshape(4, 4)
         distribution = conditional_distribution(latent_variables, params)
@@ -164,7 +164,7 @@ class TestConditionalDistribution:
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
         """Distribution statistics preserve input dtype and device."""
-        params = make_params(dtype=dtype)
+        params = _make_params(dtype=dtype)
         latent_variables = torch.ones(4, params.latent_dim, dtype=dtype)
         distribution = conditional_distribution(latent_variables, params)
 

@@ -11,6 +11,10 @@ from latents.distributions import (
     GammaPosterior,
 )
 
+PosteriorValue = (
+    DiagonalGaussianPosterior | FullCovarianceGaussianPosterior | GammaPosterior
+)
+
 
 @pytest.mark.parametrize(
     "posterior",
@@ -22,10 +26,12 @@ from latents.distributions import (
         GammaPosterior(shape=torch.ones(2), rate=torch.ones(2)),
     ],
 )
-def test_posterior_value_objects_use_identity_equality(posterior: object) -> None:
+def test_posterior_value_objects_use_identity_equality(
+    posterior: PosteriorValue,
+) -> None:
     """Equivalent posterior instances compare by identity rather than tensor values."""
     assert posterior == posterior
-    assert posterior != replace(posterior)  # type: ignore[type-var]
+    assert posterior != replace(posterior)
 
 
 class TestDiagonalGaussianPosterior:

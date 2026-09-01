@@ -6,7 +6,7 @@ import torch
 from latents.observation.gaussian import GaussianObservationParams
 
 
-def make_params(
+def _make_params(
     *,
     observation_dim: int = 5,
     latent_dim: int = 2,
@@ -41,17 +41,17 @@ class TestGaussianObservationParams:
 
     def test_dimensions_are_derived_from_loading(self) -> None:
         """Observation and latent dimensionalities follow the loading shape."""
-        params = make_params(observation_dim=7, latent_dim=3)
+        params = _make_params(observation_dim=7, latent_dim=3)
 
         assert params.observation_dim == 7
         assert params.latent_dim == 3
 
     def test_uses_identity_equality(self) -> None:
         """Equivalent parameter instances compare by identity."""
-        params = make_params()
+        params = _make_params()
 
         assert params == params
-        assert params != make_params()
+        assert params != _make_params()
 
     def test_construction_preserves_autograd(self) -> None:
         """Construction retains gradient connectivity for every parameter."""
@@ -77,7 +77,7 @@ class TestGaussianObservationParams:
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_parameters_preserve_dtype_and_device(self, dtype: torch.dtype) -> None:
         """All parameters retain their shared dtype and device."""
-        params = make_params(dtype=dtype)
+        params = _make_params(dtype=dtype)
 
         for parameter in (
             params.loading,

@@ -5,8 +5,10 @@ from latents.observation.gaussian.likelihood import (
     conditional_mean,
 )
 from latents.observation.gaussian.parameters import GaussianObservationParams
+from latents.observation.gaussian.priors import BayesianGaussianObservationPrior
 
 __all__ = [
+    "BayesianGaussianObservationPrior",
     "GaussianObservationParams",
     "conditional_distribution",
     "conditional_mean",
