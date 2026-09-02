@@ -2,7 +2,10 @@
 
 import torch
 
-from latents.observation.gaussian import BayesianGaussianObservationPosterior
+from latents.observation.gaussian import (
+    BayesianGaussianObservationPosterior,
+    GaussianLoadingPosterior,
+)
 from latents.state import StaticLatentPosterior
 
 
@@ -110,4 +113,147 @@ def update_latent_posterior(
     return StaticLatentPosterior(
         mean=mean,
         covariance_cholesky=covariance_cholesky,
+    )
+
+
+def update_loading_posterior(
+    observations: torch.Tensor,
+    observation_posterior: BayesianGaussianObservationPosterior,
+    latent_posterior: StaticLatentPosterior,
+) -> GaussianLoadingPosterior:
+    """Update the loading posterior for fixed latent and scalar posteriors.
+
+    This function performs the coordinate ascent variational inference update
+    for the grouped loading matrix without mutating any input.
+
+    Parameters
+    ----------
+    observations : Tensor of float, shape (n_samples, observation_dim)
+        Feature-last static observations.
+    observation_posterior : BayesianGaussianObservationPosterior
+        Current posterior providing the loading structure, Automatic Relevance
+        Determination parameters, offsets, and noise precisions.
+    latent_posterior : StaticLatentPosterior
+        Current posterior over the dataset-specific latent variables.
+
+    Returns
+    -------
+    GaussianLoadingPosterior
+        Updated posterior over the grouped loading matrix.
+
+    Raises
+    ------
+    TypeError
+        If an input has an incompatible type or `observations` is not a
+        floating-point tensor.
+    ValueError
+        If input shapes, dtypes, or devices are incompatible.
+
+    Notes
+    -----
+    Structurally inactive loading coordinates are excluded from each precision
+    system. A finite identity block makes the fixed-size system positive
+    definite, after which the returned posterior restores exact structural
+    zeros.
+    """
+    if not isinstance(observations, torch.Tensor):
+        msg = "observations must be a torch.Tensor."
+        raise TypeError(msg)
+    if not torch.is_floating_point(observations):
+        msg = "observations must be a floating-point tensor."
+        raise TypeError(msg)
+    if not isinstance(observation_posterior, BayesianGaussianObservationPosterior):
+        msg = (
+            "observation_posterior must be a "
+            "BayesianGaussianObservationPosterior object."
+        )
+        raise TypeError(msg)
+    if not isinstance(latent_posterior, StaticLatentPosterior):
+        msg = "latent_posterior must be a StaticLatentPosterior object."
+        raise TypeError(msg)
+    if observations.ndim != 2:
+        msg = "observations must have shape (n_samples, observation_dim)."
+        raise ValueError(msg)
+    if observations.shape[0] == 0:
+        msg = "observations must contain at least one sample."
+        raise ValueError(msg)
+    if observations.shape[1] != observation_posterior.observation_dim:
+        msg = (
+            "observations and observation_posterior must have the same observation_dim."
+        )
+        raise ValueError(msg)
+    if observations.shape[0] != latent_posterior.n_samples:
+        msg = "observations and latent_posterior must have the same n_samples."
+        raise ValueError(msg)
+    if observation_posterior.latent_dim != latent_posterior.latent_dim:
+        msg = "observation and latent posteriors must have the same latent_dim."
+        raise ValueError(msg)
+
+    loading = observation_posterior.loading
+    if observations.dtype != loading.mean.dtype:
+        msg = "observations and observation_posterior must have identical dtypes."
+        raise ValueError(msg)
+    if observations.device != loading.mean.device:
+        msg = "observations and observation_posterior must be on the same device."
+        raise ValueError(msg)
+    if latent_posterior.mean.dtype != observations.dtype:
+        msg = "observations and latent_posterior must have identical dtypes."
+        raise ValueError(msg)
+    if latent_posterior.mean.device != observations.device:
+        msg = "observations and latent_posterior must be on the same device."
+        raise ValueError(msg)
+
+    # Repeat each group-level ARD mean for the observation rows in that group.
+    # (n_groups, latent_dim) -> (observation_dim, latent_dim)
+    ard_mean = observation_posterior.ard.mean
+    observation_ard_mean = torch.cat(
+        tuple(
+            ard_mean[group_index].expand(group_dim, -1)
+            for group_index, group_dim in enumerate(observation_posterior.layout.dims)
+        ),
+        dim=0,
+    )
+    noise_precision = observation_posterior.noise_precision.mean
+
+    # Each observation row has its own posterior precision. The latent second
+    # moment is shared across those row-wise systems.
+    # (observation_dim, latent_dim) -> (observation_dim, latent_dim, latent_dim)
+    posterior_precision = torch.diag_embed(observation_ard_mean) + (
+        noise_precision[:, None, None] * latent_posterior.summed_second_moment
+    )
+
+    observation_mask = loading.observation_loading_mask
+    # Remove active-inactive couplings, then give inactive coordinates an
+    # independent unit precision so every fixed-size system remains finite.
+    # (observation_dim, latent_dim) -> (observation_dim, latent_dim, latent_dim)
+    matrix_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+    masked_precision = torch.where(
+        matrix_mask,
+        posterior_precision,
+        torch.zeros_like(posterior_precision),
+    ) + torch.diag_embed((~observation_mask).to(dtype=observations.dtype))
+    precision_cholesky = torch.linalg.cholesky(masked_precision)
+
+    centered_observations = observations - observation_posterior.offset.mean
+    # (observation_dim, n_samples) x (n_samples, latent_dim)
+    # -> (observation_dim, latent_dim)
+    observation_latent_cross = centered_observations.mT @ latent_posterior.mean
+    mean = noise_precision[:, None] * torch.cholesky_solve(
+        observation_latent_cross.unsqueeze(-1),
+        precision_cholesky,
+    ).squeeze(-1)
+
+    covariance = torch.cholesky_inverse(precision_cholesky)
+    covariance = 0.5 * (covariance + covariance.mT)
+    covariance_factor = torch.linalg.cholesky(covariance)
+
+    # The working solution still contains the artificial inactive identity
+    # block. GaussianLoadingPosterior applies the group mask to the mean and
+    # both latent dimensions of each covariance factor, restoring exact
+    # structural zeros and zero gradients.
+    return GaussianLoadingPosterior(
+        layout=observation_posterior.layout,
+        mean=mean,
+        covariance_factor=covariance_factor,
+        loading_mask=loading.loading_mask,
     )
