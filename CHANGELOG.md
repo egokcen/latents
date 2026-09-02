@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GaussianObservationParams` for concrete linear-Gaussian model parameters
 - Conditional Gaussian observation likelihoods backed by PyTorch distributions
 - Homogeneous and structured Bayesian Gaussian observation priors
+- `GaussianLoadingPosterior` with exact structural loading masks
+- `BayesianGaussianObservationPosterior` for composed parameter posteriors
 
 ### Changed
 

@@ -1,0 +1,597 @@
+"""Test posterior distributions for Gaussian observation models."""
+
+from dataclasses import replace
+
+import pytest
+import torch
+
+from latents.data import GroupLayout
+from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
+from latents.observation.gaussian import (
+    BayesianGaussianObservationPosterior,
+    GaussianLoadingPosterior,
+    GaussianObservationParams,
+)
+
+
+def _make_loading_posterior(
+    *,
+    dtype: torch.dtype = torch.float32,
+) -> GaussianLoadingPosterior:
+    """Construct a masked loading posterior for focused tests."""
+    mean = torch.arange(1, 10, dtype=dtype).reshape(3, 3)
+
+    # Each 3 x 3 lower-triangular matrix is a covariance factor for one loading
+    # row. The first two rows belong to group 0; the third belongs to group 1.
+    # covariance_factor: (observation_dim=3, latent_dim=3, latent_dim=3)
+    covariance_factor = torch.tensor(
+        [
+            [[1.0, 0.0, 0.0], [0.5, 2.0, 0.0], [0.25, 0.75, 3.0]],
+            [[1.5, 0.0, 0.0], [0.4, 2.5, 0.0], [0.2, 0.6, 3.5]],
+            [[2.0, 0.0, 0.0], [0.3, 3.0, 0.0], [0.1, 0.5, 4.0]],
+        ],
+        dtype=dtype,
+    )
+    return GaussianLoadingPosterior(
+        layout=GroupLayout((2, 1)),
+        mean=mean,
+        covariance_factor=covariance_factor,
+        loading_mask=torch.tensor([[True, False, True], [False, True, True]]),
+    )
+
+
+def _make_observation_posterior(
+    *,
+    dtype: torch.dtype = torch.float32,
+) -> BayesianGaussianObservationPosterior:
+    """Construct a Bayesian observation posterior for focused tests."""
+    return BayesianGaussianObservationPosterior(
+        loading=_make_loading_posterior(dtype=dtype),
+        ard=GammaPosterior(
+            shape=torch.tensor([[2.0, 9.0, 3.0], [8.0, 4.0, 5.0]], dtype=dtype),
+            rate=torch.tensor([[1.0, 3.0, 1.5], [4.0, 2.0, 2.5]], dtype=dtype),
+        ),
+        offset=DiagonalGaussianPosterior(
+            mean=torch.tensor([0.5, -0.5, 1.0], dtype=dtype),
+            std=torch.tensor([0.2, 0.3, 0.4], dtype=dtype),
+        ),
+        noise_precision=GammaPosterior(
+            shape=torch.tensor([3.0, 4.0, 5.0], dtype=dtype),
+            rate=torch.tensor([1.5, 2.0, 2.5], dtype=dtype),
+        ),
+    )
+
+
+class TestGaussianLoadingPosterior:
+    """Tests for masked Gaussian loading posteriors."""
+
+    def test_derives_dimensions_and_expands_group_mask(self) -> None:
+        """Dimensions and observation-level activity follow the group layout."""
+        posterior = _make_loading_posterior()
+        expected_mask = torch.tensor(
+            [[True, False, True], [True, False, True], [False, True, True]]
+        )
+
+        assert posterior.observation_dim == 3
+        assert posterior.latent_dim == 3
+        assert torch.equal(posterior.observation_loading_mask, expected_mask)
+
+    def test_zeros_inactive_means_and_factor_rows_and_columns(self) -> None:
+        """Structural masks normalize inactive posterior entries to zero."""
+        posterior = _make_loading_posterior()
+        observation_mask = posterior.observation_loading_mask
+        factor_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+
+        # Masking inserts literal zeros, so these structural constraints are exact
+        # rather than approximate floating-point comparisons.
+        assert torch.count_nonzero(posterior.mean[~observation_mask]) == 0
+        assert torch.count_nonzero(posterior.covariance_factor[~factor_mask]) == 0
+        torch.testing.assert_close(
+            posterior.mean[observation_mask],
+            torch.arange(1, 10, dtype=torch.float32).reshape(3, 3)[observation_mask],
+        )
+
+    def test_preserves_active_mean_and_factor_entries(self) -> None:
+        """Structural masking leaves active posterior parameters unchanged."""
+        mean = torch.arange(1.0, 10.0).reshape(3, 3)
+        covariance_factor = torch.tril(torch.arange(1.0, 28.0).reshape(3, 3, 3))
+        posterior = GaussianLoadingPosterior(
+            layout=GroupLayout((2, 1)),
+            mean=mean,
+            covariance_factor=covariance_factor,
+            loading_mask=torch.tensor(
+                [[True, False, True], [False, True, True]],
+            ),
+        )
+        observation_mask = posterior.observation_loading_mask
+        factor_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+
+        torch.testing.assert_close(
+            posterior.mean[observation_mask], mean[observation_mask]
+        )
+        torch.testing.assert_close(
+            posterior.covariance_factor[factor_mask], covariance_factor[factor_mask]
+        )
+
+    def test_covariance_and_second_moment_follow_masked_factor(self) -> None:
+        """Derived moments agree with independent tensor calculations."""
+        posterior = _make_loading_posterior()
+        expected_covariance = (
+            posterior.covariance_factor @ posterior.covariance_factor.mT
+        )
+        expected_second_moment = expected_covariance + (
+            posterior.mean.unsqueeze(-1) * posterior.mean.unsqueeze(-2)
+        )
+
+        torch.testing.assert_close(posterior.covariance, expected_covariance)
+        torch.testing.assert_close(posterior.second_moment, expected_second_moment)
+
+        # Any matrix entry involving an inactive latent variable must be exactly
+        # zero. The outer mask makes both covariance axes explicit.
+        observation_mask = posterior.observation_loading_mask
+        matrix_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+        assert torch.count_nonzero(posterior.covariance[~matrix_mask]) == 0
+        assert torch.count_nonzero(posterior.second_moment[~matrix_mask]) == 0
+
+    def test_masking_preserves_active_gradients_and_zeros_inactive_gradients(
+        self,
+    ) -> None:
+        """Posterior moments depend only on active mean and factor entries."""
+        mean = torch.arange(1.0, 10.0, dtype=torch.float64).reshape(3, 3)
+        mean.requires_grad_()
+        covariance_factor = torch.tril(
+            torch.arange(1.0, 28.0, dtype=torch.float64).reshape(3, 3, 3)
+        )
+        covariance_factor.requires_grad_()
+        posterior = GaussianLoadingPosterior(
+            layout=GroupLayout((2, 1)),
+            mean=mean,
+            covariance_factor=covariance_factor,
+            loading_mask=torch.tensor(
+                [[True, False, True], [False, True, True]],
+            ),
+        )
+
+        mean_gradient, factor_gradient = torch.autograd.grad(
+            posterior.mean.sum()
+            + posterior.covariance.sum()
+            + posterior.second_moment.sum(),
+            (mean, covariance_factor),
+        )
+        observation_mask = posterior.observation_loading_mask
+        factor_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+
+        # Boolean indexing isolates the inputs removed by torch.where. Exact zero
+        # counts verify that no gradient path survives through those branches.
+        assert torch.count_nonzero(mean_gradient[~observation_mask]) == 0
+        assert torch.count_nonzero(factor_gradient[~factor_mask]) == 0
+        assert torch.all(mean_gradient[observation_mask] != 0)
+        assert torch.all(factor_gradient[factor_mask] != 0)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """Posterior tensors and moments preserve input dtype and device."""
+        posterior = _make_loading_posterior(dtype=dtype)
+
+        for tensor in (
+            posterior.mean,
+            posterior.covariance_factor,
+            posterior.covariance,
+            posterior.second_moment,
+        ):
+            assert tensor.dtype == dtype
+            assert tensor.device.type == "cpu"
+        assert posterior.loading_mask.dtype == torch.bool
+        assert posterior.observation_loading_mask.device.type == "cpu"
+
+    def test_uses_identity_equality(self) -> None:
+        """Equivalent loading posteriors compare by identity."""
+        posterior = _make_loading_posterior()
+
+        assert posterior == posterior
+        assert posterior != replace(posterior)
+
+
+class TestGaussianLoadingPosteriorValidation:
+    """Tests for loading posterior structural invariants."""
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("mean", 1.0),
+            ("covariance_factor", 1.0),
+            ("loading_mask", 1.0),
+        ],
+    )
+    def test_rejects_non_tensor_parameters(self, field: str, value: object) -> None:
+        """Every posterior parameter must be a tensor."""
+        posterior = _make_loading_posterior()
+        parameters = {
+            "layout": posterior.layout,
+            "mean": posterior.mean,
+            "covariance_factor": posterior.covariance_factor,
+            "loading_mask": posterior.loading_mask,
+        }
+        parameters[field] = value
+
+        with pytest.raises(TypeError, match=f"{field} must be a torch.Tensor"):
+            GaussianLoadingPosterior(**parameters)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("field", ["mean", "covariance_factor"])
+    def test_rejects_nonfloating_parameters(self, field: str) -> None:
+        """Numerical posterior parameters must use floating-point dtypes."""
+        posterior = _make_loading_posterior()
+        parameters = {
+            "layout": posterior.layout,
+            "mean": posterior.mean,
+            "covariance_factor": posterior.covariance_factor,
+            "loading_mask": posterior.loading_mask,
+        }
+        parameters[field] = parameters[field].to(torch.int64)
+
+        with pytest.raises(TypeError, match=f"{field} must be a floating-point tensor"):
+            GaussianLoadingPosterior(**parameters)
+
+    @pytest.mark.parametrize(
+        ("field", "value", "match"),
+        [
+            ("mean", torch.ones(3), "mean must have shape"),
+            ("mean", torch.ones(2, 3), "mean must have shape"),
+            ("mean", torch.ones(3, 0), "at least one latent dimension"),
+            (
+                "covariance_factor",
+                torch.ones(3, 3),
+                "covariance_factor must have shape",
+            ),
+            (
+                "covariance_factor",
+                torch.ones(3, 2, 2),
+                "covariance_factor must have shape",
+            ),
+            (
+                "loading_mask",
+                torch.ones(3, 3, dtype=torch.bool),
+                "loading_mask must have shape",
+            ),
+            (
+                "loading_mask",
+                torch.ones(2, 2, dtype=torch.bool),
+                "loading_mask must have shape",
+            ),
+        ],
+    )
+    def test_rejects_incompatible_shapes(
+        self,
+        field: str,
+        value: torch.Tensor,
+        match: str,
+    ) -> None:
+        """Posterior tensors must match the layout and latent dimensionality."""
+        posterior = _make_loading_posterior()
+        parameters = {
+            "layout": posterior.layout,
+            "mean": posterior.mean,
+            "covariance_factor": posterior.covariance_factor,
+            "loading_mask": posterior.loading_mask,
+        }
+        parameters[field] = value
+
+        with pytest.raises(ValueError, match=match):
+            GaussianLoadingPosterior(**parameters)
+
+    def test_rejects_non_boolean_mask(self) -> None:
+        """The loading mask must have Boolean dtype."""
+        posterior = _make_loading_posterior()
+
+        with pytest.raises(TypeError, match="Boolean dtype"):
+            GaussianLoadingPosterior(
+                layout=posterior.layout,
+                mean=posterior.mean,
+                covariance_factor=posterior.covariance_factor,
+                loading_mask=posterior.loading_mask.to(torch.float32),
+            )
+
+    def test_rejects_mismatched_dtype(self) -> None:
+        """The loading mean and covariance factor must have one dtype."""
+        posterior = _make_loading_posterior()
+
+        with pytest.raises(ValueError, match="identical dtypes"):
+            GaussianLoadingPosterior(
+                layout=posterior.layout,
+                mean=posterior.mean,
+                covariance_factor=posterior.covariance_factor.to(torch.float64),
+                loading_mask=posterior.loading_mask,
+            )
+
+    @pytest.mark.parametrize("field", ["covariance_factor", "loading_mask"])
+    def test_rejects_mismatched_device(self, field: str) -> None:
+        """All posterior tensors must reside on the same device."""
+        posterior = _make_loading_posterior()
+        parameters = {
+            "layout": posterior.layout,
+            "mean": posterior.mean,
+            "covariance_factor": posterior.covariance_factor,
+            "loading_mask": posterior.loading_mask,
+        }
+        parameters[field] = parameters[field].to("meta")
+
+        with pytest.raises(ValueError, match="same device"):
+            GaussianLoadingPosterior(**parameters)
+
+    def test_rejects_invalid_layout(self) -> None:
+        """The posterior must carry validated group metadata."""
+        posterior = _make_loading_posterior()
+
+        with pytest.raises(TypeError, match="layout must be a GroupLayout"):
+            GaussianLoadingPosterior(
+                layout=(2, 1),  # type: ignore[arg-type]
+                mean=posterior.mean,
+                covariance_factor=posterior.covariance_factor,
+                loading_mask=posterior.loading_mask,
+            )
+
+
+class TestBayesianGaussianObservationPosterior:
+    """Tests for composed Bayesian Gaussian observation posteriors."""
+
+    def test_derives_layout_and_dimensions_from_loading(self) -> None:
+        """Structural metadata follows the loading posterior."""
+        posterior = _make_observation_posterior()
+
+        assert posterior.layout is posterior.loading.layout
+        assert posterior.observation_dim == 3
+        assert posterior.latent_dim == 3
+
+    def test_normalizes_inactive_ard_entries(self) -> None:
+        """Inactive ARD parameters become finite unit placeholders."""
+        posterior = _make_observation_posterior()
+        active_mask = posterior.loading.loading_mask
+
+        torch.testing.assert_close(
+            posterior.ard.shape,
+            torch.tensor([[2.0, 1.0, 3.0], [1.0, 4.0, 5.0]]),
+        )
+        torch.testing.assert_close(
+            posterior.ard.rate,
+            torch.tensor([[1.0, 1.0, 1.5], [1.0, 2.0, 2.5]]),
+        )
+        assert torch.all(posterior.ard.shape[~active_mask] == 1)
+        assert torch.all(posterior.ard.rate[~active_mask] == 1)
+
+    def test_inactive_ard_entries_have_zero_gradients(self) -> None:
+        """ARD statistics depend only on structurally active inputs."""
+        shape = torch.tensor(
+            [[2.0, 9.0, 3.0], [8.0, 4.0, 5.0]],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        rate = torch.tensor(
+            [[1.0, 3.0, 1.5], [4.0, 2.0, 2.5]],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        reference = _make_observation_posterior(dtype=torch.float64)
+        posterior = BayesianGaussianObservationPosterior(
+            loading=reference.loading,
+            ard=GammaPosterior(shape=shape, rate=rate),
+            offset=reference.offset,
+            noise_precision=reference.noise_precision,
+        )
+
+        shape_gradient, rate_gradient = torch.autograd.grad(
+            posterior.ard.mean.sum()
+            + posterior.ard.variance.sum()
+            + posterior.ard.expected_log.sum(),
+            (shape, rate),
+        )
+        active_mask = posterior.loading.loading_mask
+
+        # The inactive source entries feed constant torch.where branches, so no
+        # gradient path should remain through those positions.
+        assert torch.count_nonzero(shape_gradient[~active_mask]) == 0
+        assert torch.count_nonzero(rate_gradient[~active_mask]) == 0
+        assert torch.all(torch.isfinite(shape_gradient[active_mask]))
+        assert torch.all(torch.isfinite(rate_gradient[active_mask]))
+        assert torch.all(shape_gradient[active_mask] != 0)
+        assert torch.all(rate_gradient[active_mask] != 0)
+
+    def test_mean_parameters_uses_component_means(self) -> None:
+        """Posterior means form concrete Gaussian observation parameters."""
+        posterior = _make_observation_posterior()
+
+        params = posterior.mean_parameters
+
+        assert isinstance(params, GaussianObservationParams)
+        assert params.loading is posterior.loading.mean
+        assert params.offset is posterior.offset.mean
+        torch.testing.assert_close(
+            params.noise_precision,
+            posterior.noise_precision.mean,
+        )
+
+    def test_mean_parameters_preserves_autograd(self) -> None:
+        """Concrete posterior means remain connected to differentiable inputs."""
+        loading_mean = torch.arange(
+            1.0, 10.0, dtype=torch.float64, requires_grad=True
+        ).reshape(3, 3)
+        offset_mean = torch.tensor(
+            [0.5, -0.5, 1.0], dtype=torch.float64, requires_grad=True
+        )
+        noise_shape = torch.tensor(
+            [3.0, 4.0, 5.0], dtype=torch.float64, requires_grad=True
+        )
+        noise_rate = torch.tensor(
+            [1.5, 2.0, 2.5], dtype=torch.float64, requires_grad=True
+        )
+        posterior = BayesianGaussianObservationPosterior(
+            loading=GaussianLoadingPosterior(
+                layout=GroupLayout((2, 1)),
+                mean=loading_mean,
+                covariance_factor=torch.eye(3, dtype=torch.float64).expand(3, 3, 3),
+                loading_mask=torch.tensor(
+                    [[True, False, True], [False, True, True]],
+                ),
+            ),
+            ard=GammaPosterior(
+                shape=torch.ones(2, 3, dtype=torch.float64),
+                rate=torch.ones(2, 3, dtype=torch.float64),
+            ),
+            offset=DiagonalGaussianPosterior(
+                mean=offset_mean,
+                std=torch.ones(3, dtype=torch.float64),
+            ),
+            noise_precision=GammaPosterior(shape=noise_shape, rate=noise_rate),
+        )
+
+        params = posterior.mean_parameters
+        gradients = torch.autograd.grad(
+            params.loading.sum() + params.offset.sum() + params.noise_precision.sum(),
+            (loading_mean, offset_mean, noise_shape, noise_rate),
+        )
+        active_mask = posterior.loading.observation_loading_mask
+
+        # Loading normalization removes inactive entries before they reach the
+        # concrete mean parameters.
+        assert torch.count_nonzero(gradients[0][~active_mask]) == 0
+        assert torch.all(gradients[0][active_mask] != 0)
+        assert all(torch.isfinite(gradient).all() for gradient in gradients)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """All components and mean parameters preserve dtype and device."""
+        posterior = _make_observation_posterior(dtype=dtype)
+
+        for tensor in (
+            posterior.loading.mean,
+            posterior.ard.shape,
+            posterior.offset.mean,
+            posterior.noise_precision.shape,
+            posterior.mean_parameters.noise_precision,
+        ):
+            assert tensor.dtype == dtype
+            assert tensor.device.type == "cpu"
+
+    def test_uses_identity_equality(self) -> None:
+        """Equivalent observation posteriors compare by identity."""
+        posterior = _make_observation_posterior()
+
+        assert posterior == posterior
+        assert posterior != replace(posterior)
+
+
+class TestBayesianGaussianObservationPosteriorValidation:
+    """Tests for aggregate posterior compatibility."""
+
+    @pytest.mark.parametrize(
+        "field",
+        ["loading", "ard", "offset", "noise_precision"],
+    )
+    def test_rejects_invalid_component_types(self, field: str) -> None:
+        """Every field must contain its prescribed posterior type."""
+        posterior = _make_observation_posterior()
+        components = {
+            "loading": posterior.loading,
+            "ard": posterior.ard,
+            "offset": posterior.offset,
+            "noise_precision": posterior.noise_precision,
+        }
+        components[field] = object()
+
+        with pytest.raises(TypeError, match=f"{field} must be a"):
+            BayesianGaussianObservationPosterior(**components)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("field", "value", "match"),
+        [
+            (
+                "ard",
+                GammaPosterior(shape=torch.ones(1, 3), rate=torch.ones(1, 3)),
+                "ard must have shape",
+            ),
+            (
+                "ard",
+                GammaPosterior(shape=torch.ones(2, 2), rate=torch.ones(2, 2)),
+                "ard must have shape",
+            ),
+            (
+                "offset",
+                DiagonalGaussianPosterior(mean=torch.ones(2), std=torch.ones(2)),
+                "offset must have shape",
+            ),
+            (
+                "noise_precision",
+                GammaPosterior(shape=torch.ones(2), rate=torch.ones(2)),
+                "noise_precision must have shape",
+            ),
+        ],
+    )
+    def test_rejects_incompatible_shapes(
+        self,
+        field: str,
+        value: object,
+        match: str,
+    ) -> None:
+        """Component shapes must match the loading posterior structure."""
+        posterior = _make_observation_posterior()
+        components = {
+            "loading": posterior.loading,
+            "ard": posterior.ard,
+            "offset": posterior.offset,
+            "noise_precision": posterior.noise_precision,
+        }
+        components[field] = value
+
+        with pytest.raises(ValueError, match=match):
+            BayesianGaussianObservationPosterior(**components)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("field", ["ard", "offset", "noise_precision"])
+    def test_rejects_mismatched_dtype(self, field: str) -> None:
+        """All aggregate components must have the loading dtype."""
+        posterior = _make_observation_posterior()
+        components = {
+            "loading": posterior.loading,
+            "ard": posterior.ard,
+            "offset": posterior.offset,
+            "noise_precision": posterior.noise_precision,
+        }
+        if field == "offset":
+            value = posterior.offset
+            components[field] = DiagonalGaussianPosterior(
+                mean=value.mean.to(torch.float64),
+                std=value.std.to(torch.float64),
+            )
+        else:
+            value = posterior.ard if field == "ard" else posterior.noise_precision
+            components[field] = GammaPosterior(
+                shape=value.shape.to(torch.float64),
+                rate=value.rate.to(torch.float64),
+            )
+
+        with pytest.raises(ValueError, match="identical dtypes"):
+            BayesianGaussianObservationPosterior(**components)
+
+    @pytest.mark.parametrize("field", ["ard", "offset", "noise_precision"])
+    def test_rejects_mismatched_device(self, field: str) -> None:
+        """All aggregate components must reside on the loading device."""
+        posterior = _make_observation_posterior()
+        components = {
+            "loading": posterior.loading,
+            "ard": posterior.ard,
+            "offset": posterior.offset,
+            "noise_precision": posterior.noise_precision,
+        }
+        if field == "offset":
+            value = posterior.offset
+            components[field] = DiagonalGaussianPosterior(
+                mean=value.mean.to("meta"),
+                std=value.std.to("meta"),
+            )
+        else:
+            value = posterior.ard if field == "ard" else posterior.noise_precision
+            components[field] = GammaPosterior(
+                shape=value.shape.to("meta"),
+                rate=value.rate.to("meta"),
+            )
+
+        with pytest.raises(ValueError, match="same device"):
+            BayesianGaussianObservationPosterior(**components)
