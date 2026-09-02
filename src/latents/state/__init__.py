@@ -11,6 +11,7 @@ from latents.state.priors import (
     LatentsPriorStatic,
 )
 from latents.state.realizations import LatentsRealization
+from latents.state.static import StaticLatentPosterior
 
 __all__ = [
     "LatentsHyperPriorGP",
@@ -20,4 +21,5 @@ __all__ = [
     "LatentsPriorGP",
     "LatentsPriorStatic",
     "LatentsRealization",
+    "StaticLatentPosterior",
 ]

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Homogeneous and structured Bayesian Gaussian observation priors
 - `GaussianLoadingPosterior` with exact structural loading masks
 - `BayesianGaussianObservationPosterior` for composed parameter posteriors
+- `StaticLatentPosterior` for feature-last static latent-state posteriors
 
 ### Changed
 
