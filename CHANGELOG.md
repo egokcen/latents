@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BayesianGaussianObservationPosterior` for composed parameter posteriors
 - `StaticLatentPosterior` for feature-last static latent-state posteriors
 - `GFAVariationalState` for complete Group Factor Analysis variational iterates
+- Functional Group Factor Analysis update for static latent posteriors
 
 ### Changed
 
