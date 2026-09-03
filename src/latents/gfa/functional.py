@@ -2,10 +2,12 @@
 
 import torch
 
+from latents.distributions import GammaPosterior
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     GaussianLoadingPosterior,
 )
+from latents.observation.gaussian.priors import BayesianGaussianObservationPrior
 from latents.state import StaticLatentPosterior
 
 
@@ -256,4 +258,92 @@ def update_loading_posterior(
         mean=mean,
         covariance_factor=covariance_factor,
         loading_mask=loading.loading_mask,
+    )
+
+
+def update_ard_posterior(
+    loading_posterior: GaussianLoadingPosterior,
+    observation_prior: BayesianGaussianObservationPrior,
+) -> GammaPosterior:
+    """Update the Automatic Relevance Determination posterior.
+
+    Parameters
+    ----------
+    loading_posterior : GaussianLoadingPosterior
+        Current posterior over the grouped loading matrix.
+    observation_prior : BayesianGaussianObservationPrior
+        Prior providing the Automatic Relevance Determination (ARD) shape and
+        rate parameters.
+
+    Returns
+    -------
+    GammaPosterior
+        Updated ARD posterior with shape `(n_groups, latent_dim)`.
+
+    Raises
+    ------
+    TypeError
+        If either input has an incompatible type.
+    ValueError
+        If input layouts, latent dimensions, dtypes, or devices are
+        incompatible.
+
+    Notes
+    -----
+    The loading posterior mask is the structural authority for this numerical
+    update. The caller must verify once before fitting or resuming that the
+    prior and posterior masks describe the same model topology. Avoiding a
+    tensor-value comparison here prevents synchronization inside the repeated
+    coordinate update.
+
+    Structurally inactive entries are returned as finite unit-shape,
+    unit-rate placeholders with zero gradients.
+    """
+    if not isinstance(loading_posterior, GaussianLoadingPosterior):
+        msg = "loading_posterior must be a GaussianLoadingPosterior object."
+        raise TypeError(msg)
+    if not isinstance(observation_prior, BayesianGaussianObservationPrior):
+        msg = "observation_prior must be a BayesianGaussianObservationPrior object."
+        raise TypeError(msg)
+    if loading_posterior.layout != observation_prior.layout:
+        msg = "loading_posterior and observation_prior must have identical layouts."
+        raise ValueError(msg)
+    if loading_posterior.latent_dim != observation_prior.latent_dim:
+        msg = "loading_posterior and observation_prior must have the same latent_dim."
+        raise ValueError(msg)
+    if loading_posterior.mean.dtype != observation_prior.ard_shape.dtype:
+        msg = "loading_posterior and observation_prior must have identical dtypes."
+        raise ValueError(msg)
+    if loading_posterior.mean.device != observation_prior.ard_shape.device:
+        msg = "loading_posterior and observation_prior must be on the same device."
+        raise ValueError(msg)
+
+    # The diagonal of each loading-row second moment is E[c_dj^2]. Sum those
+    # values over observation rows within each group.
+    # (observation_dim, latent_dim) -> (n_groups, latent_dim)
+    loading_second_moment = loading_posterior.second_moment.diagonal(
+        dim1=-2,
+        dim2=-1,
+    )
+    group_loading_energy = torch.stack(
+        tuple(
+            loading_second_moment[group_slice].sum(dim=0)
+            for group_slice in loading_posterior.layout.slices
+        )
+    )
+
+    # Every active ARD variable governs one coefficient per observation row in
+    # its group, contributing one half to the conjugate Gamma shape.
+    shape = torch.stack(
+        tuple(
+            observation_prior.ard_shape[group_index] + 0.5 * group_dim
+            for group_index, group_dim in enumerate(loading_posterior.layout.dims)
+        )
+    )
+    rate = observation_prior.ard_rate + 0.5 * group_loading_energy
+
+    active_mask = loading_posterior.loading_mask
+    return GammaPosterior(
+        shape=torch.where(active_mask, shape, torch.ones_like(shape)),
+        rate=torch.where(active_mask, rate, torch.ones_like(rate)),
     )

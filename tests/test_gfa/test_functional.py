@@ -5,9 +5,14 @@ import torch
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
-from latents.gfa.functional import update_latent_posterior, update_loading_posterior
+from latents.gfa.functional import (
+    update_ard_posterior,
+    update_latent_posterior,
+    update_loading_posterior,
+)
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
+    BayesianGaussianObservationPrior,
     GaussianLoadingPosterior,
 )
 from latents.state import StaticLatentPosterior
@@ -203,6 +208,64 @@ def _loading_update_for_gradcheck(
         latent_posterior,
     )
     return posterior.mean, posterior.covariance_factor
+
+
+def _make_observation_prior(
+    *,
+    layout: GroupLayout | None = None,
+    latent_dim: int = 2,
+    dtype: torch.dtype = torch.float64,
+    device: torch.device | str = "cpu",
+) -> BayesianGaussianObservationPrior:
+    """Construct an observation prior for functional-update tests."""
+    if layout is None:
+        layout = GroupLayout((3, 2))
+    group_latent_shape = (layout.n_groups, latent_dim)
+    observation_shape = (layout.dim,)
+    return BayesianGaussianObservationPrior(
+        layout=layout,
+        ard_shape=torch.full(group_latent_shape, 1.5, dtype=dtype, device=device),
+        ard_rate=torch.full(group_latent_shape, 0.75, dtype=dtype, device=device),
+        offset_precision=torch.ones(observation_shape, dtype=dtype, device=device),
+        noise_precision_shape=torch.ones(observation_shape, dtype=dtype, device=device),
+        noise_precision_rate=torch.ones(observation_shape, dtype=dtype, device=device),
+        loading_mask=torch.ones(group_latent_shape, dtype=torch.bool, device=device),
+    )
+
+
+def _ard_update_for_gradcheck(
+    loading_mean: torch.Tensor,
+    covariance_factor: torch.Tensor,
+    ard_shape: torch.Tensor,
+    ard_rate: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Expose differentiable ARD-update inputs to gradient checking."""
+    layout = GroupLayout((3, 2))
+    loading_posterior = GaussianLoadingPosterior(
+        layout=layout,
+        mean=loading_mean,
+        # Numerical perturbations must remain within the lower-triangular
+        # covariance-factor parameterization.
+        covariance_factor=torch.tril(covariance_factor),
+        loading_mask=torch.ones(
+            layout.n_groups,
+            loading_mean.shape[1],
+            dtype=torch.bool,
+            device=loading_mean.device,
+        ),
+    )
+    reference = _make_observation_prior()
+    observation_prior = BayesianGaussianObservationPrior(
+        layout=layout,
+        ard_shape=ard_shape,
+        ard_rate=ard_rate,
+        offset_precision=reference.offset_precision,
+        noise_precision_shape=reference.noise_precision_shape,
+        noise_precision_rate=reference.noise_precision_rate,
+        loading_mask=reference.loading_mask,
+    )
+    posterior = update_ard_posterior(loading_posterior, observation_prior)
+    return posterior.shape, posterior.rate
 
 
 class TestUpdateLatentPosterior:
@@ -673,4 +736,215 @@ class TestUpdateLoadingPosteriorValidation:
                 _make_observations(),
                 _make_observation_posterior(device=observation_device),
                 _make_latent_posterior(device=latent_device),
+            )
+
+
+class TestUpdateARDPosterior:
+    """Tests for the Automatic Relevance Determination coordinate update."""
+
+    def test_matches_independent_groupwise_calculation(self) -> None:
+        """Posterior shape and rate agree with direct grouped reductions."""
+        loading_posterior = _make_observation_posterior().loading
+        observation_prior = _make_observation_prior()
+
+        # Select E[c_dj^2] from each row-wise second-moment matrix, then sum
+        # over the 3 and 2 observation rows belonging to the two groups.
+        loading_squares = loading_posterior.second_moment.diagonal(
+            dim1=-2,
+            dim2=-1,
+        )
+        expected_energy = torch.stack(
+            (loading_squares[:3].sum(dim=0), loading_squares[3:].sum(dim=0))
+        )
+        expected_shape = observation_prior.ard_shape + torch.tensor(
+            [[1.5], [1.0]], dtype=torch.float64
+        )
+        expected_rate = observation_prior.ard_rate + 0.5 * expected_energy
+
+        posterior = update_ard_posterior(loading_posterior, observation_prior)
+
+        assert posterior.shape.shape == (2, 2)
+        torch.testing.assert_close(posterior.shape, expected_shape)
+        torch.testing.assert_close(posterior.rate, expected_rate)
+
+    def test_rate_includes_loading_uncertainty(self) -> None:
+        """Loading covariance contributes in addition to squared means."""
+        loading_posterior = _make_observation_posterior().loading
+        observation_prior = _make_observation_prior()
+        posterior = update_ard_posterior(loading_posterior, observation_prior)
+
+        squared_mean = loading_posterior.mean.square()
+        squared_mean_energy = torch.stack(
+            (squared_mean[:3].sum(dim=0), squared_mean[3:].sum(dim=0))
+        )
+        mean_only_rate = observation_prior.ard_rate + 0.5 * squared_mean_energy
+
+        assert torch.all(posterior.rate > mean_only_rate)
+
+    def test_uses_loading_mask_for_inactive_placeholders(self) -> None:
+        """The numerical update follows the loading posterior's structure."""
+        loading_mask = torch.tensor([[True, False], [True, True]])
+        loading_posterior = _make_observation_posterior(
+            loading_mask=loading_mask
+        ).loading
+        # A mismatched prior mask demonstrates that this low-level update does
+        # not compare mask values or use them as its structural authority.
+        observation_prior = _make_observation_prior()
+
+        posterior = update_ard_posterior(loading_posterior, observation_prior)
+
+        assert torch.all(posterior.shape[~loading_mask] == 1)
+        assert torch.all(posterior.rate[~loading_mask] == 1)
+        assert torch.all(posterior.shape[loading_mask] != 1)
+        assert torch.all(posterior.rate[loading_mask] != 1)
+
+    def test_inactive_inputs_have_zero_gradients(self) -> None:
+        """Inactive ARD statistics have no source-parameter gradient paths."""
+        layout = GroupLayout((3, 2))
+        loading_mask = torch.tensor([[True, False], [True, True]])
+        loading_mean = torch.tensor(
+            [
+                [0.8, -0.2],
+                [0.1, 0.5],
+                [-0.4, 0.3],
+                [0.6, 0.2],
+                [-0.1, 0.7],
+            ],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        covariance_factor = torch.eye(2, dtype=torch.float64).expand(5, 2, 2).clone()
+        covariance_factor.requires_grad_()
+        loading_posterior = GaussianLoadingPosterior(
+            layout=layout,
+            mean=loading_mean,
+            covariance_factor=covariance_factor,
+            loading_mask=loading_mask,
+        )
+        ard_shape = torch.full((2, 2), 1.5, dtype=torch.float64, requires_grad=True)
+        ard_rate = torch.full((2, 2), 0.75, dtype=torch.float64, requires_grad=True)
+        reference = _make_observation_prior()
+        observation_prior = BayesianGaussianObservationPrior(
+            layout=layout,
+            ard_shape=ard_shape,
+            ard_rate=ard_rate,
+            offset_precision=reference.offset_precision,
+            noise_precision_shape=reference.noise_precision_shape,
+            noise_precision_rate=reference.noise_precision_rate,
+            loading_mask=reference.loading_mask,
+        )
+
+        posterior = update_ard_posterior(loading_posterior, observation_prior)
+        gradients = torch.autograd.grad(
+            posterior.shape.sum() + posterior.rate.sum(),
+            (loading_mean, covariance_factor, ard_shape, ard_rate),
+        )
+        observation_mask = loading_posterior.observation_loading_mask
+        factor_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+
+        assert torch.count_nonzero(gradients[0][~observation_mask]) == 0
+        assert torch.count_nonzero(gradients[1][~factor_mask]) == 0
+        assert torch.count_nonzero(gradients[2][~loading_mask]) == 0
+        assert torch.count_nonzero(gradients[3][~loading_mask]) == 0
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """The update preserves the shared input dtype and device."""
+        posterior = update_ard_posterior(
+            _make_observation_posterior(dtype=dtype).loading,
+            _make_observation_prior(dtype=dtype),
+        )
+
+        assert posterior.shape.dtype == dtype
+        assert posterior.rate.dtype == dtype
+        assert posterior.shape.device.type == "cpu"
+        assert posterior.rate.device.type == "cpu"
+
+    def test_does_not_mutate_inputs(self) -> None:
+        """The functional update leaves every source tensor unchanged."""
+        loading_posterior = _make_observation_posterior().loading
+        observation_prior = _make_observation_prior()
+        source_tensors = (
+            loading_posterior.mean,
+            loading_posterior.covariance_factor,
+            observation_prior.ard_shape,
+            observation_prior.ard_rate,
+        )
+        original_values = tuple(tensor.clone() for tensor in source_tensors)
+
+        update_ard_posterior(loading_posterior, observation_prior)
+
+        for tensor, original in zip(source_tensors, original_values, strict=True):
+            torch.testing.assert_close(tensor, original)
+
+    def test_passes_autograd_gradcheck(self) -> None:
+        """ARD posterior parameters have correct local derivatives."""
+        loading_posterior = _make_observation_posterior().loading
+        observation_prior = _make_observation_prior()
+        inputs = (
+            loading_posterior.mean.detach().requires_grad_(),
+            loading_posterior.covariance_factor.detach().requires_grad_(),
+            observation_prior.ard_shape.detach().requires_grad_(),
+            observation_prior.ard_rate.detach().requires_grad_(),
+        )
+
+        assert torch.autograd.gradcheck(_ard_update_for_gradcheck, inputs)
+
+
+class TestUpdateARDPosteriorValidation:
+    """Tests for ARD-update input validation."""
+
+    @pytest.mark.parametrize(
+        ("field", "value", "match"),
+        [
+            ("loading_posterior", object(), "loading_posterior must be a"),
+            ("observation_prior", object(), "observation_prior must be a"),
+        ],
+    )
+    def test_rejects_invalid_input_types(
+        self,
+        field: str,
+        value: object,
+        match: str,
+    ) -> None:
+        """Both inputs must have their prescribed probabilistic types."""
+        inputs = {
+            "loading_posterior": _make_observation_posterior().loading,
+            "observation_prior": _make_observation_prior(),
+        }
+        inputs[field] = value
+
+        with pytest.raises(TypeError, match=match):
+            update_ard_posterior(**inputs)  # type: ignore[arg-type]
+
+    def test_rejects_mismatched_layout(self) -> None:
+        """The posterior and prior must describe the same groups."""
+        with pytest.raises(ValueError, match="identical layouts"):
+            update_ard_posterior(
+                _make_observation_posterior().loading,
+                _make_observation_prior(layout=GroupLayout((2, 3))),
+            )
+
+    def test_rejects_mismatched_latent_dimension(self) -> None:
+        """The posterior and prior must describe the same latent space."""
+        with pytest.raises(ValueError, match="same latent_dim"):
+            update_ard_posterior(
+                _make_observation_posterior().loading,
+                _make_observation_prior(latent_dim=3),
+            )
+
+    def test_rejects_mismatched_dtype(self) -> None:
+        """The posterior and prior must share one numerical dtype."""
+        with pytest.raises(ValueError, match="identical dtypes"):
+            update_ard_posterior(
+                _make_observation_posterior(dtype=torch.float32).loading,
+                _make_observation_prior(dtype=torch.float64),
+            )
+
+    def test_rejects_mismatched_device(self) -> None:
+        """The posterior and prior must reside on one device."""
+        with pytest.raises(ValueError, match="same device"):
+            update_ard_posterior(
+                _make_observation_posterior(device="meta").loading,
+                _make_observation_prior(),
             )
