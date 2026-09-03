@@ -9,6 +9,7 @@ from latents.gfa.functional import (
     update_ard_posterior,
     update_latent_posterior,
     update_loading_posterior,
+    update_noise_precision_posterior,
     update_offset_posterior,
 )
 from latents.observation.gaussian import (
@@ -312,6 +313,57 @@ def _offset_update_for_gradcheck(
         observation_prior,
     )
     return posterior.mean, posterior.std
+
+
+def _noise_precision_update_for_gradcheck(
+    observations: torch.Tensor,
+    loading_mean: torch.Tensor,
+    loading_covariance_factor: torch.Tensor,
+    offset_mean: torch.Tensor,
+    offset_std: torch.Tensor,
+    latent_mean: torch.Tensor,
+    latent_covariance_cholesky: torch.Tensor,
+    prior_shape: torch.Tensor,
+    prior_rate: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Expose differentiable noise-update inputs to gradient checking."""
+    observation_reference = _make_observation_posterior()
+    observation_posterior = BayesianGaussianObservationPosterior(
+        loading=GaussianLoadingPosterior(
+            layout=observation_reference.layout,
+            mean=loading_mean,
+            # Numerical perturbations must remain within the lower-triangular
+            # covariance-factor parameterization.
+            covariance_factor=torch.tril(loading_covariance_factor),
+            loading_mask=observation_reference.loading.loading_mask,
+        ),
+        ard=observation_reference.ard,
+        offset=DiagonalGaussianPosterior(mean=offset_mean, std=offset_std),
+        noise_precision=observation_reference.noise_precision,
+    )
+    latent_posterior = StaticLatentPosterior(
+        mean=latent_mean,
+        # Numerical perturbations must remain within the Cholesky
+        # parameterization used by the latent posterior.
+        covariance_cholesky=torch.tril(latent_covariance_cholesky),
+    )
+    prior_reference = _make_observation_prior()
+    observation_prior = BayesianGaussianObservationPrior(
+        layout=prior_reference.layout,
+        ard_shape=prior_reference.ard_shape,
+        ard_rate=prior_reference.ard_rate,
+        offset_precision=prior_reference.offset_precision,
+        noise_precision_shape=prior_shape,
+        noise_precision_rate=prior_rate,
+        loading_mask=prior_reference.loading_mask,
+    )
+    posterior = update_noise_precision_posterior(
+        observations,
+        observation_posterior,
+        latent_posterior,
+        observation_prior,
+    )
+    return posterior.shape, posterior.rate
 
 
 class TestUpdateLatentPosterior:
@@ -1284,3 +1336,337 @@ class TestUpdateOffsetPosteriorValidation:
 
         with pytest.raises(ValueError, match="same device"):
             update_offset_posterior(**inputs)  # type: ignore[arg-type]
+
+
+class TestUpdateNoisePrecisionPosterior:
+    """Tests for the observation-noise precision coordinate update."""
+
+    def test_matches_independent_scalar_calculation(self) -> None:
+        """Gamma parameters agree with direct scalar moment calculations."""
+        observations = _make_observations()
+        observation_posterior = _make_observation_posterior()
+        latent_posterior = _make_latent_posterior()
+        observation_prior = _make_observation_prior()
+        loading = observation_posterior.loading
+        offset = observation_posterior.offset
+        latent_covariance = (
+            latent_posterior.covariance_cholesky
+            @ latent_posterior.covariance_cholesky.mT
+        )
+
+        expected_error = observations.new_zeros(observation_posterior.observation_dim)
+        for observation_index in range(observation_posterior.observation_dim):
+            for sample_index in range(observations.shape[0]):
+                loading_mean = loading.mean[observation_index]
+                latent_mean = latent_posterior.mean[sample_index]
+                projection_mean = torch.dot(loading_mean, latent_mean)
+                loading_second_moment = (
+                    loading.covariance[observation_index]
+                    + loading_mean[:, None] * loading_mean[None, :]
+                )
+                latent_second_moment = (
+                    latent_covariance + latent_mean[:, None] * latent_mean[None, :]
+                )
+                projection_second_moment = torch.sum(
+                    loading_second_moment * latent_second_moment
+                )
+                expected_error[observation_index] += (
+                    (
+                        observations[sample_index, observation_index]
+                        - offset.mean[observation_index]
+                        - projection_mean
+                    ).square()
+                    + offset.variance[observation_index]
+                    + projection_second_moment
+                    - projection_mean.square()
+                )
+
+        expected_shape = (
+            observation_prior.noise_precision_shape + 0.5 * observations.shape[0]
+        )
+        expected_rate = observation_prior.noise_precision_rate + 0.5 * expected_error
+
+        posterior = update_noise_precision_posterior(
+            observations,
+            observation_posterior,
+            latent_posterior,
+            observation_prior,
+        )
+
+        assert posterior.shape.shape == (5,)
+        torch.testing.assert_close(posterior.shape, expected_shape)
+        torch.testing.assert_close(posterior.rate, expected_rate)
+
+    def test_rate_includes_all_posterior_uncertainties(self) -> None:
+        """Offset, loading, and latent uncertainty all increase the rate."""
+        observations = _make_observations()
+        observation_posterior = _make_observation_posterior()
+        latent_posterior = _make_latent_posterior()
+        observation_prior = _make_observation_prior()
+        loading = observation_posterior.loading
+        offset = observation_posterior.offset
+
+        mean_reconstruction = latent_posterior.mean @ loading.mean.mT
+        mean_only_error = (
+            (observations - offset.mean - mean_reconstruction).square().sum(dim=0)
+        )
+        offset_uncertainty = latent_posterior.n_samples * offset.variance
+        latent_covariance = (
+            latent_posterior.covariance_cholesky
+            @ latent_posterior.covariance_cholesky.mT
+        )
+        latent_uncertainty = latent_posterior.n_samples * torch.einsum(
+            "dij,ij->d",
+            loading.second_moment,
+            latent_covariance,
+        )
+        latent_mean_outer_sum = latent_posterior.mean.mT @ latent_posterior.mean
+        loading_uncertainty = torch.einsum(
+            "dij,ij->d",
+            loading.covariance,
+            latent_mean_outer_sum,
+        )
+
+        posterior = update_noise_precision_posterior(
+            observations,
+            observation_posterior,
+            latent_posterior,
+            observation_prior,
+        )
+
+        assert torch.all(offset_uncertainty > 0)
+        assert torch.all(latent_uncertainty > 0)
+        assert torch.all(loading_uncertainty > 0)
+        expected_rate = observation_prior.noise_precision_rate + 0.5 * (
+            mean_only_error
+            + offset_uncertainty
+            + latent_uncertainty
+            + loading_uncertainty
+        )
+        torch.testing.assert_close(posterior.rate, expected_rate)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """The update preserves the shared input dtype and device."""
+        posterior = update_noise_precision_posterior(
+            _make_observations(dtype=dtype),
+            _make_observation_posterior(dtype=dtype),
+            _make_latent_posterior(dtype=dtype),
+            _make_observation_prior(dtype=dtype),
+        )
+
+        assert posterior.shape.dtype == dtype
+        assert posterior.rate.dtype == dtype
+        assert posterior.shape.device.type == "cpu"
+        assert posterior.rate.device.type == "cpu"
+
+    def test_does_not_mutate_inputs(self) -> None:
+        """The functional update leaves every source tensor unchanged."""
+        observations = _make_observations()
+        observation_posterior = _make_observation_posterior()
+        latent_posterior = _make_latent_posterior()
+        observation_prior = _make_observation_prior()
+        source_tensors = (
+            observations,
+            observation_posterior.loading.mean,
+            observation_posterior.loading.covariance_factor,
+            observation_posterior.offset.mean,
+            observation_posterior.offset.std,
+            latent_posterior.mean,
+            latent_posterior.covariance_cholesky,
+            observation_prior.noise_precision_shape,
+            observation_prior.noise_precision_rate,
+        )
+        original_values = tuple(tensor.clone() for tensor in source_tensors)
+
+        update_noise_precision_posterior(
+            observations,
+            observation_posterior,
+            latent_posterior,
+            observation_prior,
+        )
+
+        for tensor, original in zip(source_tensors, original_values, strict=True):
+            torch.testing.assert_close(tensor, original)
+
+    def test_passes_autograd_gradcheck(self) -> None:
+        """Noise posterior parameters have correct local derivatives."""
+        observation_posterior = _make_observation_posterior()
+        latent_posterior = _make_latent_posterior()
+        observation_prior = _make_observation_prior()
+        inputs = (
+            _make_observations().requires_grad_(),
+            observation_posterior.loading.mean.detach().requires_grad_(),
+            observation_posterior.loading.covariance_factor.detach().requires_grad_(),
+            observation_posterior.offset.mean.detach().requires_grad_(),
+            observation_posterior.offset.std.detach().requires_grad_(),
+            latent_posterior.mean.detach().requires_grad_(),
+            latent_posterior.covariance_cholesky.detach().requires_grad_(),
+            observation_prior.noise_precision_shape.detach().requires_grad_(),
+            observation_prior.noise_precision_rate.detach().requires_grad_(),
+        )
+
+        assert torch.autograd.gradcheck(
+            _noise_precision_update_for_gradcheck,
+            inputs,
+        )
+
+
+class TestUpdateNoisePrecisionPosteriorValidation:
+    """Tests for observation-noise-update input validation."""
+
+    @pytest.mark.parametrize(
+        ("field", "value", "match"),
+        [
+            ("observations", object(), "observations must be a torch.Tensor"),
+            ("observation_posterior", object(), "observation_posterior must be a"),
+            ("latent_posterior", object(), "latent_posterior must be a"),
+            ("observation_prior", object(), "observation_prior must be a"),
+        ],
+    )
+    def test_rejects_invalid_input_types(
+        self,
+        field: str,
+        value: object,
+        match: str,
+    ) -> None:
+        """Every input must have its prescribed type."""
+        inputs = {
+            "observations": _make_observations(),
+            "observation_posterior": _make_observation_posterior(),
+            "latent_posterior": _make_latent_posterior(),
+            "observation_prior": _make_observation_prior(),
+        }
+        inputs[field] = value
+
+        with pytest.raises(TypeError, match=match):
+            update_noise_precision_posterior(**inputs)  # type: ignore[arg-type]
+
+    def test_rejects_non_floating_observations(self) -> None:
+        """Observation tensors must have a floating-point dtype."""
+        with pytest.raises(TypeError, match="floating-point tensor"):
+            update_noise_precision_posterior(
+                _make_observations().to(torch.int64),
+                _make_observation_posterior(),
+                _make_latent_posterior(),
+                _make_observation_prior(),
+            )
+
+    @pytest.mark.parametrize(
+        "observations",
+        [torch.ones(5), torch.ones(2, 3, 5)],
+    )
+    def test_rejects_non_matrix_observations(
+        self,
+        observations: torch.Tensor,
+    ) -> None:
+        """Observations must be a feature-last matrix."""
+        with pytest.raises(ValueError, match="n_samples, observation_dim"):
+            update_noise_precision_posterior(
+                observations,
+                _make_observation_posterior(dtype=observations.dtype),
+                _make_latent_posterior(dtype=observations.dtype),
+                _make_observation_prior(dtype=observations.dtype),
+            )
+
+    def test_rejects_empty_observations(self) -> None:
+        """At least one observation sample is required."""
+        with pytest.raises(ValueError, match="at least one sample"):
+            update_noise_precision_posterior(
+                torch.empty(0, 5),
+                _make_observation_posterior(dtype=torch.float32),
+                _make_latent_posterior(dtype=torch.float32),
+                _make_observation_prior(dtype=torch.float32),
+            )
+
+    def test_rejects_mismatched_observation_dimension(self) -> None:
+        """Data and observation parameters must share their feature dimension."""
+        with pytest.raises(ValueError, match="same observation_dim"):
+            update_noise_precision_posterior(
+                torch.ones(3, 4),
+                _make_observation_posterior(dtype=torch.float32),
+                _make_latent_posterior(dtype=torch.float32),
+                _make_observation_prior(dtype=torch.float32),
+            )
+
+    def test_rejects_mismatched_sample_count(self) -> None:
+        """Data and latent posterior must contain the same number of samples."""
+        with pytest.raises(ValueError, match="same n_samples"):
+            update_noise_precision_posterior(
+                _make_observations(),
+                _make_observation_posterior(),
+                _make_latent_posterior(n_samples=4),
+                _make_observation_prior(),
+            )
+
+    def test_rejects_mismatched_latent_dimension(self) -> None:
+        """Observation, latent, and prior objects must share a latent space."""
+        with pytest.raises(ValueError, match="same latent_dim"):
+            update_noise_precision_posterior(
+                _make_observations(),
+                _make_observation_posterior(),
+                _make_latent_posterior(latent_dim=3),
+                _make_observation_prior(),
+            )
+
+        with pytest.raises(ValueError, match="same latent_dim"):
+            update_noise_precision_posterior(
+                _make_observations(),
+                _make_observation_posterior(),
+                _make_latent_posterior(),
+                _make_observation_prior(latent_dim=3),
+            )
+
+    def test_rejects_mismatched_layout(self) -> None:
+        """Observation posterior and prior must describe the same groups."""
+        with pytest.raises(ValueError, match="identical layouts"):
+            update_noise_precision_posterior(
+                _make_observations(),
+                _make_observation_posterior(),
+                _make_latent_posterior(),
+                _make_observation_prior(layout=GroupLayout((2, 3))),
+            )
+
+    @pytest.mark.parametrize(
+        "field",
+        ["observations", "latent_posterior", "observation_prior"],
+    )
+    def test_rejects_mismatched_dtype(self, field: str) -> None:
+        """All numerical inputs must share one dtype."""
+        inputs = {
+            "observations": _make_observations(),
+            "observation_posterior": _make_observation_posterior(),
+            "latent_posterior": _make_latent_posterior(),
+            "observation_prior": _make_observation_prior(),
+        }
+        factories = {
+            "observations": lambda: _make_observations(dtype=torch.float32),
+            "latent_posterior": lambda: _make_latent_posterior(dtype=torch.float32),
+            "observation_prior": lambda: _make_observation_prior(dtype=torch.float32),
+        }
+        inputs[field] = factories[field]()
+
+        with pytest.raises(ValueError, match="identical dtypes"):
+            update_noise_precision_posterior(**inputs)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "field",
+        ["observations", "latent_posterior", "observation_prior"],
+    )
+    def test_rejects_mismatched_device(self, field: str) -> None:
+        """All numerical inputs must reside on one device."""
+        inputs = {
+            "observations": _make_observations(),
+            "observation_posterior": _make_observation_posterior(),
+            "latent_posterior": _make_latent_posterior(),
+            "observation_prior": _make_observation_prior(),
+        }
+        factories = {
+            "observations": lambda: _make_observations(device="meta"),
+            "latent_posterior": lambda: _make_latent_posterior(device="meta"),
+            "observation_prior": lambda: _make_observation_prior(device="meta"),
+        }
+        inputs[field] = factories[field]()
+
+        with pytest.raises(ValueError, match="same device"):
+            update_noise_precision_posterior(**inputs)  # type: ignore[arg-type]
