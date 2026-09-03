@@ -2,7 +2,7 @@
 
 import torch
 
-from latents.distributions import GammaPosterior
+from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     GaussianLoadingPosterior,
@@ -346,4 +346,121 @@ def update_ard_posterior(
     return GammaPosterior(
         shape=torch.where(active_mask, shape, torch.ones_like(shape)),
         rate=torch.where(active_mask, rate, torch.ones_like(rate)),
+    )
+
+
+def update_offset_posterior(
+    observations: torch.Tensor,
+    observation_posterior: BayesianGaussianObservationPosterior,
+    latent_posterior: StaticLatentPosterior,
+    observation_prior: BayesianGaussianObservationPrior,
+) -> DiagonalGaussianPosterior:
+    """Update the Gaussian observation-offset posterior.
+
+    This function performs the coordinate ascent variational inference update
+    for the independent observation offsets without mutating any input.
+
+    Parameters
+    ----------
+    observations : Tensor of float, shape (n_samples, observation_dim)
+        Feature-last static observations.
+    observation_posterior : BayesianGaussianObservationPosterior
+        Current posterior providing the loading and noise-precision moments.
+    latent_posterior : StaticLatentPosterior
+        Current posterior over the dataset-specific latent variables.
+    observation_prior : BayesianGaussianObservationPrior
+        Prior providing the observation-offset precisions.
+
+    Returns
+    -------
+    DiagonalGaussianPosterior
+        Updated posterior over the independent observation offsets.
+
+    Raises
+    ------
+    TypeError
+        If an input has an incompatible type or `observations` is not a
+        floating-point tensor.
+    ValueError
+        If input shapes, group layouts, dtypes, or devices are incompatible.
+
+    Notes
+    -----
+    The mean-field update uses the expected loading matrix, latent variables,
+    and observation-noise precisions. Loading and latent posterior uncertainty
+    contribute to other coordinate updates, but not to this conditional
+    posterior.
+    """
+    if not isinstance(observations, torch.Tensor):
+        msg = "observations must be a torch.Tensor."
+        raise TypeError(msg)
+    if not torch.is_floating_point(observations):
+        msg = "observations must be a floating-point tensor."
+        raise TypeError(msg)
+    if not isinstance(observation_posterior, BayesianGaussianObservationPosterior):
+        msg = (
+            "observation_posterior must be a "
+            "BayesianGaussianObservationPosterior object."
+        )
+        raise TypeError(msg)
+    if not isinstance(latent_posterior, StaticLatentPosterior):
+        msg = "latent_posterior must be a StaticLatentPosterior object."
+        raise TypeError(msg)
+    if not isinstance(observation_prior, BayesianGaussianObservationPrior):
+        msg = "observation_prior must be a BayesianGaussianObservationPrior object."
+        raise TypeError(msg)
+    if observations.ndim != 2:
+        msg = "observations must have shape (n_samples, observation_dim)."
+        raise ValueError(msg)
+    if observations.shape[0] == 0:
+        msg = "observations must contain at least one sample."
+        raise ValueError(msg)
+    if observations.shape[1] != observation_posterior.observation_dim:
+        msg = (
+            "observations and observation_posterior must have the same observation_dim."
+        )
+        raise ValueError(msg)
+    if observations.shape[0] != latent_posterior.n_samples:
+        msg = "observations and latent_posterior must have the same n_samples."
+        raise ValueError(msg)
+    if observation_posterior.latent_dim != latent_posterior.latent_dim:
+        msg = "observation and latent posteriors must have the same latent_dim."
+        raise ValueError(msg)
+    if observation_posterior.layout != observation_prior.layout:
+        msg = "observation_posterior and observation_prior must have identical layouts."
+        raise ValueError(msg)
+    if observation_posterior.latent_dim != observation_prior.latent_dim:
+        msg = (
+            "observation_posterior and observation_prior must have the same latent_dim."
+        )
+        raise ValueError(msg)
+
+    loading_mean = observation_posterior.loading.mean
+    compatible_tensors = (
+        ("observations", observations),
+        ("latent_posterior", latent_posterior.mean),
+        ("observation_prior", observation_prior.offset_precision),
+    )
+    for name, tensor in compatible_tensors:
+        if tensor.dtype != loading_mean.dtype:
+            msg = f"{name} and observation_posterior must have identical dtypes."
+            raise ValueError(msg)
+        if tensor.device != loading_mean.device:
+            msg = f"{name} and observation_posterior must be on the same device."
+            raise ValueError(msg)
+
+    noise_precision = observation_posterior.noise_precision.mean
+    posterior_variance = (
+        observation_prior.offset_precision + observations.shape[0] * noise_precision
+    ).reciprocal()
+
+    # observations: (n_samples, observation_dim), loading mean:
+    # (observation_dim, latent_dim), latent mean: (n_samples, latent_dim)
+    # -> residual: (n_samples, observation_dim)
+    residual = observations - latent_posterior.mean @ loading_mean.mT
+    mean = posterior_variance * noise_precision * residual.sum(dim=0)
+
+    return DiagonalGaussianPosterior(
+        mean=mean,
+        std=posterior_variance.sqrt(),
     )

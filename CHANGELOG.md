@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Functional Group Factor Analysis update for static latent posteriors
 - Functional Group Factor Analysis update for masked loading posteriors
 - Functional Group Factor Analysis update for Automatic Relevance Determination
+- Functional Group Factor Analysis update for observation offsets
 
 ### Changed
 
