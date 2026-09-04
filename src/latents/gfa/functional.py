@@ -1,5 +1,7 @@
 """Pure tensor updates for Group Factor Analysis inference."""
 
+from dataclasses import replace
+
 import torch
 
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
@@ -9,6 +11,8 @@ from latents.observation.gaussian import (
 )
 from latents.observation.gaussian.priors import BayesianGaussianObservationPrior
 from latents.state import StaticLatentPosterior
+
+from .variational import GFAVariationalState
 
 
 def update_latent_posterior(
@@ -697,4 +701,119 @@ def _apply_minimum_private_variance(
     return GammaPosterior(
         shape=noise_precision_posterior.shape,
         rate=bounded_rate,
+    )
+
+
+def gfa_cavi_step(
+    observations: torch.Tensor,
+    state: GFAVariationalState,
+    observation_prior: BayesianGaussianObservationPrior,
+    *,
+    minimum_private_variance: torch.Tensor | None = None,
+) -> GFAVariationalState:
+    """Perform one Group Factor Analysis variational update cycle.
+
+    Parameters
+    ----------
+    observations : Tensor of float, shape (n_samples, observation_dim)
+        Feature-last static observations.
+    state : GFAVariationalState
+        Complete variational iterate at the start of the cycle.
+    observation_prior : BayesianGaussianObservationPrior
+        Prior hyperparameters for the Bayesian Gaussian observation model.
+    minimum_private_variance : Tensor of float or None, optional
+        Per-dimension lower bounds on reciprocal posterior mean noise
+        precision, with shape `(observation_dim,)`. `None` leaves the exact
+        conjugate noise update unconstrained.
+
+    Returns
+    -------
+    GFAVariationalState
+        Complete variational iterate after one coordinate cycle.
+
+    Raises
+    ------
+    TypeError
+        If `state`, `observation_prior`, or another update input has an
+        incompatible type.
+    ValueError
+        If input shapes, group layouts, latent dimensions, dtypes, or devices
+        are incompatible.
+
+    Notes
+    -----
+    The Coordinate Ascent Variational Inference (CAVI) order is observation
+    offset, loading matrix, Automatic Relevance Determination parameters,
+    observation-noise precision, and latent variables. Each coordinate sees
+    earlier updates from the same cycle and later coordinates from `state`.
+
+    The optional private-variance constraint is applied after the conjugate
+    noise update and before the latent update. The function does not mutate
+    `state`; a solver can therefore treat the returned object as the atomic
+    completed-cycle state for checkpointing.
+    """
+    if not isinstance(state, GFAVariationalState):
+        msg = "state must be a GFAVariationalState object."
+        raise TypeError(msg)
+    if not isinstance(observation_prior, BayesianGaussianObservationPrior):
+        msg = "observation_prior must be a BayesianGaussianObservationPrior object."
+        raise TypeError(msg)
+
+    observation_posterior = state.observation_posterior
+    latent_posterior = state.latent_posterior
+
+    offset_posterior = update_offset_posterior(
+        observations,
+        observation_posterior,
+        latent_posterior,
+        observation_prior,
+    )
+    # The loading update consumes the joint posterior, so expose the new offset
+    # while retaining the remaining coordinates from the incoming state.
+    observation_posterior = replace(
+        observation_posterior,
+        offset=offset_posterior,
+    )
+
+    loading_posterior = update_loading_posterior(
+        observations,
+        observation_posterior,
+        latent_posterior,
+    )
+    ard_posterior = update_ard_posterior(
+        loading_posterior,
+        observation_prior,
+    )
+    # ARD consumes the loading posterior directly. Assemble both new coordinates
+    # together only when the noise update needs the joint posterior.
+    observation_posterior = replace(
+        observation_posterior,
+        loading=loading_posterior,
+        ard=ard_posterior,
+    )
+
+    noise_precision_posterior = update_noise_precision_posterior(
+        observations,
+        observation_posterior,
+        latent_posterior,
+        observation_prior,
+    )
+    if minimum_private_variance is not None:
+        noise_precision_posterior = _apply_minimum_private_variance(
+            noise_precision_posterior,
+            minimum_private_variance,
+        )
+    # The final latent update must see the bounded noise precision, when enabled.
+    observation_posterior = replace(
+        observation_posterior,
+        noise_precision=noise_precision_posterior,
+    )
+
+    latent_posterior = update_latent_posterior(
+        observations,
+        observation_posterior,
+    )
+    return GFAVariationalState(
+        observation_posterior=observation_posterior,
+        latent_posterior=latent_posterior,
     )
