@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Functional Group Factor Analysis update for observation-noise precisions
 - Differentiable minimum-private-variance constraint for GFA inference
 - Pure complete Group Factor Analysis coordinate update cycle
+- Differentiable evidence lower bound for Group Factor Analysis
 
 ### Changed
 

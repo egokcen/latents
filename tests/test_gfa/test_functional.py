@@ -11,6 +11,7 @@ from latents.gfa import GFAVariationalState
 from latents.gfa.functional import (
     _apply_minimum_private_variance,
     gfa_cavi_step,
+    gfa_elbo,
     update_ard_posterior,
     update_latent_posterior,
     update_loading_posterior,
@@ -265,41 +266,59 @@ def _make_variational_state(
 
 
 def _assert_variational_states_close(
-    actual: GFAVariationalState,
-    expected: GFAVariationalState,
+    actual_variational_state: GFAVariationalState,
+    expected_variational_state: GFAVariationalState,
 ) -> None:
     """Assert equality of every numerical variational-state component."""
-    actual_observation = actual.observation_posterior
-    expected_observation = expected.observation_posterior
+    actual_observation_posterior = actual_variational_state.observation_posterior
+    expected_observation_posterior = expected_variational_state.observation_posterior
     tensor_pairs = (
-        (actual_observation.loading.mean, expected_observation.loading.mean),
         (
-            actual_observation.loading.covariance_factor,
-            expected_observation.loading.covariance_factor,
-        ),
-        (actual_observation.ard.shape, expected_observation.ard.shape),
-        (actual_observation.ard.rate, expected_observation.ard.rate),
-        (actual_observation.offset.mean, expected_observation.offset.mean),
-        (actual_observation.offset.std, expected_observation.offset.std),
-        (
-            actual_observation.noise_precision.shape,
-            expected_observation.noise_precision.shape,
+            actual_observation_posterior.loading.mean,
+            expected_observation_posterior.loading.mean,
         ),
         (
-            actual_observation.noise_precision.rate,
-            expected_observation.noise_precision.rate,
+            actual_observation_posterior.loading.covariance_factor,
+            expected_observation_posterior.loading.covariance_factor,
         ),
-        (actual.latent_posterior.mean, expected.latent_posterior.mean),
         (
-            actual.latent_posterior.covariance_cholesky,
-            expected.latent_posterior.covariance_cholesky,
+            actual_observation_posterior.ard.shape,
+            expected_observation_posterior.ard.shape,
+        ),
+        (
+            actual_observation_posterior.ard.rate,
+            expected_observation_posterior.ard.rate,
+        ),
+        (
+            actual_observation_posterior.offset.mean,
+            expected_observation_posterior.offset.mean,
+        ),
+        (
+            actual_observation_posterior.offset.std,
+            expected_observation_posterior.offset.std,
+        ),
+        (
+            actual_observation_posterior.noise_precision.shape,
+            expected_observation_posterior.noise_precision.shape,
+        ),
+        (
+            actual_observation_posterior.noise_precision.rate,
+            expected_observation_posterior.noise_precision.rate,
+        ),
+        (
+            actual_variational_state.latent_posterior.mean,
+            expected_variational_state.latent_posterior.mean,
+        ),
+        (
+            actual_variational_state.latent_posterior.covariance_cholesky,
+            expected_variational_state.latent_posterior.covariance_cholesky,
         ),
     )
     for actual_tensor, expected_tensor in tensor_pairs:
         torch.testing.assert_close(actual_tensor, expected_tensor)
     assert torch.equal(
-        actual_observation.loading.loading_mask,
-        expected_observation.loading.loading_mask,
+        actual_observation_posterior.loading.loading_mask,
+        expected_observation_posterior.loading.loading_mask,
     )
 
 
@@ -449,26 +468,264 @@ def _minimum_private_variance_for_gradcheck(
 
 def _gfa_cavi_step_for_gradcheck(observations: torch.Tensor) -> torch.Tensor:
     """Expose the complete differentiable update cycle to gradient checking."""
-    state = gfa_cavi_step(
+    variational_state = gfa_cavi_step(
         observations,
         _make_variational_state(),
         _make_observation_prior(),
     )
-    observation = state.observation_posterior
+    observation_posterior = variational_state.observation_posterior
 
     # Component updates already check their complete Jacobians. This scalar
     # combines every observation-dependent coordinate to verify that composing
     # them into a complete cycle preserves the end-to-end autograd graph.
     return (
-        observation.loading.mean.sum()
-        + observation.loading.covariance_factor.sum()
-        + observation.ard.rate.sum()
-        + observation.offset.mean.sum()
-        + observation.offset.std.sum()
-        + observation.noise_precision.rate.sum()
-        + state.latent_posterior.mean.sum()
-        + state.latent_posterior.covariance_cholesky.sum()
+        observation_posterior.loading.mean.sum()
+        + observation_posterior.loading.covariance_factor.sum()
+        + observation_posterior.ard.rate.sum()
+        + observation_posterior.offset.mean.sum()
+        + observation_posterior.offset.std.sum()
+        + observation_posterior.noise_precision.rate.sum()
+        + variational_state.latent_posterior.mean.sum()
+        + variational_state.latent_posterior.covariance_cholesky.sum()
     )
+
+
+def _reference_reconstruction_error(
+    observations: torch.Tensor,
+    variational_state: GFAVariationalState,
+) -> torch.Tensor:
+    """Compute reconstruction error from scalar posterior expectations."""
+    observation_posterior = variational_state.observation_posterior
+    latent_posterior = variational_state.latent_posterior
+    # covariance_cholesky: (latent_dim, latent_dim) ->
+    # latent_covariance: (latent_dim, latent_dim)
+    latent_covariance = (
+        latent_posterior.covariance_cholesky @ latent_posterior.covariance_cholesky.mT
+    )
+    errors = observations.new_zeros(variational_state.observation_dim)
+
+    # Scalar loops intentionally provide an oracle independent of the batched
+    # reconstruction decomposition used by the production implementation. For
+    # each observation, expand E[(y - d - c^T x)^2] directly in raw moments.
+    for observation_index in range(variational_state.observation_dim):
+        loading_mean = observation_posterior.loading.mean[observation_index]
+        loading_second_moment = observation_posterior.loading.second_moment[
+            observation_index
+        ]
+        offset_mean = observation_posterior.offset.mean[observation_index]
+        offset_second_moment = observation_posterior.offset.second_moment[
+            observation_index
+        ]
+        for sample_index in range(variational_state.n_samples):
+            latent_mean = latent_posterior.mean[sample_index]
+            latent_second_moment = latent_covariance + (
+                latent_mean.unsqueeze(-1) * latent_mean.unsqueeze(-2)
+            )
+            projection_mean = torch.dot(loading_mean, latent_mean)
+            # E[(c^T x)^2] contracts the two latent-by-latent second moments.
+            projection_second_moment = torch.sum(
+                loading_second_moment * latent_second_moment
+            )
+            value = observations[sample_index, observation_index]
+            errors[observation_index] = errors[observation_index] + (
+                value.square()
+                - 2 * value * (offset_mean + projection_mean)
+                + offset_second_moment
+                + 2 * offset_mean * projection_mean
+                + projection_second_moment
+            )
+
+    return errors
+
+
+def _reference_gfa_elbo(
+    observations: torch.Tensor,
+    variational_state: GFAVariationalState,
+    observation_prior: BayesianGaussianObservationPrior,
+) -> torch.Tensor:
+    """Compute the ELBO using PyTorch distribution identities."""
+    observation_posterior = variational_state.observation_posterior
+    latent_posterior = variational_state.latent_posterior
+    loading_posterior = observation_posterior.loading
+    log_two_pi = observations.new_tensor(2 * torch.pi).log()
+    reconstruction_error = _reference_reconstruction_error(
+        observations,
+        variational_state,
+    )
+    # Expected log p(Y | X, C, d, phi), with the remaining quantities averaged
+    # under their variational posteriors.
+    # reconstruction_error, E[phi]: (observation_dim,) -> scalar
+    expected_log_likelihood = (
+        -0.5
+        * variational_state.n_samples
+        * variational_state.observation_dim
+        * log_two_pi
+        + 0.5
+        * variational_state.n_samples
+        * observation_posterior.noise_precision.expected_log.sum()
+        - 0.5
+        * (observation_posterior.noise_precision.mean * reconstruction_error).sum()
+    )
+
+    # Ordinary prior-posterior contributions are negative KL divergences,
+    # evaluated independently through torch.distributions.
+    standard_latent = torch.distributions.MultivariateNormal(
+        torch.zeros(
+            variational_state.latent_dim,
+            dtype=variational_state.dtype,
+            device=variational_state.device,
+        ),
+        scale_tril=torch.eye(
+            variational_state.latent_dim,
+            dtype=variational_state.dtype,
+            device=variational_state.device,
+        ),
+    )
+    latent_distribution = torch.distributions.MultivariateNormal(
+        latent_posterior.mean,
+        scale_tril=latent_posterior.covariance_cholesky,
+    )
+    latent_term = -torch.distributions.kl_divergence(
+        latent_distribution,
+        standard_latent,
+    ).sum()
+
+    loading_term = observations.new_zeros(())
+    for group_index, group_slice in enumerate(variational_state.layout.slices):
+        active = loading_posterior.loading_mask[group_index]
+        if not torch.any(active):
+            continue
+        for observation_index in range(group_slice.start, group_slice.stop):
+            # Selecting the active subspace avoids constructing a singular
+            # full-space MultivariateNormal from the zero-padded factor.
+            # (latent_dim, latent_dim) -> (active_dim, active_dim)
+            active_factor = loading_posterior.covariance_factor[observation_index][
+                active
+            ][:, active]
+            loading_distribution = torch.distributions.MultivariateNormal(
+                loading_posterior.mean[observation_index, active],
+                scale_tril=active_factor,
+            )
+            # This remains a negative KL contribution. The hierarchical prior
+            # supplies E[log p(c | alpha)], while MultivariateNormal supplies
+            # the entropy -E[log q(c)].
+            expected_log_prior = 0.5 * (
+                observation_posterior.ard.expected_log[group_index, active].sum()
+                - active.sum() * log_two_pi
+                - (
+                    observation_posterior.ard.mean[group_index, active]
+                    * loading_posterior.second_moment[observation_index].diagonal()[
+                        active
+                    ]
+                ).sum()
+            )
+            loading_term = (
+                loading_term + expected_log_prior + loading_distribution.entropy()
+            )
+
+    ard_posterior = torch.distributions.Gamma(
+        observation_posterior.ard.shape,
+        observation_posterior.ard.rate,
+    )
+    ard_prior = torch.distributions.Gamma(
+        observation_prior.ard_shape,
+        observation_prior.ard_rate,
+    )
+    ard_kl = torch.distributions.kl_divergence(ard_posterior, ard_prior)
+    ard_term = -ard_kl[loading_posterior.loading_mask].sum()
+
+    noise_posterior = torch.distributions.Gamma(
+        observation_posterior.noise_precision.shape,
+        observation_posterior.noise_precision.rate,
+    )
+    noise_prior = torch.distributions.Gamma(
+        observation_prior.noise_precision_shape,
+        observation_prior.noise_precision_rate,
+    )
+    noise_term = -torch.distributions.kl_divergence(
+        noise_posterior,
+        noise_prior,
+    ).sum()
+
+    offset_posterior = torch.distributions.Normal(
+        observation_posterior.offset.mean,
+        observation_posterior.offset.std,
+    )
+    offset_prior = torch.distributions.Normal(
+        torch.zeros_like(observation_posterior.offset.mean),
+        observation_prior.offset_precision.rsqrt(),
+    )
+    offset_term = -torch.distributions.kl_divergence(
+        offset_posterior,
+        offset_prior,
+    ).sum()
+
+    return (
+        expected_log_likelihood
+        + latent_term
+        + loading_term
+        + ard_term
+        + noise_term
+        + offset_term
+    )
+
+
+def _gfa_elbo_for_gradcheck(
+    observations: torch.Tensor,
+    loading_mean: torch.Tensor,
+    loading_covariance_factor: torch.Tensor,
+    ard_shape: torch.Tensor,
+    ard_rate: torch.Tensor,
+    offset_mean: torch.Tensor,
+    offset_std: torch.Tensor,
+    noise_shape: torch.Tensor,
+    noise_rate: torch.Tensor,
+    latent_mean: torch.Tensor,
+    latent_covariance_cholesky: torch.Tensor,
+    prior_ard_shape: torch.Tensor,
+    prior_ard_rate: torch.Tensor,
+    prior_offset_precision: torch.Tensor,
+    prior_noise_shape: torch.Tensor,
+    prior_noise_rate: torch.Tensor,
+) -> torch.Tensor:
+    """Expose all continuous ELBO inputs to gradient checking."""
+    reference_variational_state = _make_variational_state()
+    loading_posterior = GaussianLoadingPosterior(
+        layout=reference_variational_state.layout,
+        mean=loading_mean,
+        # Gradcheck perturbations must remain in the lower-triangular
+        # covariance-factor parameterization.
+        covariance_factor=torch.tril(loading_covariance_factor),
+        loading_mask=(
+            reference_variational_state.observation_posterior.loading.loading_mask
+        ),
+    )
+    observation_posterior = BayesianGaussianObservationPosterior(
+        loading=loading_posterior,
+        ard=GammaPosterior(shape=ard_shape, rate=ard_rate),
+        offset=DiagonalGaussianPosterior(mean=offset_mean, std=offset_std),
+        noise_precision=GammaPosterior(shape=noise_shape, rate=noise_rate),
+    )
+    latent_posterior = StaticLatentPosterior(
+        mean=latent_mean,
+        covariance_cholesky=torch.tril(latent_covariance_cholesky),
+    )
+    variational_state = GFAVariationalState(
+        observation_posterior=observation_posterior,
+        latent_posterior=latent_posterior,
+    )
+    observation_prior = BayesianGaussianObservationPrior(
+        layout=reference_variational_state.layout,
+        ard_shape=prior_ard_shape,
+        ard_rate=prior_ard_rate,
+        offset_precision=prior_offset_precision,
+        noise_precision_shape=prior_noise_shape,
+        noise_precision_rate=prior_noise_rate,
+        loading_mask=(
+            reference_variational_state.observation_posterior.loading.loading_mask
+        ),
+    )
+    return gfa_elbo(observations, variational_state, observation_prior)
 
 
 class TestUpdateLatentPosterior:
@@ -1452,40 +1709,17 @@ class TestUpdateNoisePrecisionPosterior:
         observation_posterior = _make_observation_posterior()
         latent_posterior = _make_latent_posterior()
         observation_prior = _make_observation_prior()
-        loading = observation_posterior.loading
-        offset = observation_posterior.offset
-        latent_covariance = (
-            latent_posterior.covariance_cholesky
-            @ latent_posterior.covariance_cholesky.mT
+        variational_state = GFAVariationalState(
+            observation_posterior=observation_posterior,
+            latent_posterior=latent_posterior,
+        )
+        expected_error = _reference_reconstruction_error(
+            observations,
+            variational_state,
         )
 
-        expected_error = observations.new_zeros(observation_posterior.observation_dim)
-        for observation_index in range(observation_posterior.observation_dim):
-            for sample_index in range(observations.shape[0]):
-                loading_mean = loading.mean[observation_index]
-                latent_mean = latent_posterior.mean[sample_index]
-                projection_mean = torch.dot(loading_mean, latent_mean)
-                loading_second_moment = (
-                    loading.covariance[observation_index]
-                    + loading_mean[:, None] * loading_mean[None, :]
-                )
-                latent_second_moment = (
-                    latent_covariance + latent_mean[:, None] * latent_mean[None, :]
-                )
-                projection_second_moment = torch.sum(
-                    loading_second_moment * latent_second_moment
-                )
-                expected_error[observation_index] += (
-                    (
-                        observations[sample_index, observation_index]
-                        - offset.mean[observation_index]
-                        - projection_mean
-                    ).square()
-                    + offset.variance[observation_index]
-                    + projection_second_moment
-                    - projection_mean.square()
-                )
-
+        # The conjugate Gamma update adds half the expected residual energy for
+        # each observed dimension to its prior rate.
         expected_shape = (
             observation_prior.noise_precision_shape + 0.5 * observations.shape[0]
         )
@@ -1968,10 +2202,10 @@ class TestGFACAVIStep:
     def test_matches_explicit_coordinate_order(self) -> None:
         """The composed cycle matches its ordered component updates."""
         observations = _make_observations()
-        state = _make_variational_state()
+        variational_state = _make_variational_state()
         observation_prior = _make_observation_prior()
-        observation_posterior = state.observation_posterior
-        latent_posterior = state.latent_posterior
+        observation_posterior = variational_state.observation_posterior
+        latent_posterior = variational_state.latent_posterior
 
         offset_posterior = update_offset_posterior(
             observations,
@@ -2011,129 +2245,144 @@ class TestGFACAVIStep:
             observations,
             observation_posterior,
         )
-        expected = GFAVariationalState(
+        expected_variational_state = GFAVariationalState(
             observation_posterior=observation_posterior,
             latent_posterior=latent_posterior,
         )
 
-        actual = gfa_cavi_step(observations, state, observation_prior)
+        actual_variational_state = gfa_cavi_step(
+            observations,
+            variational_state,
+            observation_prior,
+        )
 
-        _assert_variational_states_close(actual, expected)
+        _assert_variational_states_close(
+            actual_variational_state,
+            expected_variational_state,
+        )
 
     def test_applies_private_variance_bound_before_latent_update(self) -> None:
         """The latent update consumes the bounded noise posterior."""
         observations = _make_observations()
-        state = _make_variational_state()
+        variational_state = _make_variational_state()
         observation_prior = _make_observation_prior()
-        unconstrained = gfa_cavi_step(observations, state, observation_prior)
-        unconstrained_noise = unconstrained.observation_posterior.noise_precision
+        unconstrained_variational_state = gfa_cavi_step(
+            observations,
+            variational_state,
+            observation_prior,
+        )
+        unconstrained_noise = (
+            unconstrained_variational_state.observation_posterior.noise_precision
+        )
         minimum_private_variance = (
             2 * unconstrained_noise.rate / unconstrained_noise.shape
         )
-        expected_noise = _apply_minimum_private_variance(
+        expected_noise_posterior = _apply_minimum_private_variance(
             unconstrained_noise,
             minimum_private_variance,
         )
-        expected_observation = replace(
-            unconstrained.observation_posterior,
-            noise_precision=expected_noise,
+        expected_observation_posterior = replace(
+            unconstrained_variational_state.observation_posterior,
+            noise_precision=expected_noise_posterior,
         )
-        expected_latent = update_latent_posterior(
+        expected_latent_posterior = update_latent_posterior(
             observations,
-            expected_observation,
+            expected_observation_posterior,
         )
 
-        constrained = gfa_cavi_step(
+        constrained_variational_state = gfa_cavi_step(
             observations,
-            state,
+            variational_state,
             observation_prior,
             minimum_private_variance=minimum_private_variance,
         )
 
         torch.testing.assert_close(
-            constrained.observation_posterior.noise_precision.rate,
-            expected_noise.rate,
+            constrained_variational_state.observation_posterior.noise_precision.rate,
+            expected_noise_posterior.rate,
         )
         torch.testing.assert_close(
-            constrained.latent_posterior.mean,
-            expected_latent.mean,
+            constrained_variational_state.latent_posterior.mean,
+            expected_latent_posterior.mean,
         )
         torch.testing.assert_close(
-            constrained.latent_posterior.covariance_cholesky,
-            expected_latent.covariance_cholesky,
+            constrained_variational_state.latent_posterior.covariance_cholesky,
+            expected_latent_posterior.covariance_cholesky,
         )
         assert not torch.allclose(
-            constrained.latent_posterior.mean,
-            unconstrained.latent_posterior.mean,
+            constrained_variational_state.latent_posterior.mean,
+            unconstrained_variational_state.latent_posterior.mean,
         )
 
     def test_preserves_loading_mask(self) -> None:
         """The cycle retains exact structural loading inactivity."""
         loading_mask = torch.tensor([[True, False], [True, True]])
-        state = _make_variational_state(loading_mask=loading_mask)
+        variational_state = _make_variational_state(loading_mask=loading_mask)
         observation_prior = _make_observation_prior(loading_mask=loading_mask)
 
-        updated = gfa_cavi_step(
+        updated_variational_state = gfa_cavi_step(
             _make_observations(),
-            state,
+            variational_state,
             observation_prior,
         )
 
-        loading = updated.observation_posterior.loading
-        observation_mask = loading.observation_loading_mask
+        loading_posterior = updated_variational_state.observation_posterior.loading
+        observation_mask = loading_posterior.observation_loading_mask
         # Apply each row's latent mask to both axes of its covariance factor:
         # (observation_dim, latent_dim) ->
         # (observation_dim, latent_dim, latent_dim)
         factor_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
-        assert torch.equal(loading.loading_mask, loading_mask)
-        assert torch.count_nonzero(loading.mean[~observation_mask]) == 0
-        assert torch.count_nonzero(loading.covariance_factor[~factor_mask]) == 0
+        assert torch.equal(loading_posterior.loading_mask, loading_mask)
+        assert torch.count_nonzero(loading_posterior.mean[~observation_mask]) == 0
+        assert (
+            torch.count_nonzero(loading_posterior.covariance_factor[~factor_mask]) == 0
+        )
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
         """The cycle preserves the shared input dtype and device."""
-        updated = gfa_cavi_step(
+        updated_variational_state = gfa_cavi_step(
             _make_observations(dtype=dtype),
             _make_variational_state(dtype=dtype),
             _make_observation_prior(dtype=dtype),
         )
 
-        observation = updated.observation_posterior
+        observation_posterior = updated_variational_state.observation_posterior
         result_tensors = (
-            observation.loading.mean,
-            observation.loading.covariance_factor,
-            observation.ard.shape,
-            observation.ard.rate,
-            observation.offset.mean,
-            observation.offset.std,
-            observation.noise_precision.shape,
-            observation.noise_precision.rate,
-            updated.latent_posterior.mean,
-            updated.latent_posterior.covariance_cholesky,
+            observation_posterior.loading.mean,
+            observation_posterior.loading.covariance_factor,
+            observation_posterior.ard.shape,
+            observation_posterior.ard.rate,
+            observation_posterior.offset.mean,
+            observation_posterior.offset.std,
+            observation_posterior.noise_precision.shape,
+            observation_posterior.noise_precision.rate,
+            updated_variational_state.latent_posterior.mean,
+            updated_variational_state.latent_posterior.covariance_cholesky,
         )
         for tensor in result_tensors:
             assert tensor.dtype == dtype
             assert tensor.device.type == "cpu"
 
     def test_does_not_mutate_inputs(self) -> None:
-        """The cycle leaves the incoming state, prior, and data unchanged."""
+        """The cycle leaves the incoming variational state and inputs unchanged."""
         observations = _make_observations()
-        state = _make_variational_state()
+        variational_state = _make_variational_state()
         observation_prior = _make_observation_prior()
-        observation = state.observation_posterior
+        observation_posterior = variational_state.observation_posterior
         source_tensors = (
             observations,
-            observation.loading.mean,
-            observation.loading.covariance_factor,
-            observation.loading.loading_mask,
-            observation.ard.shape,
-            observation.ard.rate,
-            observation.offset.mean,
-            observation.offset.std,
-            observation.noise_precision.shape,
-            observation.noise_precision.rate,
-            state.latent_posterior.mean,
-            state.latent_posterior.covariance_cholesky,
+            observation_posterior.loading.mean,
+            observation_posterior.loading.covariance_factor,
+            observation_posterior.loading.loading_mask,
+            observation_posterior.ard.shape,
+            observation_posterior.ard.rate,
+            observation_posterior.offset.mean,
+            observation_posterior.offset.std,
+            observation_posterior.noise_precision.shape,
+            observation_posterior.noise_precision.rate,
+            variational_state.latent_posterior.mean,
+            variational_state.latent_posterior.covariance_cholesky,
             observation_prior.ard_shape,
             observation_prior.ard_rate,
             observation_prior.offset_precision,
@@ -2143,9 +2392,13 @@ class TestGFACAVIStep:
         )
         original_values = tuple(tensor.clone() for tensor in source_tensors)
 
-        updated = gfa_cavi_step(observations, state, observation_prior)
+        updated_variational_state = gfa_cavi_step(
+            observations,
+            variational_state,
+            observation_prior,
+        )
 
-        assert updated is not state
+        assert updated_variational_state is not variational_state
         for tensor, original in zip(source_tensors, original_values, strict=True):
             torch.testing.assert_close(tensor, original)
 
@@ -2165,7 +2418,11 @@ class TestGFACAVIStepValidation:
     @pytest.mark.parametrize(
         ("field", "value", "match"),
         [
-            ("state", object(), "state must be a GFAVariationalState"),
+            (
+                "variational_state",
+                object(),
+                "variational_state must be a GFAVariationalState",
+            ),
             (
                 "observation_prior",
                 object(),
@@ -2182,10 +2439,302 @@ class TestGFACAVIStepValidation:
         """Composed inputs must use their prescribed probabilistic types."""
         inputs = {
             "observations": _make_observations(),
-            "state": _make_variational_state(),
+            "variational_state": _make_variational_state(),
             "observation_prior": _make_observation_prior(),
         }
         inputs[field] = value
 
         with pytest.raises(TypeError, match=match):
             gfa_cavi_step(**inputs)  # type: ignore[arg-type]
+
+
+class TestGFAELBO:
+    """Tests for the Group Factor Analysis evidence lower bound."""
+
+    def test_matches_independent_fully_active_calculation(self) -> None:
+        """The bound agrees with PyTorch distribution identities."""
+        observations = _make_observations()
+        variational_state = _make_variational_state()
+        observation_prior = _make_observation_prior()
+
+        actual = gfa_elbo(observations, variational_state, observation_prior)
+        expected = _reference_gfa_elbo(
+            observations,
+            variational_state,
+            observation_prior,
+        )
+
+        torch.testing.assert_close(actual, expected)
+
+    @pytest.mark.parametrize(
+        "loading_mask",
+        [
+            torch.tensor([[True, False], [True, True]]),
+            torch.tensor([[False, True], [True, True]]),
+            torch.tensor([[False, False], [True, True]]),
+        ],
+    )
+    def test_mask_matches_independent_active_subspace_calculation(
+        self,
+        loading_mask: torch.Tensor,
+    ) -> None:
+        """Inactive loading and ARD coordinates are absent from the bound."""
+        observations = _make_observations()
+        variational_state = _make_variational_state(loading_mask=loading_mask)
+        observation_prior = _make_observation_prior(loading_mask=loading_mask)
+
+        actual = gfa_elbo(observations, variational_state, observation_prior)
+        expected = _reference_gfa_elbo(
+            observations,
+            variational_state,
+            observation_prior,
+        )
+
+        torch.testing.assert_close(actual, expected)
+
+    def test_recomputes_error_from_current_latent_posterior(self) -> None:
+        """The likelihood reflects current latents rather than a stale noise rate."""
+        observations = _make_observations()
+        variational_state = _make_variational_state()
+        negated_latent = replace(
+            variational_state.latent_posterior,
+            mean=-variational_state.latent_posterior.mean,
+        )
+        negated_variational_state = replace(
+            variational_state,
+            latent_posterior=negated_latent,
+        )
+        observation_prior = _make_observation_prior()
+
+        original = gfa_elbo(observations, variational_state, observation_prior)
+        negated = gfa_elbo(
+            observations,
+            negated_variational_state,
+            observation_prior,
+        )
+
+        # Negation preserves the latent KL term and leaves the noise posterior
+        # unchanged. Only a fresh reconstruction calculation distinguishes the
+        # two variational states through their different mean predictions.
+        assert not torch.allclose(original, negated)
+
+    def test_inactive_ard_prior_entries_have_zero_gradients(self) -> None:
+        """Excluded ARD prior entries have no path into the bound."""
+        loading_mask = torch.tensor([[True, False], [True, True]])
+        variational_state = _make_variational_state(loading_mask=loading_mask)
+        reference_prior = _make_observation_prior(loading_mask=loading_mask)
+        ard_shape = reference_prior.ard_shape.detach().requires_grad_()
+        # Avoid the stationary point where the fixture's prior and posterior
+        # means coincide and the active prior-rate gradient is legitimately zero.
+        ard_rate = (1.2 * reference_prior.ard_rate).detach().requires_grad_()
+        observation_prior = replace(
+            reference_prior,
+            ard_shape=ard_shape,
+            ard_rate=ard_rate,
+        )
+
+        value = gfa_elbo(
+            _make_observations(),
+            variational_state,
+            observation_prior,
+        )
+        shape_gradient, rate_gradient = torch.autograd.grad(
+            value,
+            (ard_shape, ard_rate),
+        )
+
+        assert torch.count_nonzero(shape_gradient[~loading_mask]) == 0
+        assert torch.count_nonzero(rate_gradient[~loading_mask]) == 0
+        assert torch.all(torch.isfinite(shape_gradient[loading_mask]))
+        assert torch.all(torch.isfinite(rate_gradient[loading_mask]))
+        assert torch.all(shape_gradient[loading_mask] != 0)
+        assert torch.all(rate_gradient[loading_mask] != 0)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_returns_scalar_with_shared_dtype_and_device(
+        self,
+        dtype: torch.dtype,
+    ) -> None:
+        """The bound is a scalar on the input tensor's dtype and device."""
+        value = gfa_elbo(
+            _make_observations(dtype=dtype),
+            _make_variational_state(dtype=dtype),
+            _make_observation_prior(dtype=dtype),
+        )
+
+        assert value.shape == torch.Size([])
+        assert value.dtype == dtype
+        assert value.device.type == "cpu"
+
+    def test_does_not_mutate_inputs(self) -> None:
+        """Evaluation leaves the variational state, prior, and data unchanged."""
+        observations = _make_observations()
+        variational_state = _make_variational_state()
+        observation_prior = _make_observation_prior()
+        observation_posterior = variational_state.observation_posterior
+        source_tensors = (
+            observations,
+            observation_posterior.loading.mean,
+            observation_posterior.loading.covariance_factor,
+            observation_posterior.loading.loading_mask,
+            observation_posterior.ard.shape,
+            observation_posterior.ard.rate,
+            observation_posterior.offset.mean,
+            observation_posterior.offset.std,
+            observation_posterior.noise_precision.shape,
+            observation_posterior.noise_precision.rate,
+            variational_state.latent_posterior.mean,
+            variational_state.latent_posterior.covariance_cholesky,
+            observation_prior.ard_shape,
+            observation_prior.ard_rate,
+            observation_prior.offset_precision,
+            observation_prior.noise_precision_shape,
+            observation_prior.noise_precision_rate,
+            observation_prior.loading_mask,
+        )
+        original_values = tuple(tensor.clone() for tensor in source_tensors)
+
+        gfa_elbo(observations, variational_state, observation_prior)
+
+        for tensor, original in zip(source_tensors, original_values, strict=True):
+            torch.testing.assert_close(tensor, original)
+
+    def test_passes_autograd_gradcheck(self) -> None:
+        """The bound has correct derivatives for all continuous inputs."""
+        observations = _make_observations().requires_grad_()
+        variational_state = _make_variational_state()
+        observation_posterior = variational_state.observation_posterior
+        observation_prior = _make_observation_prior()
+        inputs = (
+            observations,
+            observation_posterior.loading.mean.detach().requires_grad_(),
+            observation_posterior.loading.covariance_factor.detach().requires_grad_(),
+            observation_posterior.ard.shape.detach().requires_grad_(),
+            observation_posterior.ard.rate.detach().requires_grad_(),
+            observation_posterior.offset.mean.detach().requires_grad_(),
+            observation_posterior.offset.std.detach().requires_grad_(),
+            observation_posterior.noise_precision.shape.detach().requires_grad_(),
+            observation_posterior.noise_precision.rate.detach().requires_grad_(),
+            variational_state.latent_posterior.mean.detach().requires_grad_(),
+            variational_state.latent_posterior.covariance_cholesky.detach().requires_grad_(),
+            observation_prior.ard_shape.detach().requires_grad_(),
+            observation_prior.ard_rate.detach().requires_grad_(),
+            observation_prior.offset_precision.detach().requires_grad_(),
+            observation_prior.noise_precision_shape.detach().requires_grad_(),
+            observation_prior.noise_precision_rate.detach().requires_grad_(),
+        )
+
+        assert torch.autograd.gradcheck(_gfa_elbo_for_gradcheck, inputs)
+
+
+class TestGFAELBOValidation:
+    """Tests for evidence-lower-bound input validation."""
+
+    @pytest.mark.parametrize(
+        ("field", "value", "match"),
+        [
+            ("observations", object(), "observations must be a torch.Tensor"),
+            (
+                "observations",
+                torch.ones(3, 5, dtype=torch.int64),
+                "floating-point tensor",
+            ),
+            (
+                "variational_state",
+                object(),
+                "variational_state must be a GFAVariationalState",
+            ),
+            (
+                "observation_prior",
+                object(),
+                "observation_prior must be a BayesianGaussianObservationPrior",
+            ),
+        ],
+    )
+    def test_rejects_invalid_input_types(
+        self,
+        field: str,
+        value: object,
+        match: str,
+    ) -> None:
+        """Each input must have its prescribed tensor or probabilistic type."""
+        inputs = {
+            "observations": _make_observations(),
+            "variational_state": _make_variational_state(),
+            "observation_prior": _make_observation_prior(),
+        }
+        inputs[field] = value
+
+        with pytest.raises(TypeError, match=match):
+            gfa_elbo(**inputs)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("observations", "match"),
+        [
+            (torch.ones(5), "must have shape"),
+            (torch.ones(2, 3, 5), "must have shape"),
+            (torch.ones(0, 5), "at least one sample"),
+            (torch.ones(2, 5), "same dimensions"),
+            (torch.ones(3, 4), "same dimensions"),
+        ],
+    )
+    def test_rejects_incompatible_observation_shape(
+        self,
+        observations: torch.Tensor,
+        match: str,
+    ) -> None:
+        """Observations must match the variational state's dimensions."""
+        with pytest.raises(ValueError, match=match):
+            gfa_elbo(
+                observations.to(torch.float64),
+                _make_variational_state(),
+                _make_observation_prior(),
+            )
+
+    def test_rejects_mismatched_layout(self) -> None:
+        """The variational state and prior must describe the same groups."""
+        with pytest.raises(ValueError, match="identical layouts"):
+            gfa_elbo(
+                _make_observations(),
+                _make_variational_state(),
+                _make_observation_prior(layout=GroupLayout((2, 3))),
+            )
+
+    def test_rejects_mismatched_latent_dimension(self) -> None:
+        """The variational state and prior must describe the same latent space."""
+        with pytest.raises(ValueError, match="same latent_dim"):
+            gfa_elbo(
+                _make_observations(),
+                _make_variational_state(),
+                _make_observation_prior(latent_dim=3),
+            )
+
+    @pytest.mark.parametrize("mismatch", ["observations", "observation_prior"])
+    def test_rejects_mismatched_dtype(self, mismatch: str) -> None:
+        """Data, variational state, and prior must use one floating-point dtype."""
+        observation_dtype = (
+            torch.float32 if mismatch == "observations" else torch.float64
+        )
+        prior_dtype = (
+            torch.float32 if mismatch == "observation_prior" else torch.float64
+        )
+
+        with pytest.raises(ValueError, match="identical dtypes"):
+            gfa_elbo(
+                _make_observations(dtype=observation_dtype),
+                _make_variational_state(),
+                _make_observation_prior(dtype=prior_dtype),
+            )
+
+    @pytest.mark.parametrize("mismatch", ["observations", "observation_prior"])
+    def test_rejects_mismatched_device(self, mismatch: str) -> None:
+        """Data, variational state, and prior must reside on one device."""
+        observation_device = "meta" if mismatch == "observations" else "cpu"
+        prior_device = "meta" if mismatch == "observation_prior" else "cpu"
+
+        with pytest.raises(ValueError, match="same device"):
+            gfa_elbo(
+                _make_observations(device=observation_device),
+                _make_variational_state(),
+                _make_observation_prior(device=prior_device),
+            )

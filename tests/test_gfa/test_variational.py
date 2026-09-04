@@ -61,7 +61,7 @@ def _make_latent_posterior(
     )
 
 
-def _make_state(
+def _make_variational_state(
     *,
     dtype: torch.dtype = torch.float32,
 ) -> GFAVariationalState:
@@ -80,32 +80,32 @@ class TestGFAVariationalState:
         observation_posterior = _make_observation_posterior()
         latent_posterior = _make_latent_posterior()
 
-        state = GFAVariationalState(
+        variational_state = GFAVariationalState(
             observation_posterior=observation_posterior,
             latent_posterior=latent_posterior,
         )
 
-        assert state.observation_posterior is observation_posterior
-        assert state.latent_posterior is latent_posterior
-        assert state.layout is observation_posterior.layout
-        assert state.observation_dim == 5
-        assert state.latent_dim == 3
-        assert state.n_samples == 4
+        assert variational_state.observation_posterior is observation_posterior
+        assert variational_state.latent_posterior is latent_posterior
+        assert variational_state.layout is observation_posterior.layout
+        assert variational_state.observation_dim == 5
+        assert variational_state.latent_dim == 3
+        assert variational_state.n_samples == 4
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_exposes_shared_dtype_and_device(self, dtype: torch.dtype) -> None:
-        """State metadata reflects the compatible component tensors."""
-        state = _make_state(dtype=dtype)
+        """Variational-state metadata reflects the compatible components."""
+        variational_state = _make_variational_state(dtype=dtype)
 
-        assert state.dtype == dtype
-        assert state.device.type == "cpu"
+        assert variational_state.dtype == dtype
+        assert variational_state.device.type == "cpu"
 
     def test_uses_identity_equality(self) -> None:
         """Equivalent variational states compare by identity."""
-        state = _make_state()
+        variational_state = _make_variational_state()
 
-        assert state == state
-        assert state != replace(state)
+        assert variational_state == variational_state
+        assert variational_state != replace(variational_state)
 
 
 class TestGFAVariationalStateValidation:

@@ -1,5 +1,6 @@
 """Pure tensor updates for Group Factor Analysis inference."""
 
+import math
 from dataclasses import replace
 
 import torch
@@ -76,11 +77,11 @@ def update_latent_posterior(
         )
         raise ValueError(msg)
 
-    loading = observation_posterior.loading
-    if observations.dtype != loading.mean.dtype:
+    loading_posterior = observation_posterior.loading
+    if observations.dtype != loading_posterior.mean.dtype:
         msg = "observations and observation_posterior must have identical dtypes."
         raise ValueError(msg)
-    if observations.device != loading.mean.device:
+    if observations.device != loading_posterior.mean.device:
         msg = "observations and observation_posterior must be on the same device."
         raise ValueError(msg)
 
@@ -91,7 +92,7 @@ def update_latent_posterior(
     # (observation_dim,) x (observation_dim, latent_dim, latent_dim)
     # -> (latent_dim, latent_dim)
     expected_data_precision = (
-        noise_precision[:, None, None] * loading.second_moment
+        noise_precision[:, None, None] * loading_posterior.second_moment
     ).sum(dim=0)
     posterior_precision = (
         torch.eye(
@@ -106,7 +107,9 @@ def update_latent_posterior(
     centered_observations = observations - observation_posterior.offset.mean
     # (n_samples, observation_dim) x (observation_dim, latent_dim)
     # -> (n_samples, latent_dim)
-    natural_parameter = (centered_observations * noise_precision) @ loading.mean
+    natural_parameter = (
+        centered_observations * noise_precision
+    ) @ loading_posterior.mean
     mean = torch.cholesky_solve(natural_parameter.mT, precision_cholesky).mT
 
     # StaticLatentPosterior stores a covariance Cholesky factor. Compute that
@@ -195,11 +198,11 @@ def update_loading_posterior(
         msg = "observation and latent posteriors must have the same latent_dim."
         raise ValueError(msg)
 
-    loading = observation_posterior.loading
-    if observations.dtype != loading.mean.dtype:
+    loading_posterior = observation_posterior.loading
+    if observations.dtype != loading_posterior.mean.dtype:
         msg = "observations and observation_posterior must have identical dtypes."
         raise ValueError(msg)
-    if observations.device != loading.mean.device:
+    if observations.device != loading_posterior.mean.device:
         msg = "observations and observation_posterior must be on the same device."
         raise ValueError(msg)
     if latent_posterior.mean.dtype != observations.dtype:
@@ -228,7 +231,7 @@ def update_loading_posterior(
         noise_precision[:, None, None] * latent_posterior.summed_second_moment
     )
 
-    observation_mask = loading.observation_loading_mask
+    observation_mask = loading_posterior.observation_loading_mask
     # Remove active-inactive couplings, then give inactive coordinates an
     # independent unit precision so every fixed-size system remains finite.
     # (observation_dim, latent_dim) -> (observation_dim, latent_dim, latent_dim)
@@ -261,7 +264,7 @@ def update_loading_posterior(
         layout=observation_posterior.layout,
         mean=mean,
         covariance_factor=covariance_factor,
-        loading_mask=loading.loading_mask,
+        loading_mask=loading_posterior.loading_mask,
     )
 
 
@@ -476,12 +479,12 @@ def _expected_reconstruction_error(
     latent_posterior: StaticLatentPosterior,
 ) -> torch.Tensor:
     """Compute expected squared reconstruction error by observed dimension."""
-    loading = observation_posterior.loading
+    loading_posterior = observation_posterior.loading
     offset = observation_posterior.offset
 
     # latent mean: (n_samples, latent_dim), loading mean:
     # (observation_dim, latent_dim) -> (n_samples, observation_dim)
-    mean_reconstruction = latent_posterior.mean @ loading.mean.mT
+    mean_reconstruction = latent_posterior.mean @ loading_posterior.mean.mT
     mean_residual = observations - offset.mean - mean_reconstruction
 
     # Decompose Var(c_d^T x_n) into positive covariance contributions. This
@@ -494,14 +497,14 @@ def _expected_reconstruction_error(
     latent_mean_outer_sum = latent_posterior.mean.mT @ latent_posterior.mean
     projection_variance = latent_posterior.n_samples * torch.einsum(
         "dij,ij->d",
-        loading.second_moment,
+        loading_posterior.second_moment,
         latent_covariance,
     )
     # Loading covariance: (observation_dim, latent_dim, latent_dim), summed
     # latent mean outer products: (latent_dim, latent_dim) -> (observation_dim,)
     projection_variance = projection_variance + torch.einsum(
         "dij,ij->d",
-        loading.covariance,
+        loading_posterior.covariance,
         latent_mean_outer_sum,
     )
 
@@ -706,7 +709,7 @@ def _apply_minimum_private_variance(
 
 def gfa_cavi_step(
     observations: torch.Tensor,
-    state: GFAVariationalState,
+    variational_state: GFAVariationalState,
     observation_prior: BayesianGaussianObservationPrior,
     *,
     minimum_private_variance: torch.Tensor | None = None,
@@ -717,7 +720,7 @@ def gfa_cavi_step(
     ----------
     observations : Tensor of float, shape (n_samples, observation_dim)
         Feature-last static observations.
-    state : GFAVariationalState
+    variational_state : GFAVariationalState
         Complete variational iterate at the start of the cycle.
     observation_prior : BayesianGaussianObservationPrior
         Prior hyperparameters for the Bayesian Gaussian observation model.
@@ -734,7 +737,7 @@ def gfa_cavi_step(
     Raises
     ------
     TypeError
-        If `state`, `observation_prior`, or another update input has an
+        If `variational_state`, `observation_prior`, or another update input has an
         incompatible type.
     ValueError
         If input shapes, group layouts, latent dimensions, dtypes, or devices
@@ -745,22 +748,23 @@ def gfa_cavi_step(
     The Coordinate Ascent Variational Inference (CAVI) order is observation
     offset, loading matrix, Automatic Relevance Determination parameters,
     observation-noise precision, and latent variables. Each coordinate sees
-    earlier updates from the same cycle and later coordinates from `state`.
+    earlier updates from the same cycle and later coordinates from
+    `variational_state`.
 
     The optional private-variance constraint is applied after the conjugate
     noise update and before the latent update. The function does not mutate
-    `state`; a solver can therefore treat the returned object as the atomic
-    completed-cycle state for checkpointing.
+    `variational_state`; a solver can therefore treat the returned object as
+    the atomic completed-cycle variational state for checkpointing.
     """
-    if not isinstance(state, GFAVariationalState):
-        msg = "state must be a GFAVariationalState object."
+    if not isinstance(variational_state, GFAVariationalState):
+        msg = "variational_state must be a GFAVariationalState object."
         raise TypeError(msg)
     if not isinstance(observation_prior, BayesianGaussianObservationPrior):
         msg = "observation_prior must be a BayesianGaussianObservationPrior object."
         raise TypeError(msg)
 
-    observation_posterior = state.observation_posterior
-    latent_posterior = state.latent_posterior
+    observation_posterior = variational_state.observation_posterior
+    latent_posterior = variational_state.latent_posterior
 
     offset_posterior = update_offset_posterior(
         observations,
@@ -769,7 +773,7 @@ def gfa_cavi_step(
         observation_prior,
     )
     # The loading update consumes the joint posterior, so expose the new offset
-    # while retaining the remaining coordinates from the incoming state.
+    # while retaining the remaining coordinates from the incoming variational state.
     observation_posterior = replace(
         observation_posterior,
         offset=offset_posterior,
@@ -816,4 +820,247 @@ def gfa_cavi_step(
     return GFAVariationalState(
         observation_posterior=observation_posterior,
         latent_posterior=latent_posterior,
+    )
+
+
+def _negative_gamma_kl(
+    posterior: GammaPosterior,
+    prior_shape: torch.Tensor,
+    prior_rate: torch.Tensor,
+) -> torch.Tensor:
+    """Compute elementwise negative Gamma Kullback-Leibler divergences."""
+    return (
+        prior_shape * torch.log(prior_rate)
+        - torch.lgamma(prior_shape)
+        + torch.lgamma(posterior.shape)
+        - posterior.shape * torch.log(posterior.rate)
+        + (prior_shape - posterior.shape) * posterior.expected_log
+        + posterior.shape
+        - prior_rate * posterior.mean
+    )
+
+
+def gfa_elbo(
+    observations: torch.Tensor,
+    variational_state: GFAVariationalState,
+    observation_prior: BayesianGaussianObservationPrior,
+) -> torch.Tensor:
+    """Compute the Group Factor Analysis evidence lower bound.
+
+    Parameters
+    ----------
+    observations : Tensor of float, shape (n_samples, observation_dim)
+        Feature-last static observations.
+    variational_state : GFAVariationalState
+        Complete variational state at which to evaluate the bound.
+    observation_prior : BayesianGaussianObservationPrior
+        Prior hyperparameters for the Bayesian Gaussian observation model.
+
+    Returns
+    -------
+    Tensor of float, shape ()
+        Scalar evidence lower bound (ELBO).
+
+    Raises
+    ------
+    TypeError
+        If an input has an incompatible type or `observations` is not a
+        floating-point tensor.
+    ValueError
+        If input shapes, group layouts, latent dimensions, dtypes, or devices
+        are incompatible.
+
+    Notes
+    -----
+    The bound is evaluated from the current posterior moments. In particular,
+    the expected reconstruction error is recomputed rather than inferred from
+    the noise-posterior rate, which may encode the latent posterior from
+    immediately before the latest latent coordinate update.
+
+    Structurally inactive loading and Automatic Relevance Determination (ARD)
+    coordinates are excluded. The variational state's loading mask is the
+    structural authority. A solver must verify before fitting or resuming that
+    the prior and variational-state masks describe the same model topology.
+    """
+    if not isinstance(observations, torch.Tensor):
+        msg = "observations must be a torch.Tensor."
+        raise TypeError(msg)
+    if not torch.is_floating_point(observations):
+        msg = "observations must be a floating-point tensor."
+        raise TypeError(msg)
+    if not isinstance(variational_state, GFAVariationalState):
+        msg = "variational_state must be a GFAVariationalState object."
+        raise TypeError(msg)
+    if not isinstance(observation_prior, BayesianGaussianObservationPrior):
+        msg = "observation_prior must be a BayesianGaussianObservationPrior object."
+        raise TypeError(msg)
+    if observations.ndim != 2:
+        msg = "observations must have shape (n_samples, observation_dim)."
+        raise ValueError(msg)
+    if observations.shape[0] == 0:
+        msg = "observations must contain at least one sample."
+        raise ValueError(msg)
+    if observations.shape != (
+        variational_state.n_samples,
+        variational_state.observation_dim,
+    ):
+        msg = "observations and variational_state must have the same dimensions."
+        raise ValueError(msg)
+    if variational_state.layout != observation_prior.layout:
+        msg = "variational_state and observation_prior must have identical layouts."
+        raise ValueError(msg)
+    if variational_state.latent_dim != observation_prior.latent_dim:
+        msg = "variational_state and observation_prior must have the same latent_dim."
+        raise ValueError(msg)
+    if observations.dtype != variational_state.dtype:
+        msg = "observations and variational_state must have identical dtypes."
+        raise ValueError(msg)
+    if observation_prior.ard_shape.dtype != variational_state.dtype:
+        msg = "variational_state and observation_prior must have identical dtypes."
+        raise ValueError(msg)
+    if observations.device != variational_state.device:
+        msg = "observations and variational_state must be on the same device."
+        raise ValueError(msg)
+    if observation_prior.ard_shape.device != variational_state.device:
+        msg = "variational_state and observation_prior must be on the same device."
+        raise ValueError(msg)
+
+    observation_posterior = variational_state.observation_posterior
+    latent_posterior = variational_state.latent_posterior
+    loading_posterior = observation_posterior.loading
+    noise_precision = observation_posterior.noise_precision
+    n_samples = variational_state.n_samples
+
+    reconstruction_error = _expected_reconstruction_error(
+        observations,
+        observation_posterior,
+        latent_posterior,
+    )
+    # Expected log p(Y | X, C, d, phi), summed over samples and dimensions.
+    # reconstruction_error, E[phi]: (observation_dim,) -> scalar
+    expected_log_likelihood = (
+        -0.5 * n_samples * variational_state.observation_dim * math.log(2 * math.pi)
+        + 0.5 * n_samples * noise_precision.expected_log.sum()
+        - 0.5 * (noise_precision.mean * reconstruction_error).sum()
+    )
+
+    # Negative KL[q(X) || p(X)] for an independent standard-normal prior.
+    # q(x_n) shares one covariance across samples. Its log determinant and
+    # covariance trace therefore contribute once per sample.
+    # covariance_cholesky: (latent_dim, latent_dim) -> scalar statistics
+    latent_factor_diagonal = latent_posterior.covariance_cholesky.diagonal()
+    latent_logdet_covariance = 2 * torch.log(latent_factor_diagonal).sum()
+    latent_covariance_trace = latent_posterior.covariance_cholesky.square().sum()
+    latent_prior_minus_posterior = 0.5 * (
+        n_samples
+        * (
+            variational_state.latent_dim
+            + latent_logdet_covariance
+            - latent_covariance_trace
+        )
+        - latent_posterior.mean.square().sum()
+    )
+
+    # Repeat group-level ARD moments for the loading rows governed by each group.
+    # (n_groups, latent_dim) -> (observation_dim, latent_dim)
+    observation_ard_mean = torch.cat(
+        tuple(
+            observation_posterior.ard.mean[group_index].expand(group_dim, -1)
+            for group_index, group_dim in enumerate(variational_state.layout.dims)
+        ),
+        dim=0,
+    )
+    observation_expected_log_ard = torch.cat(
+        tuple(
+            observation_posterior.ard.expected_log[group_index].expand(group_dim, -1)
+            for group_index, group_dim in enumerate(variational_state.layout.dims)
+        ),
+        dim=0,
+    )
+    observation_mask = loading_posterior.observation_loading_mask
+    loading_second_moment_diagonal = loading_posterior.second_moment.diagonal(
+        dim1=-2,
+        dim2=-1,
+    )
+
+    # The loading contribution is E_q[log p(C | alpha) - log q(C)], or the
+    # negative conditional loading KL averaged over q(alpha). The random ARD
+    # precision prevents representing this term as one fixed-distribution KL.
+    # loading factor and second moment: (observation_dim, latent_dim, latent_dim)
+    # -> diagonal statistics: (observation_dim, latent_dim)
+    # The dense masked factor has zero inactive diagonals and is singular in the
+    # full latent space. Replacing only those diagonals with one yields a neutral
+    # log contribution while retaining fixed shapes and finite derivatives.
+    loading_factor_diagonal = loading_posterior.covariance_factor.diagonal(
+        dim1=-2,
+        dim2=-1,
+    )
+    safe_loading_factor_diagonal = torch.where(
+        observation_mask,
+        loading_factor_diagonal,
+        torch.ones_like(loading_factor_diagonal),
+    )
+    loading_logdet_covariance = 2 * torch.log(safe_loading_factor_diagonal).sum(dim=-1)
+    loading_expected_log_precision = torch.where(
+        observation_mask,
+        observation_expected_log_ard,
+        torch.zeros_like(observation_expected_log_ard),
+    ).sum(dim=-1)
+    loading_expected_quadratic = torch.where(
+        observation_mask,
+        observation_ard_mean * loading_second_moment_diagonal,
+        torch.zeros_like(loading_second_moment_diagonal),
+    ).sum(dim=-1)
+    # Each row-wise statistic has shape (observation_dim,); summing produces the
+    # scalar loading contribution to the ELBO.
+    loading_prior_minus_posterior = (
+        0.5
+        * (
+            observation_mask.sum(dim=-1)
+            + loading_logdet_covariance
+            + loading_expected_log_precision
+            - loading_expected_quadratic
+        ).sum()
+    )
+
+    # Negative KL terms for group-level ARD posteriors and per-dimension
+    # observation-noise posteriors. Inactive ARD placeholders do not contribute.
+    # ARD terms: (n_groups, latent_dim) -> scalar; noise terms:
+    # (observation_dim,) -> scalar
+    ard_prior_minus_posterior = torch.where(
+        loading_posterior.loading_mask,
+        _negative_gamma_kl(
+            observation_posterior.ard,
+            observation_prior.ard_shape,
+            observation_prior.ard_rate,
+        ),
+        torch.zeros_like(observation_posterior.ard.shape),
+    ).sum()
+    noise_prior_minus_posterior = _negative_gamma_kl(
+        noise_precision,
+        observation_prior.noise_precision_shape,
+        observation_prior.noise_precision_rate,
+    ).sum()
+
+    # Negative KL[q(d) || p(d)]. The zero-mean offset prior has independent
+    # dimensions with precision beta.
+    # offset statistics and beta: (observation_dim,) -> scalar
+    offset_prior_minus_posterior = (
+        0.5
+        * (
+            1
+            + torch.log(observation_prior.offset_precision)
+            + 2 * torch.log(observation_posterior.offset.std)
+            - observation_prior.offset_precision
+            * observation_posterior.offset.second_moment
+        ).sum()
+    )
+
+    return (
+        expected_log_likelihood
+        + latent_prior_minus_posterior
+        + loading_prior_minus_posterior
+        + ard_prior_minus_posterior
+        + noise_prior_minus_posterior
+        + offset_prior_minus_posterior
     )
