@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Functional Group Factor Analysis update for Automatic Relevance Determination
 - Functional Group Factor Analysis update for observation offsets
 - Functional Group Factor Analysis update for observation-noise precisions
+- Differentiable minimum-private-variance constraint for GFA inference
 
 ### Changed
 

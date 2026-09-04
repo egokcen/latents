@@ -617,3 +617,84 @@ def update_noise_precision_posterior(
     )
     rate = observation_prior.noise_precision_rate + 0.5 * reconstruction_error
     return GammaPosterior(shape=shape, rate=rate)
+
+
+def _apply_minimum_private_variance(
+    noise_precision_posterior: GammaPosterior,
+    minimum_private_variance: torch.Tensor,
+) -> GammaPosterior:
+    """Bound the reciprocal posterior mean noise precision from below.
+
+    Parameters
+    ----------
+    noise_precision_posterior : GammaPosterior
+        Posterior over independent observation-noise precisions, with shape
+        `(observation_dim,)`.
+    minimum_private_variance : Tensor of float, shape (observation_dim,)
+        Lower bound for the reciprocal posterior mean precision of each
+        observed dimension.
+
+    Returns
+    -------
+    GammaPosterior
+        Posterior with unchanged shape parameters and rates adjusted only
+        where the bound is active.
+
+    Raises
+    ------
+    TypeError
+        If an input has an incompatible type.
+    ValueError
+        If the bound has an incompatible shape, dtype, or device.
+
+    Notes
+    -----
+    The bounded quantity is `1 / E[precision]`, which equals `rate / shape`
+    under the shape-rate parameterization. It is not the posterior expectation
+    of the inverse precision.
+
+    The caller is responsible for providing positive, finite bounds. Avoiding
+    value-based validation keeps this helper free of accelerator
+    synchronization inside a repeated update cycle.
+    """
+    if not isinstance(noise_precision_posterior, GammaPosterior):
+        msg = "noise_precision_posterior must be a GammaPosterior object."
+        raise TypeError(msg)
+    if noise_precision_posterior.shape.ndim != 1:
+        msg = "noise_precision_posterior must have shape (observation_dim,)."
+        raise ValueError(msg)
+    if not isinstance(minimum_private_variance, torch.Tensor):
+        msg = "minimum_private_variance must be a torch.Tensor."
+        raise TypeError(msg)
+    if not torch.is_floating_point(minimum_private_variance):
+        msg = "minimum_private_variance must be a floating-point tensor."
+        raise TypeError(msg)
+    if minimum_private_variance.shape != noise_precision_posterior.shape.shape:
+        msg = (
+            "minimum_private_variance and noise_precision_posterior "
+            "must have identical shapes."
+        )
+        raise ValueError(msg)
+    if minimum_private_variance.dtype != noise_precision_posterior.shape.dtype:
+        msg = (
+            "minimum_private_variance and noise_precision_posterior "
+            "must have identical dtypes."
+        )
+        raise ValueError(msg)
+    if minimum_private_variance.device != noise_precision_posterior.shape.device:
+        msg = (
+            "minimum_private_variance and noise_precision_posterior "
+            "must be on the same device."
+        )
+        raise ValueError(msg)
+
+    private_variance = noise_precision_posterior.rate / noise_precision_posterior.shape
+    bounded_rate = torch.where(
+        private_variance < minimum_private_variance,
+        noise_precision_posterior.shape * minimum_private_variance,
+        noise_precision_posterior.rate,
+    )
+    return GammaPosterior(
+        shape=noise_precision_posterior.shape,
+        rate=bounded_rate,
+    )
