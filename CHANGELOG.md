@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Eager GFA CAVI solver with warm starts, convergence history, and variance bounds
+
 - PyTorch as a runtime dependency for the native tensor implementation
 - `GroupLayout` for validated feature-last tensor grouping
 - `DiagonalGaussianPosterior` for independent Gaussian posterior statistics
