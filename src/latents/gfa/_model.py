@@ -6,6 +6,7 @@ from torch import nn
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.gfa._results import GFAFitResult
+from latents.gfa.functional import update_latent_posterior
 from latents.gfa.solvers import CAVI
 from latents.gfa.variational import GFAVariationalState
 from latents.observation.gaussian import (
@@ -13,6 +14,7 @@ from latents.observation.gaussian import (
     BayesianGaussianObservationPrior,
     GaussianLoadingPosterior,
 )
+from latents.state import StaticLatentPosterior
 
 
 def _buffer_copy(tensor: torch.Tensor) -> torch.Tensor:
@@ -237,6 +239,68 @@ class GFAModel(nn.Module):
             solver_state.variational_state.observation_posterior
         )
         return fit_result
+
+    def forward(self, observations: torch.Tensor) -> torch.Tensor:
+        """Return posterior latent means for new observations.
+
+        Parameters
+        ----------
+        observations : Tensor of float, shape (n_samples, observation_dim)
+            Feature-last static observations.
+
+        Returns
+        -------
+        Tensor of float, shape (n_samples, latent_dim)
+            Posterior mean of each sample's latent variables.
+
+        Raises
+        ------
+        RuntimeError
+            If the model has not been fitted.
+        TypeError
+            If `observations` is not a floating-point tensor.
+        ValueError
+            If the observation shape, dtype, or device is incompatible with
+            the fitted model.
+
+        Notes
+        -----
+        Fitted parameters are fixed buffers. This method does not disable
+        gradient tracking, so its result remains differentiable with respect
+        to `observations`.
+        """
+        return self.posterior(observations).mean
+
+    def posterior(self, observations: torch.Tensor) -> StaticLatentPosterior:
+        """Infer the full latent posterior for new observations.
+
+        Parameters
+        ----------
+        observations : Tensor of float, shape (n_samples, observation_dim)
+            Feature-last static observations.
+
+        Returns
+        -------
+        StaticLatentPosterior
+            Posterior means and shared covariance for the latent variables.
+
+        Raises
+        ------
+        RuntimeError
+            If the model has not been fitted.
+        TypeError
+            If `observations` is not a floating-point tensor.
+        ValueError
+            If the observation shape, dtype, or device is incompatible with
+            the fitted model.
+
+        Notes
+        -----
+        The returned posterior is data-specific and is not stored on the model.
+        The posterior mean remains differentiable with respect to `observations`
+        when gradient tracking is enabled.
+        """
+        return update_latent_posterior(observations, self.observation_posterior)
 
     def _set_observation_posterior(
         self,
