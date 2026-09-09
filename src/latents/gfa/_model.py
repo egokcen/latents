@@ -5,6 +5,9 @@ from torch import nn
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
+from latents.gfa._results import GFAFitResult
+from latents.gfa.solvers import CAVI
+from latents.gfa.variational import GFAVariationalState
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     BayesianGaussianObservationPrior,
@@ -172,6 +175,68 @@ class GFAModel(nn.Module):
     def device(self) -> torch.device:
         """Device containing the model state."""
         return self._prior_buffers.ard_shape.device
+
+    def fit(
+        self,
+        observations: torch.Tensor,
+        *,
+        solver: CAVI,
+        generator: torch.Generator | None = None,
+        initial: GFAVariationalState | None = None,
+    ) -> GFAFitResult:
+        """Fit the model from a fresh initialization or explicit warm start.
+
+        Parameters
+        ----------
+        observations : Tensor of float, shape (n_samples, observation_dim)
+            Feature-last static observations.
+        solver : CAVI
+            Coordinate ascent variational inference solver configuration.
+        generator : torch.Generator or None, default None
+            Generator used for fresh initialization. Unused for a warm start.
+        initial : GFAVariationalState or None, default None
+            Complete initial variational posterior. Providing one starts a new
+            fit history and convergence baseline.
+
+        Returns
+        -------
+        GFAFitResult
+            Fit diagnostics and posterior over the training latent variables.
+
+        Raises
+        ------
+        TypeError
+            If `solver` has an incompatible type, or solver inputs have
+            incompatible types.
+        ValueError
+            If the observations, prior, or initial posterior are incompatible.
+        FloatingPointError
+            If fitting produces a non-finite numerical quantity.
+
+        Notes
+        -----
+        The model is updated only after fitting and result construction succeed.
+        A failed fit therefore preserves any existing fitted posterior.
+        """
+        if not isinstance(solver, CAVI):
+            msg = "solver must be a CAVI object."
+            raise TypeError(msg)
+
+        solver_state = solver.solve(
+            observations,
+            self.prior,
+            generator=generator,
+            initial=initial,
+        )
+        fit_result = GFAFitResult(
+            history=solver_state.history,
+            status=solver_state.status,
+            training_posterior=solver_state.variational_state.latent_posterior,
+        )
+        self._set_observation_posterior(
+            solver_state.variational_state.observation_posterior
+        )
+        return fit_result
 
     def _set_observation_posterior(
         self,
