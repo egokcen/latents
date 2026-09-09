@@ -6,6 +6,7 @@ from typing import Literal
 
 import torch
 
+from latents.gfa._results import GFAFitHistory, GFAFitStatus
 from latents.gfa.functional import gfa_cavi_step, gfa_elbo
 from latents.gfa.initialization import initialize_gfa_variational_state
 from latents.gfa.variational import GFAVariationalState
@@ -46,22 +47,15 @@ class GFACAVISolverState:
     ----------
     variational_state : GFAVariationalState
         Last completed coordinate cycle.
-    elbo_history : Tensor of float, shape (completed_iterations + 1,)
-        Evidence lower bound (ELBO), including the initial value at index zero.
-        Stored on the input device with the input dtype and no gradient graph.
-    completed_iterations : int
-        Number of completed cycles in this run.
+    history : GFAFitHistory
+        Evidence lower bound (ELBO) values from the initial variational state
+        and each completed coordinate cycle.
+    status : GFAFitStatus
+        Termination and numerical diagnostics.
     convergence_baseline : float
         ELBO after the second cycle, or the latest cycle if only one completed.
     minimum_private_variance : Tensor of float, shape (observation_dim,)
         Effective bound on reciprocal mean noise precision used during the run.
-    stop_reason : {"converged", "max_iterations"}
-        Reason the solver stopped.
-    elbo_decreased : bool
-        Whether any cycle decreased the ELBO beyond numerical tolerance.
-    private_variance_floor_applied : bool
-        Whether any completed cycle reached the private-variance bound. Exact
-        equality without clipping also counts as reaching the bound.
 
     Notes
     -----
@@ -70,18 +64,10 @@ class GFACAVISolverState:
     """
 
     variational_state: GFAVariationalState
-    elbo_history: torch.Tensor
-    completed_iterations: int
+    history: GFAFitHistory
+    status: GFAFitStatus
     convergence_baseline: float
     minimum_private_variance: torch.Tensor
-    stop_reason: Literal["converged", "max_iterations"]
-    elbo_decreased: bool
-    private_variance_floor_applied: bool
-
-    @property
-    def converged(self) -> bool:
-        """Whether the run met its objective convergence criterion."""
-        return self.stop_reason == "converged"
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,11 +280,13 @@ class CAVI:
 
         return GFACAVISolverState(
             variational_state=variational_state,
-            elbo_history=torch.stack(history),
-            completed_iterations=completed_iterations,
+            history=GFAFitHistory(elbo=torch.stack(history)),
+            status=GFAFitStatus(
+                completed_iterations=completed_iterations,
+                stop_reason=stop_reason,
+                elbo_decreased=elbo_decreased,
+                private_variance_floor_applied=bool(floor_reached),
+            ),
             convergence_baseline=baseline,
             minimum_private_variance=minimum_private_variance,
-            stop_reason=stop_reason,
-            elbo_decreased=elbo_decreased,
-            private_variance_floor_applied=bool(floor_reached),
         )

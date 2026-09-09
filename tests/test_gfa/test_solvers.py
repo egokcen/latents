@@ -99,10 +99,10 @@ class TestCAVI:
                 gfa_elbo(observations, expected_variational_state, prior)
             )
 
-        assert result.completed_iterations == 4
-        assert result.stop_reason == "max_iterations"
-        assert not result.converged
-        torch.testing.assert_close(result.elbo_history, torch.stack(expected_history))
+        assert result.status.completed_iterations == 4
+        assert result.status.stop_reason == "max_iterations"
+        assert not result.status.converged
+        torch.testing.assert_close(result.history.elbo, torch.stack(expected_history))
         assert result.convergence_baseline == expected_history[2].item()
         torch.testing.assert_close(
             result.minimum_private_variance, minimum_private_variance
@@ -113,8 +113,8 @@ class TestCAVI:
             strict=True,
         ):
             torch.testing.assert_close(actual, expected)
-        assert result.elbo_history.dtype == dtype
-        assert result.elbo_history.device == observations.device
+        assert result.history.elbo.dtype == dtype
+        assert result.history.elbo.device == observations.device
 
     def test_fresh_solve_matches_explicit_initialization(self) -> None:
         """Fresh and equivalent warm-start solves follow the same trajectory."""
@@ -129,7 +129,7 @@ class TestCAVI:
         fresh_result = solver.solve(observations, prior, generator=_make_generator(5))
 
         torch.testing.assert_close(
-            warm_result.elbo_history, fresh_result.elbo_history, rtol=0, atol=0
+            warm_result.history.elbo, fresh_result.history.elbo, rtol=0, atol=0
         )
         for warm, fresh in zip(
             _variational_tensors(warm_result.variational_state),
@@ -182,7 +182,7 @@ class TestCAVI:
         )
 
         output_tensors = (
-            result.elbo_history,
+            result.history.elbo,
             result.minimum_private_variance,
             *_variational_tensors(result.variational_state),
         )
@@ -207,7 +207,7 @@ class TestCAVI:
 
         noise_posterior = result.variational_state.observation_posterior.noise_precision
         private_variance = noise_posterior.rate / noise_posterior.shape
-        assert result.private_variance_floor_applied
+        assert result.status.private_variance_floor_applied
         assert torch.all(private_variance >= result.minimum_private_variance)
         assert torch.any(
             torch.isclose(private_variance, result.minimum_private_variance)
@@ -247,7 +247,7 @@ class TestCAVI:
         )
 
         assert result.minimum_private_variance[0] == torch.finfo(observations.dtype).eps
-        assert torch.isfinite(result.elbo_history).all()
+        assert torch.isfinite(result.history.elbo).all()
 
     def test_stops_after_baseline_when_tolerance_is_met(self) -> None:
         """Convergence can stop the first cycle after baseline construction."""
@@ -280,8 +280,8 @@ class TestCAVI:
             relative_tolerance=0.0,
         ).solve(observations, prior, initial=initial)
 
-        assert result.completed_iterations == 3
-        assert result.converged
+        assert result.status.completed_iterations == 3
+        assert result.status.converged
 
 
 class TestConvergenceStatus:
