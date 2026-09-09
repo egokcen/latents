@@ -1,11 +1,15 @@
 """Model storage for Group Factor Analysis."""
 
+import os
+from typing import Self
+
 import torch
 from torch import nn
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.gfa._results import GFAFitResult
+from latents.gfa._serialization import load_gfa_model, save_gfa_model
 from latents.gfa.functional import update_latent_posterior
 from latents.gfa.solvers import CAVI
 from latents.gfa.variational import GFAVariationalState
@@ -301,6 +305,55 @@ class GFAModel(nn.Module):
         when gradient tracking is enabled.
         """
         return update_latent_posterior(observations, self.observation_posterior)
+
+    def save(self, path: str | os.PathLike[str]) -> None:
+        """Save the persistent model state in SafeTensors format.
+
+        Parameters
+        ----------
+        path : str or PathLike
+            Destination file. The conventional suffix is `.safetensors`.
+
+        Notes
+        -----
+        Training latent posteriors, fit diagnostics, and solver execution state
+        are not persistent model state and are therefore not saved.
+        """
+        posterior = self.observation_posterior if self.is_fitted else None
+        save_gfa_model(path, self.prior, posterior)
+
+    @classmethod
+    def load(
+        cls,
+        path: str | os.PathLike[str],
+        *,
+        device: torch.device | str = "cpu",
+    ) -> Self:
+        """Load a model from a SafeTensors file.
+
+        Parameters
+        ----------
+        path : str or PathLike
+            Saved model file.
+        device : torch.device or str, default "cpu"
+            Device onto which tensors are loaded.
+
+        Returns
+        -------
+        GFAModel
+            Model with the saved prior and optional fitted posterior.
+
+        Raises
+        ------
+        ValueError
+            If the file schema or model contents are invalid, or `device`
+            cannot be interpreted as a PyTorch device.
+        """
+        prior, posterior = load_gfa_model(path, device=device)
+        model = cls(prior)
+        if posterior is not None:
+            model._set_observation_posterior(posterior)
+        return model
 
     def _set_observation_posterior(
         self,
