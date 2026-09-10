@@ -39,6 +39,56 @@ def _convergence_status(
     return converged, decreased
 
 
+@dataclass(frozen=True, slots=True)
+class GFACAVIConfiguration:
+    """Record settings that govern a Group Factor Analysis solver trajectory.
+
+    Parameters
+    ----------
+    relative_tolerance : float
+        Nonnegative tolerance relative to improvement since the baseline.
+    absolute_tolerance : float
+        Nonnegative tolerance in total evidence lower bound units.
+    minimum_private_variance_fraction : float
+        Fraction of each marginal sample variance used as a private-variance
+        bound. Must lie strictly between zero and one.
+
+    Raises
+    ------
+    TypeError
+        If a setting is not a float.
+    ValueError
+        If a setting falls outside its documented finite range.
+
+    Notes
+    -----
+    `max_iterations` is omitted because it limits execution rather than changing
+    a coordinate cycle. During continuation, `max_iterations` is the total cycle
+    limit for the combined run and must exceed the number already completed.
+    """
+
+    relative_tolerance: float
+    absolute_tolerance: float
+    minimum_private_variance_fraction: float
+
+    def __post_init__(self) -> None:
+        for name in (
+            "relative_tolerance",
+            "absolute_tolerance",
+            "minimum_private_variance_fraction",
+        ):
+            value = getattr(self, name)
+            if type(value) is not float:
+                msg = f"{name} must be a float."
+                raise TypeError(msg)
+            if not math.isfinite(value) or value < 0:
+                msg = f"{name} must be finite and nonnegative."
+                raise ValueError(msg)
+        if not 0 < self.minimum_private_variance_fraction < 1:
+            msg = "minimum_private_variance_fraction must lie between zero and one."
+            raise ValueError(msg)
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class GFACAVISolverState:
     """Describe a completed Group Factor Analysis solver run.
@@ -56,6 +106,8 @@ class GFACAVISolverState:
         ELBO after the second cycle, or the latest cycle if only one completed.
     minimum_private_variance : Tensor of float, shape (observation_dim,)
         Effective bound on reciprocal mean noise precision used during the run.
+    configuration : GFACAVIConfiguration
+        Settings that must remain fixed for a seamless continuation.
 
     Notes
     -----
@@ -68,6 +120,7 @@ class GFACAVISolverState:
     status: GFAFitStatus
     convergence_baseline: float
     minimum_private_variance: torch.Tensor
+    configuration: GFACAVIConfiguration
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,21 +172,17 @@ class CAVI:
         if self.max_iterations < 1:
             msg = "max_iterations must be positive."
             raise ValueError(msg)
-        for name in (
-            "relative_tolerance",
-            "absolute_tolerance",
-            "minimum_private_variance_fraction",
-        ):
-            value = getattr(self, name)
-            if type(value) is not float:
-                msg = f"{name} must be a float."
-                raise TypeError(msg)
-            if not math.isfinite(value) or value < 0:
-                msg = f"{name} must be finite and nonnegative."
-                raise ValueError(msg)
-        if not 0 < self.minimum_private_variance_fraction < 1:
-            msg = "minimum_private_variance_fraction must lie between zero and one."
-            raise ValueError(msg)
+        # Constructing the snapshot keeps solver and continuation validation aligned.
+        _ = self.configuration
+
+    @property
+    def configuration(self) -> GFACAVIConfiguration:
+        """Settings that govern updates and convergence decisions."""
+        return GFACAVIConfiguration(
+            relative_tolerance=self.relative_tolerance,
+            absolute_tolerance=self.absolute_tolerance,
+            minimum_private_variance_fraction=self.minimum_private_variance_fraction,
+        )
 
     @torch.no_grad()
     def solve(
@@ -143,8 +192,9 @@ class CAVI:
         *,
         generator: torch.Generator | None = None,
         initial: GFAVariationalState | None = None,
+        resume: GFACAVISolverState | None = None,
     ) -> GFACAVISolverState:
-        """Fit observations from a fresh initialization or explicit warm start.
+        """Fit observations from an initialization, warm start, or continuation.
 
         Parameters
         ----------
@@ -158,6 +208,10 @@ class CAVI:
         initial : GFAVariationalState or None, default None
             Compatible, proper variational posterior for this dataset. A warm
             start begins new history and a new convergence baseline.
+        resume : GFACAVISolverState or None, default None
+            Incomplete solver run to continue. Its history, convergence baseline,
+            diagnostics, and effective variance bound are preserved. `resume` is
+            mutually exclusive with `initial` and `generator`.
 
         Returns
         -------
@@ -170,7 +224,8 @@ class CAVI:
             If inputs have incompatible types or fresh initialization lacks a
             generator.
         ValueError
-            If input dimensions, dtypes, devices, masks, or data are incompatible.
+            If input dimensions, dtypes, devices, masks, data, or continuation
+            settings are incompatible.
         FloatingPointError
             If the effective variance bound or any evaluated ELBO is non-finite.
 
@@ -179,6 +234,11 @@ class CAVI:
         Inputs are not mutated. A cycle is committed only after its updated
         posterior and ELBO have been computed successfully. Numerical failures
         propagate to the caller. No partial result is returned on failure.
+
+        Seamless continuation requires the same observations, prior, and
+        reproducibility environment as the original run. The current objective
+        must exactly match the last recorded value before iteration resumes.
+
         Scalar convergence checks synchronize accelerator execution once per
         objective evaluation. History remains on the input device.
         """
@@ -197,7 +257,30 @@ class CAVI:
         if not torch.isfinite(observations).all():
             msg = "observations must contain only finite values."
             raise ValueError(msg)
-        if initial is None:
+        if resume is not None and not isinstance(resume, GFACAVISolverState):
+            msg = "resume must be a GFACAVISolverState."
+            raise TypeError(msg)
+        if resume is not None and (initial is not None or generator is not None):
+            msg = "resume is mutually exclusive with initial and generator."
+            raise ValueError(msg)
+
+        # A seamless continuation preserves solver policy and termination metadata.
+        # A warm start, by contrast, uses only an initial variational posterior.
+        if resume is not None:
+            if resume.status.converged:
+                msg = "A converged solver run cannot be continued."
+                raise ValueError(msg)
+            if self.max_iterations <= resume.status.completed_iterations:
+                msg = (
+                    "max_iterations must exceed the number of completed iterations "
+                    "when continuing a solver run."
+                )
+                raise ValueError(msg)
+            if self.configuration != resume.configuration:
+                msg = "CAVI trajectory settings must remain unchanged when continuing."
+                raise ValueError(msg)
+            variational_state = resume.variational_state
+        elif initial is None:
             if not isinstance(generator, torch.Generator):
                 msg = "Fresh initialization requires a torch.Generator."
                 raise TypeError(msg)
@@ -210,38 +293,83 @@ class CAVI:
                 raise TypeError(msg)
             variational_state = initial
 
-        # ELBO validation checks all shared dimensions, dtypes, and devices.
-        # Compare topology once here, outside the repeated numerical kernels.
-        initial_elbo = gfa_elbo(observations, variational_state, observation_prior)
+        # Evaluate every starting posterior through the same structural checks.
+        # For continuation, this objective also identifies changed data or priors.
+        current_elbo_tensor = gfa_elbo(
+            observations, variational_state, observation_prior
+        )
+        # Loading topology is discrete and is checked separately from ELBO algebra.
         if not torch.equal(
             variational_state.observation_posterior.loading.loading_mask,
             observation_prior.loading_mask,
         ):
-            msg = "initial and observation_prior must have identical loading masks."
+            msg = (
+                "The variational state and observation_prior must have identical "
+                "loading masks."
+            )
             raise ValueError(msg)
-        previous_elbo = initial_elbo.item()
+        previous_elbo = current_elbo_tensor.item()
         if not math.isfinite(previous_elbo):
-            msg = "Initial ELBO must be finite."
+            msg = "Starting ELBO must be finite."
             raise FloatingPointError(msg)
 
         # Scale the fitting bound to each feature's variance. Machine epsilon
         # keeps the bound positive for constant observation dimensions.
         # minimum_private_variance: (observation_dim,)
         eps = torch.finfo(observations.dtype).eps
-        minimum_private_variance = (
+        expected_minimum_private_variance = (
             self.minimum_private_variance_fraction * observations.var(dim=0)
         ).clamp_min(eps)
-        if not torch.isfinite(minimum_private_variance).all():
+        if not torch.isfinite(expected_minimum_private_variance).all():
             msg = "Minimum private variance must be finite."
             raise FloatingPointError(msg)
 
-        history = [initial_elbo]
-        baseline = previous_elbo
-        elbo_decreased = False
-        # Accumulate this diagnostic on device and convert only at return.
-        floor_reached = observations.new_zeros((), dtype=torch.bool)
+        # Fresh and warm-started runs establish new execution metadata. A resumed
+        # run instead validates and restores metadata from its completed cycle.
+        if resume is None:
+            minimum_private_variance = expected_minimum_private_variance
+            history = [current_elbo_tensor]
+            baseline = previous_elbo
+            elbo_decreased = False
+            # Accumulate this diagnostic on device and convert only at return.
+            floor_reached = observations.new_zeros((), dtype=torch.bool)
+            first_iteration = 1
+        else:
+            # The final history value must describe the recorded variational state.
+            # Exact agreement is required by the same-environment resume contract.
+            if resume.history.elbo.shape[0] != resume.status.completed_iterations + 1:
+                msg = "The resumed history is inconsistent with its fit status."
+                raise ValueError(msg)
+            if previous_elbo != resume.history.elbo[-1].item():
+                msg = (
+                    "The resumed objective is incompatible with the current "
+                    "observations or prior."
+                )
+                raise ValueError(msg)
+
+            # The variance bound depends on the data, so agreement provides a
+            # separate check before the saved bound is reused by later cycles.
+            if not torch.equal(
+                expected_minimum_private_variance, resume.minimum_private_variance
+            ):
+                msg = (
+                    "The resumed private-variance bound is incompatible with the "
+                    "current observations."
+                )
+                raise ValueError(msg)
+
+            # Restore the execution metadata needed to reproduce the next cycle.
+            minimum_private_variance = resume.minimum_private_variance
+            history = list(resume.history.elbo.unbind())
+            baseline = resume.convergence_baseline
+            elbo_decreased = resume.status.elbo_decreased
+            floor_reached = observations.new_tensor(
+                resume.status.private_variance_floor_applied, dtype=torch.bool
+            )
+            first_iteration = resume.status.completed_iterations + 1
+
         stop_reason: Literal["converged", "max_iterations"] = "max_iterations"
-        for completed_iterations in range(1, self.max_iterations + 1):
+        for completed_iterations in range(first_iteration, self.max_iterations + 1):
             candidate_variational_state = gfa_cavi_step(
                 observations,
                 variational_state,
@@ -289,4 +417,5 @@ class CAVI:
             ),
             convergence_baseline=baseline,
             minimum_private_variance=minimum_private_variance,
+            configuration=self.configuration,
         )

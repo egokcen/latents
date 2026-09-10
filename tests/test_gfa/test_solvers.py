@@ -9,7 +9,12 @@ from latents.data import GroupLayout
 from latents.gfa import GFAVariationalState
 from latents.gfa.functional import gfa_cavi_step, gfa_elbo
 from latents.gfa.initialization import initialize_gfa_variational_state
-from latents.gfa.solvers import CAVI, _convergence_status
+from latents.gfa.solvers import (
+    CAVI,
+    GFACAVIConfiguration,
+    GFACAVISolverState,
+    _convergence_status,
+)
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 
@@ -65,6 +70,23 @@ def _variational_tensors(
         latent_posterior.mean,
         latent_posterior.covariance_cholesky,
     )
+
+
+def _make_partial_run(
+    observations: torch.Tensor,
+    prior: BayesianGaussianObservationPrior,
+    *,
+    initial: GFAVariationalState | None = None,
+) -> GFACAVISolverState:
+    """Run the first two coordinate cycles of a deterministic fit."""
+    solver = CAVI(
+        max_iterations=2,
+        relative_tolerance=0.0,
+        absolute_tolerance=0.0,
+    )
+    if initial is not None:
+        return solver.solve(observations, prior, initial=initial)
+    return solver.solve(observations, prior, generator=_make_generator())
 
 
 class TestCAVI:
@@ -284,6 +306,246 @@ class TestCAVI:
         assert result.status.converged
 
 
+class TestCAVIContinuation:
+    """Tests for seamless continuation from a completed coordinate cycle."""
+
+    def test_records_trajectory_configuration(self) -> None:
+        """A result records the settings needed to validate continuation."""
+        observations = _make_observations()
+        prior = _make_prior()
+        solver = CAVI(
+            max_iterations=2,
+            relative_tolerance=2e-6,
+            absolute_tolerance=1e-8,
+            minimum_private_variance_fraction=2e-3,
+        )
+
+        result = solver.solve(observations, prior, generator=_make_generator())
+
+        assert result.configuration == GFACAVIConfiguration(
+            relative_tolerance=2e-6,
+            absolute_tolerance=1e-8,
+            minimum_private_variance_fraction=2e-3,
+        )
+
+    def test_matches_uninterrupted_fixed_length_trajectory(self) -> None:
+        """A continued run exactly matches an uninterrupted run."""
+        observations = _make_observations()
+        prior = _make_prior()
+        initial = initialize_gfa_variational_state(
+            observations, prior, generator=_make_generator()
+        )
+        uninterrupted = CAVI(
+            max_iterations=6,
+            relative_tolerance=0.0,
+            absolute_tolerance=0.0,
+        ).solve(observations, prior, initial=initial)
+        partial = _make_partial_run(observations, prior, initial=initial)
+
+        continued = CAVI(
+            max_iterations=6,
+            relative_tolerance=0.0,
+            absolute_tolerance=0.0,
+        ).solve(observations, prior, resume=partial)
+
+        assert continued.status == uninterrupted.status
+        assert continued.configuration == uninterrupted.configuration
+        assert continued.convergence_baseline == uninterrupted.convergence_baseline
+        torch.testing.assert_close(
+            continued.history.elbo, uninterrupted.history.elbo, rtol=0, atol=0
+        )
+        torch.testing.assert_close(
+            continued.minimum_private_variance,
+            uninterrupted.minimum_private_variance,
+            rtol=0,
+            atol=0,
+        )
+        for actual, expected in zip(
+            _variational_tensors(continued.variational_state),
+            _variational_tensors(uninterrupted.variational_state),
+            strict=True,
+        ):
+            torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+    def test_preserves_convergence_iteration(self) -> None:
+        """A resumed run converges on the same cycle as an uninterrupted run."""
+        observations = _make_observations()
+        prior = _make_prior()
+        initial = initialize_gfa_variational_state(
+            observations, prior, generator=_make_generator()
+        )
+        minimum_private_variance = (0.001 * observations.var(dim=0)).clamp_min(
+            torch.finfo(observations.dtype).eps
+        )
+
+        # Set the tolerance to the change on the first convergence-eligible cycle.
+        variational_state = initial
+        previous_elbo = gfa_elbo(observations, variational_state, prior)
+        for _ in range(3):
+            variational_state = gfa_cavi_step(
+                observations,
+                variational_state,
+                prior,
+                minimum_private_variance=minimum_private_variance,
+            )
+            current_elbo = gfa_elbo(observations, variational_state, prior)
+            third_cycle_change = abs((current_elbo - previous_elbo).item())
+            previous_elbo = current_elbo
+
+        full_solver = CAVI(
+            max_iterations=4,
+            relative_tolerance=0.0,
+            absolute_tolerance=third_cycle_change,
+        )
+        uninterrupted = full_solver.solve(observations, prior, initial=initial)
+        partial = CAVI(
+            max_iterations=2,
+            relative_tolerance=0.0,
+            absolute_tolerance=third_cycle_change,
+        ).solve(observations, prior, initial=initial)
+
+        continued = full_solver.solve(observations, prior, resume=partial)
+
+        assert uninterrupted.status.completed_iterations == 3
+        assert continued.status == uninterrupted.status
+        torch.testing.assert_close(
+            continued.history.elbo, uninterrupted.history.elbo, rtol=0, atol=0
+        )
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("relative_tolerance", 1e-5),
+            ("absolute_tolerance", 1e-5),
+            ("minimum_private_variance_fraction", 2e-3),
+        ],
+    )
+    def test_rejects_changed_trajectory_settings(
+        self, field: str, value: float
+    ) -> None:
+        """Continuation requires the original numerical and stopping policies."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+        solver = replace(
+            CAVI(
+                max_iterations=4,
+                relative_tolerance=0.0,
+                absolute_tolerance=0.0,
+            ),
+            **{field: value},
+        )
+
+        with pytest.raises(ValueError, match="trajectory settings"):
+            solver.solve(observations, prior, resume=partial)
+
+    def test_requires_larger_total_iteration_limit(self) -> None:
+        """The total cycle limit must exceed the number already completed."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+
+        with pytest.raises(ValueError, match="max_iterations"):
+            CAVI(
+                max_iterations=2,
+                relative_tolerance=0.0,
+                absolute_tolerance=0.0,
+            ).solve(observations, prior, resume=partial)
+
+    def test_rejects_invalid_resume_type(self) -> None:
+        """The resume argument accepts only a complete CAVI solver result."""
+        with pytest.raises(TypeError, match="resume"):
+            CAVI(max_iterations=4).solve(  # type: ignore[arg-type]
+                _make_observations(),
+                _make_prior(),
+                resume=object(),
+            )
+
+    def test_rejects_converged_run(self) -> None:
+        """A run that already converged cannot resume as the same fit."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+        # Change only the terminal status to isolate the continuation guard from
+        # the independently tested convergence calculation.
+        converged = replace(
+            partial,
+            status=replace(partial.status, stop_reason="converged"),
+        )
+
+        with pytest.raises(ValueError, match="converged"):
+            CAVI(
+                max_iterations=4,
+                relative_tolerance=0.0,
+                absolute_tolerance=0.0,
+            ).solve(observations, prior, resume=converged)
+
+    def test_rejects_resume_with_warm_start(self) -> None:
+        """A continuation cannot also warm-start a new run."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            CAVI(
+                max_iterations=4,
+                relative_tolerance=0.0,
+                absolute_tolerance=0.0,
+            ).solve(
+                observations,
+                prior,
+                initial=partial.variational_state,
+                resume=partial,
+            )
+
+    def test_rejects_resume_with_generator(self) -> None:
+        """A continuation cannot also request fresh initialization."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            CAVI(
+                max_iterations=4,
+                relative_tolerance=0.0,
+                absolute_tolerance=0.0,
+            ).solve(
+                observations,
+                prior,
+                generator=_make_generator(),
+                resume=partial,
+            )
+
+    def test_rejects_changed_observations(self) -> None:
+        """Changed observations cannot resume an existing fit."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+        changed_observations = observations.clone()
+        changed_observations[0, 0] += 0.25
+
+        with pytest.raises(ValueError, match="objective"):
+            CAVI(
+                max_iterations=4,
+                relative_tolerance=0.0,
+                absolute_tolerance=0.0,
+            ).solve(changed_observations, prior, resume=partial)
+
+    def test_rejects_changed_prior(self) -> None:
+        """A changed prior cannot resume an existing fit."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+        changed_prior = replace(prior, ard_rate=1.01 * prior.ard_rate)
+
+        with pytest.raises(ValueError, match="objective"):
+            CAVI(
+                max_iterations=4,
+                relative_tolerance=0.0,
+                absolute_tolerance=0.0,
+            ).solve(observations, changed_prior, resume=partial)
+
+
 class TestConvergenceStatus:
     """Tests for the scalar convergence policy."""
 
@@ -443,5 +705,5 @@ class TestCAVIValidation:
         )
         initial = replace(initial, latent_posterior=invalid_latent_posterior)
 
-        with pytest.raises(FloatingPointError, match="Initial ELBO"):
+        with pytest.raises(FloatingPointError, match="Starting ELBO"):
             CAVI().solve(observations, prior, initial=initial)
