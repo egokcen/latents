@@ -1,6 +1,7 @@
 """Test Group Factor Analysis solver behavior."""
 
 from dataclasses import replace
+from typing import Literal
 
 import pytest
 import torch
@@ -366,6 +367,41 @@ class TestCAVIContinuation:
             strict=True,
         ):
             torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+    @pytest.mark.parametrize("stop_reason", [None, "interrupted"])
+    def test_continues_resumable_statuses(
+        self, stop_reason: Literal["interrupted"] | None
+    ) -> None:
+        """Active and interrupted snapshots continue from the same boundary."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+        expected = CAVI(
+            max_iterations=4,
+            relative_tolerance=0.0,
+            absolute_tolerance=0.0,
+        ).solve(observations, prior, resume=partial)
+        resumable = replace(
+            partial,
+            status=replace(partial.status, stop_reason=stop_reason),
+        )
+
+        actual = CAVI(
+            max_iterations=4,
+            relative_tolerance=0.0,
+            absolute_tolerance=0.0,
+        ).solve(observations, prior, resume=resumable)
+
+        assert actual.status == expected.status
+        torch.testing.assert_close(
+            actual.history.elbo, expected.history.elbo, rtol=0, atol=0
+        )
+        for actual_tensor, expected_tensor in zip(
+            _variational_tensors(actual.variational_state),
+            _variational_tensors(expected.variational_state),
+            strict=True,
+        ):
+            torch.testing.assert_close(actual_tensor, expected_tensor, rtol=0, atol=0)
 
     def test_preserves_convergence_iteration(self) -> None:
         """A resumed run converges on the same cycle as an uninterrupted run."""

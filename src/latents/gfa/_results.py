@@ -42,14 +42,15 @@ class GFAFitHistory:
 
 @dataclass(frozen=True, slots=True)
 class GFAFitStatus:
-    """Describe why a Group Factor Analysis (GFA) fit stopped.
+    """Describe the progress and termination of a Group Factor Analysis fit.
 
     Parameters
     ----------
     completed_iterations : int
-        Positive number of completed solver iterations.
-    stop_reason : {"converged", "max_iterations"}
-        Reason the fit stopped.
+        Nonnegative number of completed solver iterations.
+    stop_reason : {None, "interrupted", "converged", "max_iterations"}
+        Reason the fit stopped, if fitting has stopped. `None` identifies an
+        active snapshot taken at a completed-iteration boundary.
     elbo_decreased : bool
         Whether any iteration decreased the evidence lower bound beyond
         numerical tolerance.
@@ -61,11 +62,11 @@ class GFAFitStatus:
     TypeError
         If a field has an incompatible type.
     ValueError
-        If `completed_iterations` is not positive or `stop_reason` is invalid.
+        If `completed_iterations` is negative or `stop_reason` is invalid.
     """
 
     completed_iterations: int
-    stop_reason: Literal["converged", "max_iterations"]
+    stop_reason: Literal["interrupted", "converged", "max_iterations"] | None
     elbo_decreased: bool
     private_variance_floor_applied: bool
 
@@ -73,14 +74,17 @@ class GFAFitStatus:
         if type(self.completed_iterations) is not int:
             msg = "completed_iterations must be an integer."
             raise TypeError(msg)
-        if self.completed_iterations < 1:
-            msg = "completed_iterations must be positive."
+        if self.completed_iterations < 0:
+            msg = "completed_iterations must be nonnegative."
             raise ValueError(msg)
-        if not isinstance(self.stop_reason, str):
-            msg = "stop_reason must be a string."
+        if self.stop_reason is not None and not isinstance(self.stop_reason, str):
+            msg = "stop_reason must be a string or None."
             raise TypeError(msg)
-        if self.stop_reason not in ("converged", "max_iterations"):
-            msg = 'stop_reason must be "converged" or "max_iterations".'
+        if self.stop_reason not in (None, "interrupted", "converged", "max_iterations"):
+            msg = (
+                'stop_reason must be None, "interrupted", "converged", '
+                'or "max_iterations".'
+            )
             raise ValueError(msg)
         for name in ("elbo_decreased", "private_variance_floor_applied"):
             if type(getattr(self, name)) is not bool:
@@ -102,7 +106,7 @@ class GFAFitResult:
     history : GFAFitHistory
         Objective values recorded during fitting.
     status : GFAFitStatus
-        Termination and numerical diagnostics.
+        Stopping reason and numerical diagnostics.
     training_posterior : StaticLatentPosterior
         Posterior over the training observations' latent variables.
 
@@ -111,7 +115,8 @@ class GFAFitResult:
     TypeError
         If a field has an incompatible type.
     ValueError
-        If the history length, dtype, or device is inconsistent with the fit.
+        If the status describes an active fit, or the history length, dtype, or
+        device is inconsistent with the fit.
 
     Notes
     -----
@@ -133,6 +138,9 @@ class GFAFitResult:
         if not isinstance(self.training_posterior, StaticLatentPosterior):
             msg = "training_posterior must be a StaticLatentPosterior."
             raise TypeError(msg)
+        if self.status.stop_reason is None:
+            msg = "status must describe a stopped fit."
+            raise ValueError(msg)
         if self.history.elbo.shape[0] != self.status.completed_iterations + 1:
             msg = "history must contain one initial and one value per iteration."
             raise ValueError(msg)

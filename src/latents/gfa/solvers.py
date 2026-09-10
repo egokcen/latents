@@ -91,7 +91,7 @@ class GFACAVIConfiguration:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GFACAVISolverState:
-    """Describe a completed Group Factor Analysis solver run.
+    """Describe GFA solver state at a completed-cycle boundary.
 
     Parameters
     ----------
@@ -101,7 +101,7 @@ class GFACAVISolverState:
         Evidence lower bound (ELBO) values from the initial variational state
         and each completed coordinate cycle.
     status : GFAFitStatus
-        Termination and numerical diagnostics.
+        Progress, termination, and numerical diagnostics.
     convergence_baseline : float
         ELBO after the second cycle, or the latest cycle if only one completed.
     minimum_private_variance : Tensor of float, shape (observation_dim,)
@@ -209,9 +209,10 @@ class CAVI:
             Compatible, proper variational posterior for this dataset. A warm
             start begins new history and a new convergence baseline.
         resume : GFACAVISolverState or None, default None
-            Incomplete solver run to continue. Its history, convergence baseline,
-            diagnostics, and effective variance bound are preserved. `resume` is
-            mutually exclusive with `initial` and `generator`.
+            Solver state to continue. It may represent an active, interrupted,
+            or iteration-limited run. Its history, convergence baseline,
+            diagnostics, and effective variance bound are preserved. `resume`
+            is mutually exclusive with `initial` and `generator`.
 
         Returns
         -------
