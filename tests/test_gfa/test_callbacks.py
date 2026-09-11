@@ -1,0 +1,292 @@
+"""Test callback behavior for Group Factor Analysis solvers."""
+
+from typing import Literal
+
+import pytest
+import torch
+
+from latents.data import GroupLayout
+from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
+from latents.gfa.initialization import initialize_gfa_variational_state
+from latents.gfa.solvers import CAVI
+from latents.gfa.variational import GFAVariationalState
+from latents.observation.gaussian import BayesianGaussianObservationPrior
+
+StopReason = Literal["interrupted", "converged", "max_iterations"] | None
+CallbackEvent = tuple[str, str, int, StopReason]
+
+
+def _make_observations() -> torch.Tensor:
+    """Construct nonconstant feature-last observations."""
+    return torch.tensor(
+        [[1.0, 2.0, -1.0], [-1.0, 1.0, 2.0], [2.0, -2.0, 1.0], [0.0, 3.0, -2.0]],
+        dtype=torch.float64,
+    )
+
+
+def _make_prior() -> BayesianGaussianObservationPrior:
+    """Construct a homogeneous prior for a small overcomplete problem."""
+    return BayesianGaussianObservationPrior.homogeneous(
+        GroupLayout((2, 1)),
+        4,
+        ard_shape=1.0,
+        ard_rate=1.0,
+        offset_precision=2.0,
+        noise_precision_shape=1.0,
+        noise_precision_rate=1.0,
+        dtype=torch.float64,
+    )
+
+
+def _make_generator(seed: int = 7) -> torch.Generator:
+    """Construct an independently seeded generator."""
+    return torch.Generator().manual_seed(seed)
+
+
+def _variational_tensors(
+    variational_state: GFAVariationalState,
+) -> tuple[torch.Tensor, ...]:
+    """Collect posterior tensors for exact trajectory comparisons."""
+    observation_posterior = variational_state.observation_posterior
+    latent_posterior = variational_state.latent_posterior
+    return (
+        observation_posterior.loading.mean,
+        observation_posterior.loading.covariance_factor,
+        observation_posterior.ard.shape,
+        observation_posterior.ard.rate,
+        observation_posterior.offset.mean,
+        observation_posterior.offset.std,
+        observation_posterior.noise_precision.shape,
+        observation_posterior.noise_precision.rate,
+        latent_posterior.mean,
+        latent_posterior.covariance_cholesky,
+    )
+
+
+class _RecordingCallback(GFACAVICallback):
+    """Record lifecycle calls and the contexts supplied to them."""
+
+    def __init__(self, name: str, events: list[CallbackEvent]) -> None:
+        self.name = name
+        self.events = events
+        self.contexts: list[GFACAVICallbackContext] = []
+
+    def _record(self, method: str, context: GFACAVICallbackContext) -> None:
+        self.contexts.append(context)
+        status = context.solver_state.status
+        self.events.append(
+            (self.name, method, status.completed_iterations, status.stop_reason)
+        )
+
+    def on_fit_start(self, context: GFACAVICallbackContext) -> None:
+        """Record fit initialization."""
+        self._record("start", context)
+
+    def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
+        """Record a completed iteration."""
+        self._record("iteration", context)
+
+    def on_fit_end(self, context: GFACAVICallbackContext) -> None:
+        """Record normal fit termination."""
+        self._record("end", context)
+
+    def on_fit_interrupt(self, context: GFACAVICallbackContext) -> None:
+        """Record interrupted fit termination."""
+        self._record("interrupt", context)
+
+
+class _StartOnlyCallback(GFACAVICallback):
+    """Override one hook to exercise the no-op defaults."""
+
+    def __init__(self) -> None:
+        self.start_count = 0
+
+    def on_fit_start(self, _context: GFACAVICallbackContext) -> None:
+        """Count fit starts."""
+        self.start_count += 1
+
+
+class _InterruptingCallback(GFACAVICallback):
+    """Interrupt fitting after its first completed iteration."""
+
+    def __init__(self) -> None:
+        self.interrupt_context: GFACAVICallbackContext | None = None
+
+    def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
+        """Simulate a user interrupt after one complete iteration."""
+        if context.solver_state.status.completed_iterations == 1:
+            raise KeyboardInterrupt
+
+    def on_fit_interrupt(self, context: GFACAVICallbackContext) -> None:
+        """Retain the resumable interrupted solver state."""
+        self.interrupt_context = context
+
+
+class TestGFACAVICallbackLifecycle:
+    """Tests for normal callback lifecycle behavior."""
+
+    def test_invokes_callbacks_in_order_with_completed_history(self) -> None:
+        """Hooks follow callback order and expose only completed iterations."""
+        observations = _make_observations()
+        prior = _make_prior()
+        events: list[CallbackEvent] = []
+        first = _RecordingCallback("first", events)
+        second = _RecordingCallback("second", events)
+
+        CAVI(max_iterations=2, relative_tolerance=0.0).solve(
+            observations,
+            prior,
+            generator=_make_generator(),
+            callbacks=(first, second),
+        )
+
+        assert events == [
+            ("first", "start", 0, None),
+            ("second", "start", 0, None),
+            ("first", "iteration", 1, None),
+            ("second", "iteration", 1, None),
+            ("first", "iteration", 2, "max_iterations"),
+            ("second", "iteration", 2, "max_iterations"),
+            ("first", "end", 2, "max_iterations"),
+            ("second", "end", 2, "max_iterations"),
+        ]
+        for context in (*first.contexts, *second.contexts):
+            completed = context.solver_state.status.completed_iterations
+            # History contains the initialization plus one value per iteration.
+            assert context.solver_state.history.elbo.shape == (completed + 1,)
+            assert context.observation_prior is prior
+            assert context.max_iterations == 2
+
+    def test_resume_starts_from_restored_iteration(self) -> None:
+        """Continuation starts with the restored progress marked active."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = CAVI(max_iterations=2, relative_tolerance=0.0).solve(
+            observations, prior, generator=_make_generator()
+        )
+        events: list[CallbackEvent] = []
+        callback = _RecordingCallback("callback", events)
+
+        CAVI(max_iterations=4, relative_tolerance=0.0).solve(
+            observations, prior, resume=partial, callbacks=(callback,)
+        )
+
+        assert events == [
+            ("callback", "start", 2, None),
+            ("callback", "iteration", 3, None),
+            ("callback", "iteration", 4, "max_iterations"),
+            ("callback", "end", 4, "max_iterations"),
+        ]
+
+    def test_final_iteration_reports_convergence_before_fit_end(self) -> None:
+        """The iteration and fit-end hooks receive the converged status."""
+        observations = _make_observations()
+        prior = _make_prior()
+        initial = initialize_gfa_variational_state(
+            observations, prior, generator=_make_generator()
+        )
+        reference = CAVI(max_iterations=3, relative_tolerance=0.0).solve(
+            observations, prior, initial=initial
+        )
+        # The third iteration is the first one eligible for convergence.
+        third_iteration_change = abs(
+            (reference.history.elbo[3] - reference.history.elbo[2]).item()
+        )
+        events: list[CallbackEvent] = []
+        callback = _RecordingCallback("callback", events)
+
+        CAVI(
+            max_iterations=4,
+            relative_tolerance=0.0,
+            absolute_tolerance=third_iteration_change,
+        ).solve(observations, prior, initial=initial, callbacks=(callback,))
+
+        assert events[-2:] == [
+            ("callback", "iteration", 3, "converged"),
+            ("callback", "end", 3, "converged"),
+        ]
+
+    def test_subclass_may_override_only_selected_hooks(self) -> None:
+        """Inherited no-op hooks require no boilerplate overrides."""
+        callback = _StartOnlyCallback()
+
+        CAVI(max_iterations=1).solve(
+            _make_observations(),
+            _make_prior(),
+            generator=_make_generator(),
+            callbacks=(callback,),
+        )
+
+        assert callback.start_count == 1
+
+    def test_no_op_callback_does_not_change_trajectory(self) -> None:
+        """Observing the lifecycle leaves numerical results unchanged."""
+        observations = _make_observations()
+        prior = _make_prior()
+        initial = initialize_gfa_variational_state(
+            observations, prior, generator=_make_generator()
+        )
+        solver = CAVI(max_iterations=3, relative_tolerance=0.0)
+
+        expected = solver.solve(observations, prior, initial=initial)
+        actual = solver.solve(
+            observations, prior, initial=initial, callbacks=(GFACAVICallback(),)
+        )
+
+        torch.testing.assert_close(
+            actual.history.elbo, expected.history.elbo, rtol=0, atol=0
+        )
+        for actual_tensor, expected_tensor in zip(
+            _variational_tensors(actual.variational_state),
+            _variational_tensors(expected.variational_state),
+            strict=True,
+        ):
+            torch.testing.assert_close(actual_tensor, expected_tensor, rtol=0, atol=0)
+        assert actual.status == expected.status
+        assert actual.convergence_baseline == expected.convergence_baseline
+
+
+class TestGFACAVICallbackInterrupt:
+    """Tests for interrupted callback lifecycle behavior."""
+
+    def test_reports_latest_completed_iteration_and_reraises(self) -> None:
+        """An interrupt hook receives resumable progress before propagation."""
+        callback = _InterruptingCallback()
+
+        with pytest.raises(KeyboardInterrupt):
+            CAVI(max_iterations=3).solve(
+                _make_observations(),
+                _make_prior(),
+                generator=_make_generator(),
+                callbacks=(callback,),
+            )
+
+        assert callback.interrupt_context is not None
+        solver_state = callback.interrupt_context.solver_state
+        assert solver_state.status.completed_iterations == 1
+        assert solver_state.status.stop_reason == "interrupted"
+        assert solver_state.history.elbo.shape == (2,)
+
+
+class TestGFACAVICallbackValidation:
+    """Tests for callback input validation."""
+
+    def test_rejects_non_sequence(self) -> None:
+        """Callbacks must be supplied as a sequence."""
+        with pytest.raises(TypeError, match="callbacks must be a sequence"):
+            CAVI(max_iterations=1).solve(
+                _make_observations(),
+                _make_prior(),
+                generator=_make_generator(),
+                callbacks=None,  # type: ignore[arg-type]
+            )
+
+    def test_rejects_incompatible_callback(self) -> None:
+        """Every sequence element must implement the callback contract."""
+        with pytest.raises(TypeError, match="only GFACAVICallback"):
+            CAVI(max_iterations=1).solve(
+                _make_observations(),
+                _make_prior(),
+                generator=_make_generator(),
+                callbacks=(object(),),  # type: ignore[arg-type]
+            )
