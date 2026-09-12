@@ -1,4 +1,4 @@
-"""Callback interfaces for Group Factor Analysis solvers."""
+"""Base callback interfaces for Group Factor Analysis solvers."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 if TYPE_CHECKING:
+    # A runtime import would cycle because the solver imports these callback types.
     from latents.gfa.solvers import GFACAVISolverState
 
 

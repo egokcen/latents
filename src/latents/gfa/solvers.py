@@ -8,7 +8,7 @@ from typing import Literal
 import torch
 
 from latents.gfa._results import GFAFitHistory, GFAFitStatus
-from latents.gfa.callbacks import (
+from latents.gfa.callbacks.base import (
     GFACAVICallback,
     GFACAVICallbackContext,
     _invoke_callbacks,

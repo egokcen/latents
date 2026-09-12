@@ -1,4 +1,4 @@
-"""Test callback behavior for Group Factor Analysis solvers."""
+"""Test base callback behavior for Group Factor Analysis solvers."""
 
 from typing import Literal
 

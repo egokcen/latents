@@ -23,7 +23,7 @@ class GFACAVICheckpoint:
     observation_prior : BayesianGaussianObservationPrior
         Observation-model prior used by the fit.
     solver_state : GFACAVISolverState
-        Solver state at a completed coordinate-cycle boundary.
+        State after the most recently completed solver iteration.
 
     Raises
     ------
@@ -34,7 +34,7 @@ class GFACAVICheckpoint:
     -----
     Training observations are not stored. Supply the original observations to
     the solver when continuing the fit. The solver verifies their compatibility
-    before computing another cycle.
+    before computing another iteration.
     """
 
     observation_prior: BayesianGaussianObservationPrior
