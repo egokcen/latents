@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis solver behavior."""
+"""Test Group Factor Analysis CAVI solver behavior."""
 
 from dataclasses import replace
 from typing import Literal
@@ -14,8 +14,8 @@ from latents.gfa.solvers import (
     CAVI,
     GFACAVIConfiguration,
     GFACAVISolverState,
-    _convergence_status,
 )
+from latents.gfa.solvers.cavi import _convergence_status
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 

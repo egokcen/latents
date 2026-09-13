@@ -10,7 +10,7 @@ from latents.gfa._serialization import (
     load_gfa_cavi_checkpoint,
     save_gfa_cavi_checkpoint,
 )
-from latents.gfa.solvers import GFACAVISolverState
+from latents.gfa.solvers.state import GFACAVISolverState
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 

@@ -13,7 +13,7 @@ from safetensors.torch import save_file
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.gfa._results import GFAFitHistory, GFAFitStatus
-from latents.gfa.solvers import GFACAVIConfiguration, GFACAVISolverState
+from latents.gfa.solvers.state import GFACAVIConfiguration, GFACAVISolverState
 from latents.gfa.variational import GFAVariationalState
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,

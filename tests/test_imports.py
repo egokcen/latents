@@ -67,6 +67,16 @@ def test_gfa_namespace():
     # Check primary exports
     assert "GFAModel" in dir(gfa)
     assert "GFAFitConfig" in dir(gfa)
+    assert "GFACAVICheckpoint" not in dir(gfa)
+
+
+def test_gfa_solvers_namespace():
+    """Test that the GFA solver subpackage exposes its public classes."""
+    from latents.gfa import solvers
+
+    assert "CAVI" in dir(solvers)
+    assert "GFACAVIConfiguration" in dir(solvers)
+    assert "GFACAVISolverState" in dir(solvers)
 
 
 def test_mdlag_namespace():
