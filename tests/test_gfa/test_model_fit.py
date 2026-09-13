@@ -5,6 +5,7 @@ import torch
 
 from latents.data import GroupLayout
 from latents.gfa._model import GFAModel
+from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
 from latents.gfa.initialization import initialize_gfa_variational_state
 from latents.gfa.solvers import CAVI
 from latents.gfa.variational import GFAVariationalState
@@ -63,6 +64,38 @@ def _variational_tensors(
     )
 
 
+class _RecordingCallback(GFACAVICallback):
+    """Record the lifecycle stage and completed iteration of each callback."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, int]] = []
+
+    def _record(self, stage: str, context: GFACAVICallbackContext) -> None:
+        completed_iterations = context.solver_state.status.completed_iterations
+        self.events.append((stage, completed_iterations))
+
+    def on_fit_start(self, context: GFACAVICallbackContext) -> None:
+        """Record fit initialization."""
+        self._record("start", context)
+
+    def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
+        """Record a completed solver iteration."""
+        self._record("iteration", context)
+
+    def on_fit_end(self, context: GFACAVICallbackContext) -> None:
+        """Record normal fit termination."""
+        self._record("end", context)
+
+
+class _InterruptAfterFirstIteration(GFACAVICallback):
+    """Simulate an interrupt after the first complete solver iteration."""
+
+    def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
+        """Interrupt once the solver exposes its first complete iteration."""
+        if context.solver_state.status.completed_iterations == 1:
+            raise KeyboardInterrupt
+
+
 @pytest.mark.fit
 class TestGFAModelFit:
     """Tests for fitting through the model interface."""
@@ -112,8 +145,97 @@ class TestGFAModelFit:
         ):
             torch.testing.assert_close(actual, expected_tensor)
 
+    def test_continuation_matches_direct_solver(self) -> None:
+        """Model fitting delegates seamless continuation to the solver."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = CAVI(max_iterations=1).solve(
+            observations,
+            prior,
+            generator=_make_generator(),
+        )
+        continuing_solver = CAVI(max_iterations=3)
+
+        expected = continuing_solver.solve(observations, prior, resume=partial)
+        model = GFAModel(prior)
+        result = model.fit(
+            observations,
+            solver=continuing_solver,
+            resume=partial,
+        )
+        actual_variational_state = GFAVariationalState(
+            observation_posterior=model.observation_posterior,
+            latent_posterior=result.training_posterior,
+        )
+
+        torch.testing.assert_close(result.history.elbo, expected.history.elbo)
+        assert result.status == expected.status
+        for actual, expected_tensor in zip(
+            _variational_tensors(actual_variational_state),
+            _variational_tensors(expected.variational_state),
+            strict=True,
+        ):
+            torch.testing.assert_close(actual, expected_tensor)
+
+    def test_forwards_callbacks_to_solver(self) -> None:
+        """Model fitting exposes the solver's complete callback lifecycle."""
+        callback = _RecordingCallback()
+
+        GFAModel(_make_prior()).fit(
+            _make_observations(),
+            solver=CAVI(max_iterations=2),
+            generator=_make_generator(),
+            callbacks=(callback,),
+        )
+
+        assert callback.events == [
+            ("start", 0),
+            ("iteration", 1),
+            ("iteration", 2),
+            ("end", 2),
+        ]
+
+    def test_interrupted_fit_leaves_unfitted_model_unchanged(self) -> None:
+        """An interrupted initial fit leaves the model without fitted results."""
+        model = GFAModel(_make_prior())
+
+        with pytest.raises(KeyboardInterrupt):
+            model.fit(
+                _make_observations(),
+                solver=CAVI(max_iterations=2),
+                generator=_make_generator(),
+                callbacks=(_InterruptAfterFirstIteration(),),
+            )
+
+        assert not model.is_fitted
+
+    def test_interrupted_refit_preserves_previous_fit(self) -> None:
+        """An interrupted refit preserves the previous successful fit."""
+        model = GFAModel(_make_prior())
+        model.fit(
+            _make_observations(),
+            solver=CAVI(max_iterations=1),
+            generator=_make_generator(),
+        )
+        existing_model_state = {
+            name: tensor.clone() for name, tensor in model.state_dict().items()
+        }
+
+        with pytest.raises(KeyboardInterrupt):
+            model.fit(
+                _make_observations(),
+                solver=CAVI(max_iterations=2),
+                generator=_make_generator(13),
+                callbacks=(_InterruptAfterFirstIteration(),),
+            )
+
+        assert model.is_fitted
+        assert model.state_dict().keys() == existing_model_state.keys()
+        for name, tensor in model.state_dict().items():
+            torch.testing.assert_close(tensor, existing_model_state[name])
+
     def test_failed_fit_leaves_unfitted_model_unchanged(self) -> None:
-        """A solver failure does not install a partial posterior."""
+        """A solver failure does not store partial fitting results."""
         model = GFAModel(_make_prior())
         incompatible_observations = _make_observations().to(torch.float32)
 
@@ -160,4 +282,22 @@ class TestGFAModelFitValidation:
                 _make_observations(),
                 solver=object(),
                 generator=_make_generator(),
+            )
+
+    def test_rejects_initial_posterior_with_continuation(self) -> None:
+        """A continuation cannot also start a new fit from posterior values."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = CAVI(max_iterations=1).solve(
+            observations,
+            prior,
+            generator=_make_generator(),
+        )
+
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            GFAModel(prior).fit(
+                observations,
+                solver=CAVI(max_iterations=2),
+                initial=partial.variational_state,
+                resume=partial,
             )

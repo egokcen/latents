@@ -1,6 +1,7 @@
 """Model storage for Group Factor Analysis."""
 
 import os
+from collections.abc import Sequence
 from typing import Self
 
 import torch
@@ -10,8 +11,9 @@ from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.gfa._results import GFAFitResult
 from latents.gfa._serialization import load_gfa_model, save_gfa_model
+from latents.gfa.callbacks import GFACAVICallback
 from latents.gfa.functional import update_latent_posterior
-from latents.gfa.solvers import CAVI
+from latents.gfa.solvers import CAVI, GFACAVISolverState
 from latents.gfa.variational import GFAVariationalState
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
@@ -189,8 +191,10 @@ class GFAModel(nn.Module):
         solver: CAVI,
         generator: torch.Generator | None = None,
         initial: GFAVariationalState | None = None,
+        resume: GFACAVISolverState | None = None,
+        callbacks: Sequence[GFACAVICallback] = (),
     ) -> GFAFitResult:
-        """Fit the model from a fresh initialization or explicit warm start.
+        """Fit the model from an initialization, warm start, or continuation.
 
         Parameters
         ----------
@@ -203,6 +207,12 @@ class GFAModel(nn.Module):
         initial : GFAVariationalState or None, default None
             Complete initial variational posterior. Providing one starts a new
             fit history and convergence baseline.
+        resume : GFACAVISolverState or None, default None
+            Solver state for seamless continuation. It preserves fit history,
+            convergence information, diagnostics, and numerical policy. A
+            continuation is mutually exclusive with `initial` and `generator`.
+        callbacks : sequence of GFACAVICallback, default ()
+            Lifecycle callbacks passed to the solver in the supplied order.
 
         Returns
         -------
@@ -233,6 +243,8 @@ class GFAModel(nn.Module):
             self.prior,
             generator=generator,
             initial=initial,
+            resume=resume,
+            callbacks=callbacks,
         )
         fit_result = GFAFitResult(
             history=solver_state.history,
