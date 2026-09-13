@@ -53,6 +53,8 @@ from tqdm.auto import tqdm
 
 from latents._internal.logging import FitEvent, log_event
 
+logger = logging.getLogger(__name__)
+
 # -----------------------------------------------------------------------------
 # Callback Invocation Helper
 # -----------------------------------------------------------------------------
@@ -113,7 +115,13 @@ class LoggingCallback:
         n_samples = ctx.latents_posterior.mean.shape[1]
         y_dims = ctx.obs_posterior.y_dims
         x_dim = ctx.obs_posterior.x_dim
-        log_event(FitEvent.STARTED, n_samples=n_samples, y_dims=y_dims, x_dim=x_dim)
+        log_event(
+            logger,
+            FitEvent.STARTED,
+            n_samples=n_samples,
+            y_dims=y_dims,
+            x_dim=x_dim,
+        )
 
     def on_fit_end(self, ctx: Any, reason: str) -> None:
         """Log fit end event with termination reason.
@@ -136,7 +144,7 @@ class LoggingCallback:
         level = logging.WARNING if reason == "no_latents" else logging.INFO
 
         iteration = len(ctx.tracker.lb) if ctx.tracker.lb is not None else 0
-        log_event(event, level=level, iteration=iteration)
+        log_event(logger, event, level=level, iteration=iteration)
 
     def on_flag_changed(
         self, ctx: Any, flag: str, value: Any, iteration: int | None
@@ -161,6 +169,7 @@ class LoggingCallback:
         # decreasing_lb and private_var_floor are warnings
         # Use 1-indexed iteration for user-facing output
         log_event(
+            logger,
             FitEvent.FLAG_CHANGED,
             level=logging.WARNING,
             flag=flag,
@@ -186,6 +195,7 @@ class LoggingCallback:
         """
         # Use 1-indexed iteration for user-facing output
         log_event(
+            logger,
             FitEvent.X_DIM_PRUNED,
             n_removed=n_removed,
             x_dim_remaining=x_dim_remaining,
@@ -459,6 +469,7 @@ class CheckpointCallback:
 
         # Use 1-indexed iteration for user-facing output (matches filename)
         log_event(
+            logger,
             FitEvent.CHECKPOINT_SAVED,
             path=str(path),
             iteration=self._iteration + 1,
@@ -479,6 +490,7 @@ class CheckpointCallback:
         """Handle Ctrl+C: save checkpoint then exit."""
         # Use 1-indexed iteration for user-facing output (matches filename)
         log_event(
+            logger,
             FitEvent.INTERRUPTED,
             level=logging.WARNING,
             iteration=self._iteration + 1,

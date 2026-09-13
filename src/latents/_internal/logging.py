@@ -1,4 +1,4 @@
-"""Logging infrastructure for latents package.
+"""Logging infrastructure for the Latents package.
 
 This module provides structured event logging. Users configure the logger
 to see output:
@@ -13,13 +13,7 @@ Or for more control:
     logger.addHandler(logging.FileHandler("fit.log"))
 """
 
-from __future__ import annotations
-
 import logging
-from typing import Any
-
-# Package-level logger - users configure handlers to see output
-logger = logging.getLogger("latents")
 
 
 class FitEvent:
@@ -46,8 +40,10 @@ class FitEvent:
 
     Examples
     --------
+    >>> import logging
     >>> from latents._internal.logging import FitEvent, log_event
-    >>> log_event(FitEvent.STARTED, n_samples=1000, x_dim=10)
+    >>> logger = logging.getLogger(__name__)
+    >>> log_event(logger, FitEvent.STARTED, n_samples=1000, x_dim=10)
     """
 
     STARTED = "fit.started"
@@ -60,13 +56,21 @@ class FitEvent:
     INTERRUPTED = "fit.interrupted"
 
 
-def log_event(event: str, level: int = logging.INFO, **context: Any) -> None:
+def log_event(
+    event_logger: logging.Logger,
+    event: str,
+    *,
+    level: int = logging.INFO,
+    **context: object,
+) -> None:
     """Log a structured event with context.
 
     Parameters
     ----------
+    event_logger : logging.Logger
+        Logger that emits the event.
     event : str
-        Event name (use :class:`FitEvent` constants).
+        Stable event name.
     level : int, default logging.INFO
         Logging level (DEBUG, INFO, WARNING, ERROR).
     **context
@@ -74,14 +78,28 @@ def log_event(event: str, level: int = logging.INFO, **context: Any) -> None:
 
     Examples
     --------
-    >>> log_event(FitEvent.STARTED, n_samples=1000, x_dim=10)
-    >>> log_event(FitEvent.FLAG_CHANGED, level=logging.WARNING,
+    >>> import logging
+    >>> from latents._internal.logging import FitEvent
+    >>> logger = logging.getLogger(__name__)
+    >>> log_event(logger, FitEvent.STARTED, n_samples=1000, x_dim=10)
+    >>> log_event(logger, FitEvent.FLAG_CHANGED, level=logging.WARNING,
     ...           flag="decreasing_lb", value=True, iteration=150)
     """
-    if context:
-        # Filter out None values
-        ctx_str = "; ".join(f"{k}={v}" for k, v in context.items() if v is not None)
-        msg = f"{event} [{ctx_str}]" if ctx_str else event
-    else:
-        msg = event
-    logger.log(level, msg)
+    filtered_context = {
+        key: value for key, value in context.items() if value is not None
+    }
+    # Scientific notation keeps objective values readable without converting
+    # the corresponding structured fields from numbers to strings.
+    context_text = "; ".join(
+        f"{key}={value:.6e}" if isinstance(value, float) else f"{key}={value}"
+        for key, value in filtered_context.items()
+    )
+    message = f"{event} [{context_text}]" if context_text else event
+    event_logger.log(
+        level,
+        message,
+        extra={
+            "latents_event": event,
+            "latents_context": filtered_context,
+        },
+    )
