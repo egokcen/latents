@@ -173,6 +173,39 @@ class GaussianLoadingPosterior:
         mean_outer_product = self.mean.unsqueeze(-1) * self.mean.unsqueeze(-2)
         return self.covariance + mean_outer_product
 
+    @property
+    def posterior_mean_column_squared_norm(self) -> torch.Tensor:
+        """Squared norm of each groupwise loading posterior-mean column.
+
+        The returned tensor has shape `(n_groups, latent_dim)`.
+        """
+        squared_mean = self.mean.square()
+        return torch.stack(
+            tuple(
+                squared_mean[group_slice].sum(dim=0)
+                for group_slice in self.layout.slices
+            )
+        )
+
+    @property
+    def expected_column_squared_norm(self) -> torch.Tensor:
+        """Expected squared norm of each groupwise loading column.
+
+        The expectation includes posterior-mean and covariance contributions. The
+        returned tensor has shape `(n_groups, latent_dim)`.
+        """
+        # For a covariance factor L, diag(L L^T) is the rowwise sum of L squared.
+        # Computing only this diagonal avoids materializing every covariance matrix.
+        rowwise_expected_square = (
+            self.mean.square() + self.covariance_factor.square().sum(dim=-1)
+        )
+        return torch.stack(
+            tuple(
+                rowwise_expected_square[group_slice].sum(dim=0)
+                for group_slice in self.layout.slices
+            )
+        )
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class BayesianGaussianObservationPosterior:

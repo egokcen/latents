@@ -133,6 +133,63 @@ class TestGaussianLoadingPosterior:
         assert torch.count_nonzero(posterior.covariance[~matrix_mask]) == 0
         assert torch.count_nonzero(posterior.second_moment[~matrix_mask]) == 0
 
+    def test_posterior_mean_column_squared_norm_groups_loading_rows(self) -> None:
+        """Posterior-mean column norms sum loading rows within each group."""
+        posterior = _make_loading_posterior()
+
+        # Group 0 contains the first two loading rows; group 1 contains the last.
+        expected = torch.tensor([[17.0, 0.0, 45.0], [0.0, 64.0, 81.0]])
+
+        torch.testing.assert_close(
+            posterior.posterior_mean_column_squared_norm,
+            expected,
+        )
+
+    def test_expected_column_squared_norm_includes_covariance(self) -> None:
+        """Expected column norms include loading uncertainty within each group."""
+        posterior = _make_loading_posterior()
+
+        # The covariance contribution is the sum of each masked factor row squared.
+        covariance_contribution = torch.tensor(
+            [[3.25, 0.0, 21.3525], [0.0, 9.0, 16.25]]
+        )
+        expected = (
+            posterior.posterior_mean_column_squared_norm + covariance_contribution
+        )
+
+        torch.testing.assert_close(posterior.expected_column_squared_norm, expected)
+
+    def test_column_squared_norms_preserve_structural_mask_gradients(self) -> None:
+        """Column norms have no value or gradient paths through inactive blocks."""
+        mean = torch.arange(1.0, 10.0, dtype=torch.float64).reshape(3, 3)
+        mean.requires_grad_()
+        covariance_factor = torch.tril(
+            torch.arange(1.0, 28.0, dtype=torch.float64).reshape(3, 3, 3)
+        )
+        covariance_factor.requires_grad_()
+        posterior = GaussianLoadingPosterior(
+            layout=GroupLayout((2, 1)),
+            mean=mean,
+            covariance_factor=covariance_factor,
+            loading_mask=torch.tensor(
+                [[True, False, True], [False, True, True]],
+            ),
+        )
+
+        mean_gradient, factor_gradient = torch.autograd.grad(
+            posterior.posterior_mean_column_squared_norm.sum()
+            + posterior.expected_column_squared_norm.sum(),
+            (mean, covariance_factor),
+        )
+        observation_mask = posterior.observation_loading_mask
+        factor_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+        active_lower_factor = factor_mask & torch.ones_like(factor_mask).tril()
+
+        assert torch.count_nonzero(mean_gradient[~observation_mask]) == 0
+        assert torch.count_nonzero(factor_gradient[~factor_mask]) == 0
+        assert torch.all(mean_gradient[observation_mask] != 0)
+        assert torch.all(factor_gradient[active_lower_factor] != 0)
+
     def test_masking_preserves_active_gradients_and_zeros_inactive_gradients(
         self,
     ) -> None:
@@ -178,6 +235,8 @@ class TestGaussianLoadingPosterior:
             posterior.covariance_factor,
             posterior.covariance,
             posterior.second_moment,
+            posterior.posterior_mean_column_squared_norm,
+            posterior.expected_column_squared_norm,
         ):
             assert tensor.dtype == dtype
             assert tensor.device.type == "cpu"
