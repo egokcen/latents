@@ -321,6 +321,27 @@ class TestGammaPosterior:
             torch.digamma(shape) - torch.log(rate),
         )
 
+    def test_expected_reciprocal_matches_gamma_moment(self) -> None:
+        """The reciprocal moment follows the Gamma shape-rate formula."""
+        shape = torch.tensor([2.0, 3.0, 5.0], dtype=torch.float64)
+        rate = torch.tensor([1.0, 4.0, 2.0], dtype=torch.float64)
+        posterior = GammaPosterior(shape=shape, rate=rate)
+
+        expected = torch.tensor([1.0, 2.0, 0.5], dtype=torch.float64)
+
+        torch.testing.assert_close(posterior.expected_reciprocal, expected)
+
+    def test_expected_reciprocal_is_infinite_when_moment_diverges(self) -> None:
+        """Shape parameters at most one have no finite reciprocal moment."""
+        posterior = GammaPosterior(
+            shape=torch.tensor([0.5, 1.0, 1.5]),
+            rate=torch.tensor([2.0, 2.0, 2.0]),
+        )
+
+        expected = torch.tensor([torch.inf, torch.inf, 4.0])
+
+        torch.testing.assert_close(posterior.expected_reciprocal, expected)
+
     def test_properties_preserve_autograd(self) -> None:
         """Derived statistics remain differentiable with finite gradients."""
         shape = torch.tensor([1.5, 2.5], dtype=torch.float64, requires_grad=True)
@@ -331,6 +352,7 @@ class TestGammaPosterior:
             posterior.mean.sum()
             + posterior.variance.sum()
             + posterior.expected_log.sum()
+            + posterior.expected_reciprocal.sum()
         )
         shape_grad, rate_grad = torch.autograd.grad(objective, (shape, rate))
 
@@ -348,6 +370,7 @@ class TestGammaPosterior:
             posterior.mean,
             posterior.variance,
             posterior.expected_log,
+            posterior.expected_reciprocal,
         ):
             assert statistic.dtype == dtype
             assert statistic.device == shape.device

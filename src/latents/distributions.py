@@ -251,3 +251,26 @@ class GammaPosterior:
     def expected_log(self) -> torch.Tensor:
         """Expected logarithm of the Gamma random variable."""
         return torch.digamma(self.shape) - torch.log(self.rate)
+
+    @property
+    def expected_reciprocal(self) -> torch.Tensor:
+        """Expected reciprocal of the Gamma random variable.
+
+        Entries with shape at most one are positive infinity because their
+        reciprocal moment diverges.
+        """
+        has_finite_moment = self.shape > 1
+
+        # ``torch.where`` evaluates both branches. Use a safe denominator so the
+        # unused branch does not introduce division by zero or negative values.
+        shape_offset = torch.where(
+            has_finite_moment,
+            self.shape - 1,
+            torch.ones_like(self.shape),
+        )
+        finite_moment = self.rate / shape_offset
+        return torch.where(
+            has_finite_moment,
+            finite_moment,
+            torch.full_like(finite_moment, torch.inf),
+        )
