@@ -12,7 +12,7 @@ from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.gfa._results import GFAFitResult
 from latents.gfa._serialization import load_gfa_model, save_gfa_model
 from latents.gfa.callbacks import GFACAVICallback
-from latents.gfa.functional import update_latent_posterior
+from latents.gfa.functional import infer_latent_posterior
 from latents.gfa.solvers import CAVI, GFACAVISolverState
 from latents.gfa.variational import GFAVariationalState
 from latents.observation.gaussian import (
@@ -316,7 +316,7 @@ class GFAModel(nn.Module):
         The posterior mean remains differentiable with respect to `observations`
         when gradient tracking is enabled.
         """
-        return update_latent_posterior(observations, self.observation_posterior)
+        return infer_latent_posterior(observations, self.observation_posterior)
 
     def save(self, path: str | os.PathLike[str]) -> None:
         """Save the persistent model state in SafeTensors format.

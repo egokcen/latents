@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import replace
+from itertools import pairwise
 
 import torch
 
@@ -16,39 +17,46 @@ from latents.state import StaticLatentPosterior
 from .variational import GFAVariationalState
 
 
-def update_latent_posterior(
+def infer_latent_posterior(
     observations: torch.Tensor,
     observation_posterior: BayesianGaussianObservationPosterior,
+    *,
+    observation_indices: tuple[int, ...] | None = None,
 ) -> StaticLatentPosterior:
-    """Update the static latent posterior for fixed observation parameters.
+    """Infer the static latent posterior for fixed observation parameters.
 
-    This function performs the coordinate ascent variational inference update
-    for the latent variables without mutating either input.
+    The supplied observation columns may cover either the complete fitted
+    observation space or a selected subset of its dimensions.
 
     Parameters
     ----------
-    observations : Tensor of float, shape (n_samples, observation_dim)
+    observations : Tensor of float, shape (n_samples, selected_observation_dim)
         Feature-last static observations.
     observation_posterior : BayesianGaussianObservationPosterior
-        Current posterior over the Gaussian observation parameters.
+        Posterior over the Gaussian observation parameters.
+    observation_indices : tuple of int or None, default None
+        Indices mapping the columns of `observations` to dimensions of the
+        complete observation model. The indices must be nonempty and strictly
+        increasing. If None, `observations` must contain every observation
+        dimension in its original order.
 
     Returns
     -------
     StaticLatentPosterior
-        Updated posterior over the dataset-specific latent variables.
+        Inferred posterior over the dataset-specific latent variables.
 
     Raises
     ------
     TypeError
-        If an input has an incompatible type or `observations` is not a
-        floating-point tensor.
+        If an input or observation index has an incompatible type, or
+        `observations` is not a floating-point tensor.
     ValueError
-        If the observation shape, dtype, or device is incompatible with the
-        parameter posterior.
+        If the observation shape, indices, dtype, or device is incompatible
+        with the parameter posterior.
 
     Notes
     -----
-    The update assumes an independent standard-normal prior over each latent
+    The inference assumes an independent standard-normal prior over each latent
     vector. It uses the expected noise precision for each observed dimension
     and the expected outer product of each loading row. Loading uncertainty
     therefore contributes to the latent posterior covariance.
@@ -71,9 +79,39 @@ def update_latent_posterior(
     if observations.shape[0] == 0:
         msg = "observations must contain at least one sample."
         raise ValueError(msg)
-    if observations.shape[1] != observation_posterior.observation_dim:
+
+    if observation_indices is not None:
+        if not isinstance(observation_indices, tuple):
+            msg = "observation_indices must be a tuple of integers or None."
+            raise TypeError(msg)
+        if any(type(index) is not int for index in observation_indices):
+            msg = "observation_indices must contain only integers."
+            raise TypeError(msg)
+        if not observation_indices:
+            msg = "observation_indices must contain at least one index."
+            raise ValueError(msg)
+        if any(
+            current_index >= next_index
+            for current_index, next_index in pairwise(observation_indices)
+        ):
+            msg = "observation_indices must be strictly increasing."
+            raise ValueError(msg)
+        if (
+            observation_indices[0] < 0
+            or observation_indices[-1] >= observation_posterior.observation_dim
+        ):
+            msg = "observation_indices must lie within the observation model."
+            raise ValueError(msg)
+
+    expected_observation_dim = (
+        observation_posterior.observation_dim
+        if observation_indices is None
+        else len(observation_indices)
+    )
+    if observations.shape[1] != expected_observation_dim:
         msg = (
-            "observations and observation_posterior must have the same observation_dim."
+            "The observation dimension must match the dimensions selected by "
+            "observation_indices."
         )
         raise ValueError(msg)
 
@@ -85,14 +123,28 @@ def update_latent_posterior(
         msg = "observations and observation_posterior must be on the same device."
         raise ValueError(msg)
 
+    loading_mean = loading_posterior.mean
+    loading_second_moment = loading_posterior.second_moment
+    offset_mean = observation_posterior.offset.mean
     noise_precision = observation_posterior.noise_precision.mean
+    if observation_indices is not None:
+        index = torch.tensor(
+            observation_indices,
+            dtype=torch.long,
+            device=observations.device,
+        )
+        # Select matching rows from the complete fitted observation model.
+        loading_mean = loading_mean.index_select(0, index)
+        loading_second_moment = loading_second_moment.index_select(0, index)
+        offset_mean = offset_mean.index_select(0, index)
+        noise_precision = noise_precision.index_select(0, index)
 
     # Weight each loading-row second moment by its expected noise precision,
     # then sum over observation dimensions.
     # (observation_dim,) x (observation_dim, latent_dim, latent_dim)
     # -> (latent_dim, latent_dim)
     expected_data_precision = (
-        noise_precision[:, None, None] * loading_posterior.second_moment
+        noise_precision[:, None, None] * loading_second_moment
     ).sum(dim=0)
     posterior_precision = (
         torch.eye(
@@ -104,12 +156,10 @@ def update_latent_posterior(
     )
     precision_cholesky = torch.linalg.cholesky(posterior_precision)
 
-    centered_observations = observations - observation_posterior.offset.mean
+    centered_observations = observations - offset_mean
     # (n_samples, observation_dim) x (observation_dim, latent_dim)
     # -> (n_samples, latent_dim)
-    natural_parameter = (
-        centered_observations * noise_precision
-    ) @ loading_posterior.mean
+    natural_parameter = (centered_observations * noise_precision) @ loading_mean
     mean = torch.cholesky_solve(natural_parameter.mT, precision_cholesky).mT
 
     # StaticLatentPosterior stores a covariance Cholesky factor. Compute that
@@ -813,7 +863,7 @@ def gfa_cavi_step(
         noise_precision=noise_precision_posterior,
     )
 
-    latent_posterior = update_latent_posterior(
+    latent_posterior = infer_latent_posterior(
         observations,
         observation_posterior,
     )

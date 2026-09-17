@@ -1,6 +1,7 @@
 """Test pure Group Factor Analysis inference updates."""
 
 from dataclasses import replace
+from functools import partial
 
 import pytest
 import torch
@@ -12,8 +13,8 @@ from latents.gfa.functional import (
     _apply_minimum_private_variance,
     gfa_cavi_step,
     gfa_elbo,
+    infer_latent_posterior,
     update_ard_posterior,
-    update_latent_posterior,
     update_loading_posterior,
     update_noise_precision_posterior,
     update_offset_posterior,
@@ -143,6 +144,8 @@ def _latent_update_for_gradcheck(
     offset_mean: torch.Tensor,
     noise_shape: torch.Tensor,
     noise_rate: torch.Tensor,
+    *,
+    observation_indices: tuple[int, ...] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Expose differentiable update inputs to PyTorch gradient checking."""
     layout = GroupLayout((3, 2))
@@ -179,7 +182,11 @@ def _latent_update_for_gradcheck(
         ),
         noise_precision=GammaPosterior(shape=noise_shape, rate=noise_rate),
     )
-    posterior = update_latent_posterior(observations, observation_posterior)
+    posterior = infer_latent_posterior(
+        observations,
+        observation_posterior,
+        observation_indices=observation_indices,
+    )
     return posterior.mean, posterior.covariance_cholesky
 
 
@@ -728,8 +735,8 @@ def _gfa_elbo_for_gradcheck(
     return gfa_elbo(observations, variational_state, observation_prior)
 
 
-class TestUpdateLatentPosterior:
-    """Tests for the static latent coordinate update."""
+class TestInferLatentPosterior:
+    """Tests for static latent inference."""
 
     def test_matches_independent_linear_gaussian_calculation(self) -> None:
         """Posterior statistics agree with direct precision inversion."""
@@ -752,12 +759,68 @@ class TestUpdateLatentPosterior:
             @ expected_covariance
         )
 
-        posterior = update_latent_posterior(observations, observation_posterior)
+        posterior = infer_latent_posterior(observations, observation_posterior)
 
         assert posterior.mean.shape == (3, 2)
         assert posterior.covariance_cholesky.shape == (2, 2)
         torch.testing.assert_close(posterior.mean, expected_mean)
         torch.testing.assert_close(posterior.covariance[0], expected_covariance)
+
+    def test_selected_dimensions_match_independent_calculation(self) -> None:
+        """Selected dimensions produce the corresponding Gaussian posterior."""
+        observation_posterior = _make_observation_posterior()
+        observation_indices = (0, 3, 4)
+        index = torch.tensor(observation_indices)
+        observations = _make_observations().index_select(1, index)
+        loading_mean = observation_posterior.loading.mean.index_select(0, index)
+        loading_second_moment = (
+            observation_posterior.loading.second_moment.index_select(0, index)
+        )
+        offset_mean = observation_posterior.offset.mean.index_select(0, index)
+        noise_precision = observation_posterior.noise_precision.mean.index_select(
+            0, index
+        )
+
+        # The selected rows span both structural groups but exclude the middle
+        # rows of the complete observation model.
+        expected_precision = torch.eye(2, dtype=torch.float64) + torch.einsum(
+            "d,dij->ij",
+            noise_precision,
+            loading_second_moment,
+        )
+        expected_covariance = torch.linalg.inv(expected_precision)
+        expected_mean = (
+            ((observations - offset_mean) * noise_precision)
+            @ loading_mean
+            @ expected_covariance
+        )
+
+        posterior = infer_latent_posterior(
+            observations,
+            observation_posterior,
+            observation_indices=observation_indices,
+        )
+
+        torch.testing.assert_close(posterior.mean, expected_mean)
+        torch.testing.assert_close(posterior.covariance[0], expected_covariance)
+
+    def test_selecting_all_dimensions_matches_default(self) -> None:
+        """An explicit complete selection agrees with the default path."""
+        observations = _make_observations()
+        observation_posterior = _make_observation_posterior()
+
+        default = infer_latent_posterior(observations, observation_posterior)
+        selected = infer_latent_posterior(
+            observations,
+            observation_posterior,
+            observation_indices=tuple(range(observation_posterior.observation_dim)),
+        )
+
+        torch.testing.assert_close(selected.mean, default.mean)
+        torch.testing.assert_close(
+            selected.covariance_cholesky,
+            default.covariance_cholesky,
+        )
 
     def test_structural_loading_mask_matches_explicit_zero_blocks(self) -> None:
         """Inactive loading blocks have exactly the zero-loading limiting effect."""
@@ -798,15 +861,15 @@ class TestUpdateLatentPosterior:
             @ expected_covariance
         )
 
-        actual = update_latent_posterior(observations, masked_posterior)
+        actual = infer_latent_posterior(observations, masked_posterior)
 
         torch.testing.assert_close(actual.mean, expected_mean)
         torch.testing.assert_close(actual.covariance[0], expected_covariance)
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
-        """The update preserves the observation dtype and device."""
-        posterior = update_latent_posterior(
+        """Inference preserves the observation dtype and device."""
+        posterior = infer_latent_posterior(
             _make_observations(dtype=dtype),
             _make_observation_posterior(dtype=dtype),
         )
@@ -840,9 +903,38 @@ class TestUpdateLatentPosterior:
             ),
         )
 
+    def test_selected_dimensions_pass_autograd_gradcheck(self) -> None:
+        """Subset inference has correct derivatives for selected parameters."""
+        observation_indices = (0, 3, 4)
+        index = torch.tensor(observation_indices)
+        observations = _make_observations().index_select(1, index).requires_grad_()
+        reference = _make_observation_posterior()
+        loading_mean = reference.loading.mean.detach().requires_grad_()
+        covariance_factor = (
+            reference.loading.covariance_factor.detach().requires_grad_()
+        )
+        offset_mean = reference.offset.mean.detach().requires_grad_()
+        noise_shape = reference.noise_precision.shape.detach().requires_grad_()
+        noise_rate = reference.noise_precision.rate.detach().requires_grad_()
 
-class TestUpdateLatentPosteriorValidation:
-    """Tests for latent-update input validation."""
+        assert torch.autograd.gradcheck(
+            partial(
+                _latent_update_for_gradcheck,
+                observation_indices=observation_indices,
+            ),
+            (
+                observations,
+                loading_mean,
+                covariance_factor,
+                offset_mean,
+                noise_shape,
+                noise_rate,
+            ),
+        )
+
+
+class TestInferLatentPosteriorValidation:
+    """Tests for latent-inference input validation."""
 
     @pytest.mark.parametrize(
         "observations", [object(), torch.ones(2, 5, dtype=torch.int64)]
@@ -850,7 +942,7 @@ class TestUpdateLatentPosteriorValidation:
     def test_rejects_invalid_observation_type(self, observations: object) -> None:
         """Observations must be a floating-point tensor."""
         with pytest.raises(TypeError, match="observations must be a"):
-            update_latent_posterior(
+            infer_latent_posterior(
                 observations,  # type: ignore[arg-type]
                 _make_observation_posterior(),
             )
@@ -858,7 +950,7 @@ class TestUpdateLatentPosteriorValidation:
     def test_rejects_invalid_posterior_type(self) -> None:
         """The parameter posterior must have the prescribed type."""
         with pytest.raises(TypeError, match="observation_posterior must be a"):
-            update_latent_posterior(
+            infer_latent_posterior(
                 _make_observations(),
                 object(),  # type: ignore[arg-type]
             )
@@ -869,7 +961,7 @@ class TestUpdateLatentPosteriorValidation:
             (torch.ones(5), "must have shape"),
             (torch.ones(2, 3, 5), "must have shape"),
             (torch.ones(0, 5), "at least one sample"),
-            (torch.ones(2, 4), "same observation_dim"),
+            (torch.ones(2, 4), "dimensions selected"),
         ],
     )
     def test_rejects_incompatible_observation_shape(
@@ -879,15 +971,64 @@ class TestUpdateLatentPosteriorValidation:
     ) -> None:
         """Observations must follow the feature-last static shape contract."""
         with pytest.raises(ValueError, match=match):
-            update_latent_posterior(
+            infer_latent_posterior(
                 observations.to(torch.float64),
                 _make_observation_posterior(),
+            )
+
+    @pytest.mark.parametrize(
+        "observation_indices",
+        [
+            [0, 1],
+            (0, 1.0),
+            (0, True),
+        ],
+    )
+    def test_rejects_invalid_index_types(self, observation_indices: object) -> None:
+        """Observation indices must be represented by a tuple of integers."""
+        with pytest.raises(TypeError, match="observation_indices"):
+            infer_latent_posterior(
+                _make_observations()[:, :2],
+                _make_observation_posterior(),
+                observation_indices=observation_indices,  # type: ignore[arg-type]
+            )
+
+    @pytest.mark.parametrize(
+        ("observation_indices", "match"),
+        [
+            ((), "at least one"),
+            ((0, 3, 2), "strictly increasing"),
+            ((0, 2, 2), "strictly increasing"),
+            ((-1, 2), "within the observation model"),
+            ((0, 5), "within the observation model"),
+        ],
+    )
+    def test_rejects_invalid_index_values(
+        self,
+        observation_indices: tuple[int, ...],
+        match: str,
+    ) -> None:
+        """Observation indices must define a valid ordered subset."""
+        with pytest.raises(ValueError, match=match):
+            infer_latent_posterior(
+                _make_observations()[:, : len(observation_indices)],
+                _make_observation_posterior(),
+                observation_indices=observation_indices,
+            )
+
+    def test_rejects_selected_dimension_mismatch(self) -> None:
+        """Every supplied observation column must map to one selected index."""
+        with pytest.raises(ValueError, match="dimensions selected"):
+            infer_latent_posterior(
+                _make_observations()[:, :2],
+                _make_observation_posterior(),
+                observation_indices=(0, 2, 4),
             )
 
     def test_rejects_mismatched_dtype(self) -> None:
         """Observations and parameter posterior must share one dtype."""
         with pytest.raises(ValueError, match="identical dtypes"):
-            update_latent_posterior(
+            infer_latent_posterior(
                 _make_observations(dtype=torch.float32),
                 _make_observation_posterior(dtype=torch.float64),
             )
@@ -895,7 +1036,7 @@ class TestUpdateLatentPosteriorValidation:
     def test_rejects_mismatched_device(self) -> None:
         """Observations and parameter posterior must reside on one device."""
         with pytest.raises(ValueError, match="same device"):
-            update_latent_posterior(
+            infer_latent_posterior(
                 _make_observations(device="meta"),
                 _make_observation_posterior(),
             )
@@ -2241,7 +2382,7 @@ class TestGFACAVIStep:
             observation_posterior,
             noise_precision=noise_precision_posterior,
         )
-        latent_posterior = update_latent_posterior(
+        latent_posterior = infer_latent_posterior(
             observations,
             observation_posterior,
         )
@@ -2285,7 +2426,7 @@ class TestGFACAVIStep:
             unconstrained_variational_state.observation_posterior,
             noise_precision=expected_noise_posterior,
         )
-        expected_latent_posterior = update_latent_posterior(
+        expected_latent_posterior = infer_latent_posterior(
             observations,
             expected_observation_posterior,
         )
