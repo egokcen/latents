@@ -756,7 +756,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "safetensors" },
     { name = "scipy" },
-    { name = "torch" },
+    { name = "torch", specifier = ">=2.14" },
     { name = "tqdm" },
 ]
 
