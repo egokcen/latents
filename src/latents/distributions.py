@@ -74,6 +74,59 @@ class DiagonalGaussianPosterior:
         """Elementwise expected squared value of the Gaussian random variable."""
         return self.variance + self.mean.square()
 
+    def sample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> torch.Tensor:
+        """Draw samples without tracking gradients.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent draws.
+        generator : torch.Generator, optional
+            Random-number generator used to draw the samples. Its device must
+            match the posterior parameter device.
+
+        Returns
+        -------
+        Tensor of float, shape (*sample_shape, ...)
+            Independent draws with the posterior parameter dimensions appended.
+        """
+        with torch.no_grad():
+            return self.rsample(sample_shape, generator=generator)
+
+    def rsample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> torch.Tensor:
+        """Draw reparameterized samples that preserve autograd connectivity.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent draws.
+        generator : torch.Generator, optional
+            Random-number generator used to draw the samples. Its device must
+            match the posterior parameter device.
+
+        Returns
+        -------
+        Tensor of float, shape (*sample_shape, ...)
+            Independent draws with the posterior parameter dimensions appended.
+        """
+        noise = torch.randn(
+            torch.Size(sample_shape) + self.mean.shape,
+            dtype=self.mean.dtype,
+            device=self.mean.device,
+            generator=generator,
+        )
+        return self.mean + self.std * noise
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class FullCovarianceGaussianPosterior:
@@ -177,6 +230,78 @@ class FullCovarianceGaussianPosterior:
         mean_outer_product = self.mean.unsqueeze(-1) * self.mean.unsqueeze(-2)
         return self.covariance + mean_outer_product
 
+    def sample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> torch.Tensor:
+        """Draw samples without tracking gradients.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent draws.
+        generator : torch.Generator, optional
+            Random-number generator used to draw the samples. Its device must
+            match the posterior parameter device.
+
+        Returns
+        -------
+        Tensor of float, shape (*sample_shape, *batch_shape, dim)
+            Independent Gaussian vectors with the broadcast parameter dimensions
+            appended.
+        """
+        with torch.no_grad():
+            return self.rsample(sample_shape, generator=generator)
+
+    def rsample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> torch.Tensor:
+        """Draw reparameterized samples that preserve autograd connectivity.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent draws.
+        generator : torch.Generator, optional
+            Random-number generator used to draw the samples. Its device must
+            match the posterior parameter device.
+
+        Returns
+        -------
+        Tensor of float, shape (*sample_shape, *batch_shape, dim)
+            Independent Gaussian vectors with the broadcast parameter dimensions
+            appended.
+        """
+        # The leading parameter dimensions identify batches of Gaussian vectors.
+        # Broadcasting supports, for example, one covariance factor shared by all
+        # mean vectors without expanding its storage.
+        batch_shape = torch.broadcast_shapes(
+            self.mean.shape[:-1], self.covariance_cholesky.shape[:-2]
+        )
+
+        # Requested draws lead the broadcast parameter dimensions, while the final
+        # dimension contains one standard-normal vector per Gaussian.
+        # noise: (*sample_shape, *batch_shape, dim)
+        noise_shape = torch.Size(sample_shape) + batch_shape + self.mean.shape[-1:]
+        noise = torch.randn(
+            noise_shape,
+            dtype=self.mean.dtype,
+            device=self.mean.device,
+            generator=generator,
+        )
+
+        # Matrix multiplication broadcasts the covariance factor across both the
+        # requested sample dimensions and any shared posterior batch dimensions.
+        deviation = torch.matmul(self.covariance_cholesky, noise.unsqueeze(-1)).squeeze(
+            -1
+        )
+        return self.mean + deviation
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GammaPosterior:
@@ -274,3 +399,54 @@ class GammaPosterior:
             finite_moment,
             torch.full_like(finite_moment, torch.inf),
         )
+
+    def sample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> torch.Tensor:
+        """Draw samples without tracking gradients.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent draws.
+        generator : torch.Generator, optional
+            Random-number generator used to draw the samples. Its device must
+            match the posterior parameter device.
+
+        Returns
+        -------
+        Tensor of float, shape (*sample_shape, ...)
+            Independent draws with the posterior parameter dimensions appended.
+        """
+        with torch.no_grad():
+            return self.rsample(sample_shape, generator=generator)
+
+    def rsample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> torch.Tensor:
+        """Draw reparameterized samples that preserve autograd connectivity.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent draws.
+        generator : torch.Generator, optional
+            Random-number generator used to draw the samples. Its device must
+            match the posterior parameter device.
+
+        Returns
+        -------
+        Tensor of float, shape (*sample_shape, ...)
+            Independent draws with the posterior parameter dimensions appended.
+        """
+        distribution = torch.distributions.Gamma(
+            concentration=self.shape,
+            rate=self.rate,
+        )
+        return distribution.rsample(torch.Size(sample_shape), generator=generator)

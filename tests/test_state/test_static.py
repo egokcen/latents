@@ -105,6 +105,17 @@ class TestStaticLatentPosterior:
         assert torch.isfinite(mean_gradient).all()
         assert torch.isfinite(factor_gradient).all()
 
+    def test_inherited_sampling_preserves_static_dimensions(self) -> None:
+        """Draws retain the posterior's data-sample and latent dimensions."""
+        posterior = _make_posterior()
+
+        sample = posterior.rsample(
+            (2, 5),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert sample.shape == (2, 5, posterior.n_samples, posterior.latent_dim)
+
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
         """Posterior statistics preserve parameter dtype and device."""

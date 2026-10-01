@@ -34,6 +34,64 @@ def test_posterior_value_objects_use_identity_equality(
     assert posterior != replace(posterior)
 
 
+@pytest.mark.parametrize(
+    "posterior",
+    [
+        DiagonalGaussianPosterior(mean=torch.zeros(2), std=torch.ones(2)),
+        FullCovarianceGaussianPosterior(
+            mean=torch.zeros(2), covariance_cholesky=torch.eye(2)
+        ),
+        GammaPosterior(shape=torch.full((2,), 2.0), rate=torch.ones(2)),
+    ],
+    ids=["diagonal_gaussian", "full_covariance_gaussian", "gamma"],
+)
+def test_sampling_with_seeded_generators_is_reproducible(
+    posterior: PosteriorValue,
+) -> None:
+    """Equivalent local generator states produce equivalent draws."""
+    generator_1 = torch.Generator().manual_seed(42)
+    generator_2 = torch.Generator().manual_seed(42)
+
+    sample_1 = posterior.sample((4,), generator=generator_1)
+    sample_2 = posterior.sample((4,), generator=generator_2)
+
+    torch.testing.assert_close(sample_1, sample_2, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    ("posterior", "expected_shape"),
+    [
+        (
+            DiagonalGaussianPosterior(mean=torch.zeros(2, 3), std=torch.ones(2, 3)),
+            (2, 3),
+        ),
+        (
+            FullCovarianceGaussianPosterior(
+                mean=torch.zeros(5, 3), covariance_cholesky=torch.eye(3)
+            ),
+            (5, 3),
+        ),
+        (
+            GammaPosterior(shape=torch.full((2, 3), 2.0), rate=torch.ones(2, 3)),
+            (2, 3),
+        ),
+    ],
+    ids=["diagonal_gaussian", "full_covariance_gaussian", "gamma"],
+)
+def test_default_sample_shape_adds_no_leading_dimensions(
+    posterior: PosteriorValue,
+    expected_shape: tuple[int, ...],
+) -> None:
+    """The default sampling calls preserve the parameter-defined dimensions."""
+    sample = posterior.sample(generator=torch.Generator().manual_seed(42))
+    reparameterized_sample = posterior.rsample(
+        generator=torch.Generator().manual_seed(42)
+    )
+
+    assert sample.shape == expected_shape
+    assert reparameterized_sample.shape == expected_shape
+
+
 class TestDiagonalGaussianPosterior:
     """Tests for diagonal Gaussian parameters and derived statistics."""
 
@@ -75,6 +133,37 @@ class TestDiagonalGaussianPosterior:
 
         assert torch.isfinite(mean_grad).all()
         assert torch.isfinite(std_grad).all()
+
+    def test_sample_prepends_sample_shape_and_detaches(self) -> None:
+        """Ordinary draws add leading dimensions without tracking gradients."""
+        mean = torch.zeros(2, 3, dtype=torch.float64, requires_grad=True)
+        std = torch.ones(2, 3, dtype=torch.float64, requires_grad=True)
+        posterior = DiagonalGaussianPosterior(mean=mean, std=std)
+
+        sample = posterior.sample(
+            (4, 5),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert sample.shape == (4, 5, 2, 3)
+        assert sample.dtype == mean.dtype
+        assert sample.device == mean.device
+        assert not sample.requires_grad
+
+    def test_rsample_preserves_autograd(self) -> None:
+        """Reparameterized draws remain connected to both parameters."""
+        mean = torch.zeros(2, dtype=torch.float64, requires_grad=True)
+        std = torch.ones(2, dtype=torch.float64, requires_grad=True)
+        posterior = DiagonalGaussianPosterior(mean=mean, std=std)
+
+        sample = posterior.rsample(
+            (4,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        mean_gradient, std_gradient = torch.autograd.grad(sample.sum(), (mean, std))
+
+        assert torch.isfinite(mean_gradient).all()
+        assert torch.isfinite(std_gradient).all()
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_properties_preserve_dtype_and_device(self, dtype: torch.dtype) -> None:
@@ -217,6 +306,51 @@ class TestFullCovarianceGaussianPosterior:
         assert torch.isfinite(mean_grad).all()
         assert torch.isfinite(factor_grad).all()
 
+    @pytest.mark.parametrize("batched_factor", [False, True])
+    def test_sample_prepends_sample_shape_and_detaches(
+        self, batched_factor: bool
+    ) -> None:
+        """Ordinary draws support shared and batched covariance factors."""
+        mean = torch.zeros(5, 3, dtype=torch.float64, requires_grad=True)
+        factor = torch.eye(3, dtype=torch.float64)
+        covariance_cholesky = (
+            factor.expand(5, 3, 3).clone() if batched_factor else factor
+        ).requires_grad_()
+        posterior = FullCovarianceGaussianPosterior(
+            mean=mean,
+            covariance_cholesky=covariance_cholesky,
+        )
+
+        sample = posterior.sample(
+            (2, 4),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert sample.shape == (2, 4, 5, 3)
+        assert sample.dtype == mean.dtype
+        assert sample.device == mean.device
+        assert not sample.requires_grad
+
+    def test_rsample_preserves_autograd(self) -> None:
+        """Reparameterized draws remain connected to means and covariance factors."""
+        mean = torch.zeros(5, 3, dtype=torch.float64, requires_grad=True)
+        covariance_cholesky = torch.eye(3, dtype=torch.float64, requires_grad=True)
+        posterior = FullCovarianceGaussianPosterior(
+            mean=mean,
+            covariance_cholesky=covariance_cholesky,
+        )
+
+        sample = posterior.rsample(
+            (4,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        mean_gradient, factor_gradient = torch.autograd.grad(
+            sample.sum(), (mean, covariance_cholesky)
+        )
+
+        assert torch.isfinite(mean_gradient).all()
+        assert torch.isfinite(factor_gradient).all()
+
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_properties_preserve_dtype_and_device(self, dtype: torch.dtype) -> None:
         """Derived statistics retain parameter dtype and device."""
@@ -358,6 +492,37 @@ class TestGammaPosterior:
 
         assert torch.isfinite(shape_grad).all()
         assert torch.isfinite(rate_grad).all()
+
+    def test_sample_prepends_sample_shape_and_detaches(self) -> None:
+        """Ordinary draws add leading dimensions without tracking gradients."""
+        shape = torch.full((2, 3), 2.0, dtype=torch.float64, requires_grad=True)
+        rate = torch.ones(2, 3, dtype=torch.float64, requires_grad=True)
+        posterior = GammaPosterior(shape=shape, rate=rate)
+
+        sample = posterior.sample(
+            (4, 5),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert sample.shape == (4, 5, 2, 3)
+        assert sample.dtype == shape.dtype
+        assert sample.device == shape.device
+        assert not sample.requires_grad
+
+    def test_rsample_preserves_autograd(self) -> None:
+        """Reparameterized draws remain connected to shape and rate parameters."""
+        shape = torch.full((2,), 2.0, dtype=torch.float64, requires_grad=True)
+        rate = torch.ones(2, dtype=torch.float64, requires_grad=True)
+        posterior = GammaPosterior(shape=shape, rate=rate)
+
+        sample = posterior.rsample(
+            (4,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        shape_gradient, rate_gradient = torch.autograd.grad(sample.sum(), (shape, rate))
+
+        assert torch.isfinite(shape_gradient).all()
+        assert torch.isfinite(rate_gradient).all()
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_properties_preserve_dtype_and_device(self, dtype: torch.dtype) -> None:
