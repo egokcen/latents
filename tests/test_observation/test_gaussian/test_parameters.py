@@ -10,13 +10,14 @@ def _make_params(
     *,
     observation_dim: int = 5,
     latent_dim: int = 2,
+    batch_shape: tuple[int, ...] = (),
     dtype: torch.dtype = torch.float32,
 ) -> GaussianObservationParams:
     """Construct valid parameters for focused tests."""
     return GaussianObservationParams(
-        loading=torch.zeros(observation_dim, latent_dim, dtype=dtype),
-        offset=torch.ones(observation_dim, dtype=dtype),
-        noise_precision=torch.full((observation_dim,), 2.0, dtype=dtype),
+        loading=torch.zeros(*batch_shape, observation_dim, latent_dim, dtype=dtype),
+        offset=torch.ones(*batch_shape, observation_dim, dtype=dtype),
+        noise_precision=torch.full((*batch_shape, observation_dim), 2.0, dtype=dtype),
     )
 
 
@@ -45,6 +46,15 @@ class TestGaussianObservationParams:
 
         assert params.observation_dim == 7
         assert params.latent_dim == 3
+
+    @pytest.mark.parametrize("batch_shape", [(), (4,), (2, 3)])
+    def test_batch_shape_is_derived_from_loading(
+        self, batch_shape: tuple[int, ...]
+    ) -> None:
+        """Leading parameter dimensions define the shared batch shape."""
+        params = _make_params(batch_shape=batch_shape)
+
+        assert params.batch_shape == torch.Size(batch_shape)
 
     def test_uses_identity_equality(self) -> None:
         """Equivalent parameter instances compare by identity."""
@@ -117,10 +127,10 @@ class TestGaussianObservationParams:
         ("field", "value", "match"),
         [
             ("loading", torch.zeros(5), "loading must have shape"),
-            ("offset", torch.zeros(5, 1), "offset must have shape"),
+            ("offset", torch.tensor(1.0), "offset must have shape"),
             (
                 "noise_precision",
-                torch.ones(5, 1),
+                torch.tensor(1.0),
                 "noise_precision must have shape",
             ),
             ("loading", torch.zeros(0, 2), "loading dimensions must be positive"),
@@ -142,6 +152,19 @@ class TestGaussianObservationParams:
         parameters[field] = value
 
         with pytest.raises(ValueError, match=match):
+            GaussianObservationParams(**parameters)
+
+    @pytest.mark.parametrize("field", ["offset", "noise_precision"])
+    def test_rejects_mismatched_batch_shapes(self, field: str) -> None:
+        """All parameters must share the loading matrix batch shape."""
+        parameters = {
+            "loading": torch.zeros(2, 5, 3),
+            "offset": torch.ones(2, 5),
+            "noise_precision": torch.ones(2, 5),
+        }
+        parameters[field] = torch.ones(3, 5)
+
+        with pytest.raises(ValueError, match="identical batch shapes"):
             GaussianObservationParams(**parameters)
 
     @pytest.mark.parametrize("field", ["offset", "noise_precision"])

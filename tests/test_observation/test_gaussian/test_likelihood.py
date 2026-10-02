@@ -28,6 +28,20 @@ def _make_params(*, dtype: torch.dtype = torch.float64) -> GaussianObservationPa
     )
 
 
+def _make_batched_params(
+    *, dtype: torch.dtype = torch.float64
+) -> GaussianObservationParams:
+    """Construct two distinct parameter realizations for batching tests."""
+    params = _make_params(dtype=dtype)
+    return GaussianObservationParams(
+        loading=torch.stack((params.loading, 0.5 * params.loading)),
+        offset=torch.stack((params.offset, params.offset + 1.0)),
+        noise_precision=torch.stack(
+            (params.noise_precision, 2.0 * params.noise_precision)
+        ),
+    )
+
+
 class TestConditionalMean:
     """Tests for mapping latent variables into observation space."""
 
@@ -56,6 +70,33 @@ class TestConditionalMean:
 
         assert mean.dtype == dtype
         assert mean.device == latent_variables.device
+
+    @pytest.mark.parametrize("data_batch_shape", [(), (5,), (3, 5)])
+    def test_batched_parameters_match_independent_linear_mappings(
+        self, data_batch_shape: tuple[int, ...]
+    ) -> None:
+        """Each parameter realization maps only its associated latent variables."""
+        params = _make_batched_params()
+
+        # `data_batch_shape` occupies the dimensions between the parameter batch
+        # and final latent dimension. It may describe one data-sample axis, several
+        # data axes, or no data axis when each parameter set maps one latent vector.
+        latent_variables = torch.arange(
+            2 * torch.Size(data_batch_shape).numel() * params.latent_dim,
+            dtype=torch.float64,
+        ).reshape(2, *data_batch_shape, params.latent_dim)
+
+        actual = conditional_mean(latent_variables, params)
+        expected = torch.stack(
+            tuple(
+                latent_variables[index] @ params.loading[index].mT
+                + params.offset[index]
+                for index in range(2)
+            )
+        )
+
+        assert actual.shape == (2, *data_batch_shape, params.observation_dim)
+        torch.testing.assert_close(actual, expected)
 
     def test_rejects_invalid_params(self) -> None:
         """Parameters must use the Gaussian observation value object."""
@@ -87,6 +128,22 @@ class TestConditionalMean:
         """Latent variables and parameters must have the same dtype."""
         with pytest.raises(ValueError, match="identical dtypes"):
             conditional_mean(torch.ones(3, dtype=torch.float32), _make_params())
+
+    def test_rejects_mismatched_parameter_batch_shape(self) -> None:
+        """Latent variables must begin with the exact parameter batch shape."""
+        params = _make_batched_params()
+        latent_variables = torch.ones(3, 5, params.latent_dim, dtype=torch.float64)
+
+        with pytest.raises(ValueError, match="must begin with the parameter batch"):
+            conditional_mean(latent_variables, params)
+
+    def test_rejects_missing_parameter_batch_dimensions(self) -> None:
+        """A batched parameter object requires corresponding latent batches."""
+        params = _make_batched_params()
+        latent_variables = torch.ones(params.latent_dim, dtype=torch.float64)
+
+        with pytest.raises(ValueError, match="must include the parameter batch"):
+            conditional_mean(latent_variables, params)
 
     def test_rejects_mismatched_device(self) -> None:
         """Latent variables and parameters must reside on the same device."""
@@ -135,19 +192,45 @@ class TestConditionalDistribution:
         assert actual.shape == (4,)
         torch.testing.assert_close(actual, reference.log_prob(observations))
 
+    def test_batched_parameters_define_distribution_batch_and_event_shapes(
+        self,
+    ) -> None:
+        """Parameter and data batches remain separate from observed-vector events."""
+        params = _make_batched_params()
+        latent_variables = torch.arange(30, dtype=torch.float64).reshape(2, 5, 3)
+
+        distribution = conditional_distribution(latent_variables, params)
+        expected_mean = torch.stack(
+            tuple(
+                latent_variables[index] @ params.loading[index].mT
+                + params.offset[index]
+                for index in range(2)
+            )
+        )
+        expected_variance = (
+            params.noise_precision.reciprocal().unsqueeze(1).expand(2, 5, 4)
+        )
+
+        assert distribution.batch_shape == torch.Size((2, 5))
+        # PyTorch treats each complete four-dimensional observed vector as one
+        # event, while the two parameter draws and five data samples are batches.
+        assert distribution.event_shape == torch.Size((params.observation_dim,))
+        torch.testing.assert_close(distribution.mean, expected_mean)
+        torch.testing.assert_close(distribution.variance, expected_variance)
+
     def test_log_prob_preserves_autograd(self) -> None:
         """Log probabilities remain connected to all differentiable inputs."""
-        latent_variables = torch.randn(4, 3, dtype=torch.float64, requires_grad=True)
-        loading = torch.randn(4, 3, dtype=torch.float64, requires_grad=True)
-        offset = torch.randn(4, dtype=torch.float64, requires_grad=True)
-        raw_noise_precision = torch.randn(4, dtype=torch.float64, requires_grad=True)
+        latent_variables = torch.randn(2, 5, 3, dtype=torch.float64, requires_grad=True)
+        loading = torch.randn(2, 4, 3, dtype=torch.float64, requires_grad=True)
+        offset = torch.randn(2, 4, dtype=torch.float64, requires_grad=True)
+        raw_noise_precision = torch.randn(2, 4, dtype=torch.float64, requires_grad=True)
         noise_precision = F.softplus(raw_noise_precision) + 1e-6
         params = GaussianObservationParams(
             loading=loading,
             offset=offset,
             noise_precision=noise_precision,
         )
-        observations = torch.randn(4, 4, dtype=torch.float64)
+        observations = torch.randn(2, 5, 4, dtype=torch.float64)
 
         objective = (
             conditional_distribution(latent_variables, params)
