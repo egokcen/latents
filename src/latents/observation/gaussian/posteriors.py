@@ -173,6 +173,79 @@ class GaussianLoadingPosterior:
         mean_outer_product = self.mean.unsqueeze(-1) * self.mean.unsqueeze(-2)
         return self.covariance + mean_outer_product
 
+    def sample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> torch.Tensor:
+        """Draw loading matrices without tracking gradients.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent draws.
+        generator : torch.Generator, optional
+            Random-number generator used to draw the samples. Its device must
+            match the posterior parameter device.
+
+        Returns
+        -------
+        Tensor of float, shape (*sample_shape, observation_dim, latent_dim)
+            Independent loading-matrix draws. Structurally inactive entries are
+            exactly zero.
+        """
+        with torch.no_grad():
+            return self.rsample(sample_shape, generator=generator)
+
+    def rsample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> torch.Tensor:
+        """Draw reparameterized loading matrices that preserve autograd.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent draws.
+        generator : torch.Generator, optional
+            Random-number generator used to draw the samples. Its device must
+            match the posterior parameter device.
+
+        Returns
+        -------
+        Tensor of float, shape (*sample_shape, observation_dim, latent_dim)
+            Independent loading-matrix draws. Structurally inactive entries are
+            exactly zero.
+        """
+        # Each observation row has its own Gaussian vector. Requested draws add
+        # leading dimensions without expanding the stored covariance factors.
+        # noise: (*sample_shape, observation_dim, latent_dim)
+        noise_shape = torch.Size(sample_shape) + self.mean.shape
+        noise = torch.randn(
+            noise_shape,
+            dtype=self.mean.dtype,
+            device=self.mean.device,
+            generator=generator,
+        )
+
+        # Treat each noise vector as a column so the row-wise covariance factors
+        # can transform it through batched matrix multiplication. The factors
+        # broadcast across the requested sample dimensions.
+        # covariance_factor: (observation_dim, latent_dim, latent_dim)
+        # noise.unsqueeze(-1):
+        #     (*sample_shape, observation_dim, latent_dim, 1)
+        # deviation before squeeze:
+        #     (*sample_shape, observation_dim, latent_dim, 1)
+        deviation = torch.matmul(self.covariance_factor, noise.unsqueeze(-1)).squeeze(
+            -1
+        )
+        # deviation: (*sample_shape, observation_dim, latent_dim)
+        # Masked factor rows make inactive deviations exact zeros.
+        return self.mean + deviation
+
     @property
     def posterior_mean_column_squared_norm(self) -> torch.Tensor:
         """Squared norm of each groupwise loading posterior-mean column.

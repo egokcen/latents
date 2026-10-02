@@ -133,6 +133,92 @@ class TestGaussianLoadingPosterior:
         assert torch.count_nonzero(posterior.covariance[~matrix_mask]) == 0
         assert torch.count_nonzero(posterior.second_moment[~matrix_mask]) == 0
 
+    def test_default_sample_shape_matches_loading_matrix(self) -> None:
+        """A single draw has the observation-by-latent matrix shape."""
+        posterior = _make_loading_posterior()
+
+        sample = posterior.sample(generator=torch.Generator().manual_seed(42))
+
+        assert sample.shape == (posterior.observation_dim, posterior.latent_dim)
+
+    def test_sample_prepends_sample_shape_and_detaches(self) -> None:
+        """Ordinary draws add leading dimensions without tracking gradients."""
+        mean = torch.ones(3, 3, dtype=torch.float64, requires_grad=True)
+        covariance_factor = torch.eye(3, dtype=torch.float64).expand(3, 3, 3)
+        posterior = GaussianLoadingPosterior(
+            layout=GroupLayout((2, 1)),
+            mean=mean,
+            covariance_factor=covariance_factor,
+            loading_mask=torch.ones(2, 3, dtype=torch.bool),
+        )
+
+        sample = posterior.sample(
+            (2, 4),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert sample.shape == (2, 4, 3, 3)
+        assert sample.dtype == mean.dtype
+        assert sample.device == mean.device
+        assert not sample.requires_grad
+
+    def test_sampling_with_seeded_generators_is_reproducible(self) -> None:
+        """Equivalent local generator states produce equivalent loading draws."""
+        posterior = _make_loading_posterior()
+        generator_1 = torch.Generator().manual_seed(42)
+        generator_2 = torch.Generator().manual_seed(42)
+
+        sample_1 = posterior.sample((5,), generator=generator_1)
+        sample_2 = posterior.sample((5,), generator=generator_2)
+
+        torch.testing.assert_close(sample_1, sample_2, rtol=0, atol=0)
+
+    def test_samples_are_zero_in_inactive_loading_blocks(self) -> None:
+        """Structural loading constraints hold for every sampled matrix."""
+        posterior = _make_loading_posterior()
+
+        sample = posterior.rsample(
+            (2, 4),
+            generator=torch.Generator().manual_seed(42),
+        )
+        sample_mask = posterior.observation_loading_mask.expand(sample.shape)
+
+        assert torch.count_nonzero(sample[~sample_mask]) == 0
+
+    def test_rsample_preserves_only_active_parameter_gradients(self) -> None:
+        """Reparameterized draws have no gradient paths through inactive blocks."""
+        mean = torch.arange(1.0, 10.0, dtype=torch.float64).reshape(3, 3)
+        mean.requires_grad_()
+        covariance_factor = torch.tril(
+            torch.arange(1.0, 28.0, dtype=torch.float64).reshape(3, 3, 3)
+        )
+        covariance_factor.requires_grad_()
+        posterior = GaussianLoadingPosterior(
+            layout=GroupLayout((2, 1)),
+            mean=mean,
+            covariance_factor=covariance_factor,
+            loading_mask=torch.tensor(
+                [[True, False, True], [False, True, True]],
+            ),
+        )
+
+        sample = posterior.rsample(
+            (5,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        mean_gradient, factor_gradient = torch.autograd.grad(
+            sample.square().sum(), (mean, covariance_factor)
+        )
+        observation_mask = posterior.observation_loading_mask
+        factor_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+
+        assert torch.count_nonzero(mean_gradient[~observation_mask]) == 0
+        assert torch.count_nonzero(factor_gradient[~factor_mask]) == 0
+        assert torch.all(torch.isfinite(mean_gradient[observation_mask]))
+        assert torch.all(torch.isfinite(factor_gradient[factor_mask]))
+        assert torch.all(mean_gradient[observation_mask] != 0)
+        assert torch.all(factor_gradient[factor_mask] != 0)
+
     def test_posterior_mean_column_squared_norm_groups_loading_rows(self) -> None:
         """Posterior-mean column norms sum loading rows within each group."""
         posterior = _make_loading_posterior()
