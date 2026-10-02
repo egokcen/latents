@@ -9,8 +9,10 @@ from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
+    BayesianGaussianObservationSample,
     GaussianLoadingPosterior,
     GaussianObservationParams,
+    conditional_distribution,
 )
 
 
@@ -600,6 +602,148 @@ class TestBayesianGaussianObservationPosterior:
         assert torch.count_nonzero(gradients[0][~active_mask]) == 0
         assert torch.all(gradients[0][active_mask] != 0)
         assert all(torch.isfinite(gradient).all() for gradient in gradients)
+
+    def test_rsample_draws_complete_batched_parameters(self) -> None:
+        """Independent draws become the parameter batch dimensions."""
+        posterior = _make_observation_posterior(dtype=torch.float64)
+
+        sample = posterior.rsample(
+            (2, 4),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert isinstance(sample, BayesianGaussianObservationSample)
+        assert sample.layout is posterior.layout
+        assert sample.loading_mask is posterior.loading.loading_mask
+        assert sample.batch_shape == torch.Size((2, 4))
+        assert sample.params.loading.shape == (2, 4, 3, 3)
+        assert sample.params.offset.shape == (2, 4, 3)
+        assert sample.params.noise_precision.shape == (2, 4, 3)
+        assert sample.ard.shape == (2, 4, 2, 3)
+        assert sample.params.loading.dtype == torch.float64
+        assert sample.params.loading.device.type == "cpu"
+
+    def test_sampling_with_seeded_generators_is_reproducible(self) -> None:
+        """Equivalent local generator states reproduce every component draw."""
+        posterior = _make_observation_posterior()
+
+        sample_1 = posterior.sample(
+            (5,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        sample_2 = posterior.sample(
+            (5,),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        for value_1, value_2 in (
+            (sample_1.params.loading, sample_2.params.loading),
+            (sample_1.params.offset, sample_2.params.offset),
+            (sample_1.params.noise_precision, sample_2.params.noise_precision),
+            (sample_1.ard, sample_2.ard),
+        ):
+            torch.testing.assert_close(value_1, value_2, rtol=0, atol=0)
+
+    def test_sample_detaches_every_component(self) -> None:
+        """Ordinary sampling does not retain posterior gradient paths."""
+        posterior = _make_observation_posterior(dtype=torch.float64)
+        for parameter in (
+            posterior.loading.mean,
+            posterior.loading.covariance_factor,
+            posterior.ard.shape,
+            posterior.ard.rate,
+            posterior.offset.mean,
+            posterior.offset.std,
+            posterior.noise_precision.shape,
+            posterior.noise_precision.rate,
+        ):
+            parameter.requires_grad_()
+
+        sample = posterior.sample(
+            (2,),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert not sample.params.loading.requires_grad
+        assert not sample.params.offset.requires_grad
+        assert not sample.params.noise_precision.requires_grad
+        assert not sample.ard.requires_grad
+
+    def test_rsample_preserves_only_active_parameter_gradients(self) -> None:
+        """Reparameterized draws exclude structurally inactive source entries."""
+        loading_mean = torch.arange(
+            1.0, 10.0, dtype=torch.float64, requires_grad=True
+        ).reshape(3, 3)
+        loading_factor = torch.eye(3, dtype=torch.float64).expand(3, 3, 3).clone()
+        loading_factor.requires_grad_()
+        ard_shape = torch.full((2, 3), 3.0, dtype=torch.float64, requires_grad=True)
+        ard_rate = torch.full((2, 3), 2.0, dtype=torch.float64, requires_grad=True)
+        offset_mean = torch.zeros(3, dtype=torch.float64, requires_grad=True)
+        offset_std = torch.ones(3, dtype=torch.float64, requires_grad=True)
+        noise_shape = torch.full((3,), 3.0, dtype=torch.float64, requires_grad=True)
+        noise_rate = torch.full((3,), 2.0, dtype=torch.float64, requires_grad=True)
+        posterior = BayesianGaussianObservationPosterior(
+            loading=GaussianLoadingPosterior(
+                layout=GroupLayout((2, 1)),
+                mean=loading_mean,
+                covariance_factor=loading_factor,
+                loading_mask=torch.tensor(
+                    [[True, False, True], [False, True, True]],
+                ),
+            ),
+            ard=GammaPosterior(shape=ard_shape, rate=ard_rate),
+            offset=DiagonalGaussianPosterior(mean=offset_mean, std=offset_std),
+            noise_precision=GammaPosterior(shape=noise_shape, rate=noise_rate),
+        )
+
+        sample = posterior.rsample(
+            (4,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        source_parameters = (
+            loading_mean,
+            loading_factor,
+            ard_shape,
+            ard_rate,
+            offset_mean,
+            offset_std,
+            noise_shape,
+            noise_rate,
+        )
+        gradients = torch.autograd.grad(
+            sample.params.loading.square().sum()
+            + sample.params.offset.square().sum()
+            + sample.params.noise_precision.sum()
+            + sample.ard.sum(),
+            source_parameters,
+        )
+        observation_mask = posterior.loading.observation_loading_mask
+        factor_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+        ard_mask = posterior.loading.loading_mask
+
+        assert all(torch.isfinite(gradient).all() for gradient in gradients)
+        assert torch.count_nonzero(gradients[0][~observation_mask]) == 0
+        assert torch.count_nonzero(gradients[1][~factor_mask]) == 0
+        assert torch.count_nonzero(gradients[2][~ard_mask]) == 0
+        assert torch.count_nonzero(gradients[3][~ard_mask]) == 0
+        assert torch.count_nonzero(gradients[0][observation_mask]) > 0
+        assert torch.count_nonzero(gradients[1][factor_mask]) > 0
+        assert torch.count_nonzero(gradients[2][ard_mask]) > 0
+        assert torch.count_nonzero(gradients[3][ard_mask]) > 0
+
+    def test_sampled_parameters_support_batched_likelihoods(self) -> None:
+        """Posterior draws can evaluate matching batches of latent variables."""
+        posterior = _make_observation_posterior()
+        sample = posterior.rsample(
+            (2,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        latent_variables = torch.zeros(2, 5, posterior.latent_dim)
+
+        distribution = conditional_distribution(latent_variables, sample.params)
+
+        assert distribution.batch_shape == torch.Size((2, 5))
+        assert distribution.event_shape == torch.Size((posterior.observation_dim,))
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:

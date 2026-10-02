@@ -3,7 +3,11 @@
 import pytest
 import torch
 
-from latents.observation.gaussian import GaussianObservationParams
+from latents.data import GroupLayout
+from latents.observation.gaussian import (
+    BayesianGaussianObservationSample,
+    GaussianObservationParams,
+)
 
 
 def _make_params(
@@ -18,6 +22,24 @@ def _make_params(
         loading=torch.zeros(*batch_shape, observation_dim, latent_dim, dtype=dtype),
         offset=torch.ones(*batch_shape, observation_dim, dtype=dtype),
         noise_precision=torch.full((*batch_shape, observation_dim), 2.0, dtype=dtype),
+    )
+
+
+def _make_bayesian_sample(
+    *,
+    batch_shape: tuple[int, ...] = (),
+    dtype: torch.dtype = torch.float32,
+) -> BayesianGaussianObservationSample:
+    """Construct a masked Bayesian parameter sample for focused tests."""
+    return BayesianGaussianObservationSample(
+        layout=GroupLayout((2, 1)),
+        params=GaussianObservationParams(
+            loading=torch.ones(*batch_shape, 3, 2, dtype=dtype),
+            offset=torch.zeros(*batch_shape, 3, dtype=dtype),
+            noise_precision=torch.ones(*batch_shape, 3, dtype=dtype),
+        ),
+        ard=torch.full((*batch_shape, 2, 2), 2.0, dtype=dtype),
+        loading_mask=torch.tensor([[True, False], [False, True]]),
     )
 
 
@@ -205,3 +227,186 @@ class TestGaussianObservationParams:
 
         with pytest.raises(ValueError, match="same device"):
             GaussianObservationParams(**parameters)
+
+
+class TestBayesianGaussianObservationSample:
+    """Tests for complete Bayesian observation-parameter samples."""
+
+    @pytest.mark.parametrize("batch_shape", [(), (4,), (2, 3)])
+    def test_derives_dimensions_and_normalizes_inactive_blocks(
+        self,
+        batch_shape: tuple[int, ...],
+    ) -> None:
+        """Structural metadata and inactive values remain explicit."""
+        sample = _make_bayesian_sample(batch_shape=batch_shape)
+        observation_mask = sample.observation_loading_mask.reshape(
+            *((1,) * len(batch_shape)),
+            sample.observation_dim,
+            sample.latent_dim,
+        ).expand(sample.params.loading.shape)
+        ard_mask = sample.loading_mask.reshape(
+            *((1,) * len(batch_shape)),
+            sample.layout.n_groups,
+            sample.latent_dim,
+        ).expand(sample.ard.shape)
+
+        assert sample.batch_shape == torch.Size(batch_shape)
+        assert sample.observation_dim == 3
+        assert sample.latent_dim == 2
+        assert torch.count_nonzero(sample.params.loading[~observation_mask]) == 0
+        assert torch.all(sample.ard[~ard_mask] == 1)
+        assert torch.all(sample.ard[ard_mask] == 2)
+
+    def test_uses_identity_equality(self) -> None:
+        """Equivalent parameter samples compare by identity."""
+        sample = _make_bayesian_sample()
+
+        assert sample == sample
+        assert sample != _make_bayesian_sample()
+
+    def test_masking_preserves_only_active_gradients(self) -> None:
+        """Inactive loading and ARD inputs have no path to sampled values."""
+        loading = torch.ones(3, 2, dtype=torch.float64, requires_grad=True)
+        ard = torch.full((2, 2), 2.0, dtype=torch.float64, requires_grad=True)
+        sample = BayesianGaussianObservationSample(
+            layout=GroupLayout((2, 1)),
+            params=GaussianObservationParams(
+                loading=loading,
+                offset=torch.zeros(3, dtype=torch.float64),
+                noise_precision=torch.ones(3, dtype=torch.float64),
+            ),
+            ard=ard,
+            loading_mask=torch.tensor([[True, False], [False, True]]),
+        )
+
+        loading_gradient, ard_gradient = torch.autograd.grad(
+            sample.params.loading.sum() + sample.ard.sum(),
+            (loading, ard),
+        )
+        observation_mask = sample.observation_loading_mask
+
+        assert torch.count_nonzero(loading_gradient[~observation_mask]) == 0
+        assert torch.all(loading_gradient[observation_mask] != 0)
+        assert torch.count_nonzero(ard_gradient[~sample.loading_mask]) == 0
+        assert torch.all(ard_gradient[sample.loading_mask] != 0)
+
+    @pytest.mark.parametrize(
+        ("field", "value", "match"),
+        [
+            ("layout", (2, 1), "layout must be a GroupLayout"),
+            ("params", object(), "params must be a GaussianObservationParams"),
+            ("ard", 1.0, "ard must be a torch.Tensor"),
+            ("loading_mask", 1.0, "loading_mask must be a torch.Tensor"),
+        ],
+    )
+    def test_rejects_invalid_field_types(
+        self,
+        field: str,
+        value: object,
+        match: str,
+    ) -> None:
+        """Every field must contain its prescribed value type."""
+        sample = _make_bayesian_sample()
+        fields = {
+            "layout": sample.layout,
+            "params": sample.params,
+            "ard": sample.ard,
+            "loading_mask": sample.loading_mask,
+        }
+        fields[field] = value
+
+        with pytest.raises(TypeError, match=match):
+            BayesianGaussianObservationSample(**fields)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        ("field", "value", "match"),
+        [
+            ("ard", torch.ones(2, 2, 2), "ard must have shape"),
+            (
+                "loading_mask",
+                torch.ones(3, 2, dtype=torch.bool),
+                "loading_mask must have shape",
+            ),
+        ],
+    )
+    def test_rejects_incompatible_shapes(
+        self,
+        field: str,
+        value: torch.Tensor,
+        match: str,
+    ) -> None:
+        """ARD and mask shapes must follow the concrete parameters."""
+        sample = _make_bayesian_sample(batch_shape=(4,))
+        fields = {
+            "layout": sample.layout,
+            "params": sample.params,
+            "ard": sample.ard,
+            "loading_mask": sample.loading_mask,
+        }
+        fields[field] = value
+
+        with pytest.raises(ValueError, match=match):
+            BayesianGaussianObservationSample(**fields)
+
+    def test_rejects_layout_with_incompatible_observation_dimension(self) -> None:
+        """The layout must partition the concrete observation parameters."""
+        sample = _make_bayesian_sample()
+
+        with pytest.raises(ValueError, match="same observation dimension"):
+            BayesianGaussianObservationSample(
+                layout=GroupLayout((2, 2)),
+                params=sample.params,
+                ard=torch.ones(2, 2),
+                loading_mask=sample.loading_mask,
+            )
+
+    def test_rejects_nonfloating_ard(self) -> None:
+        """ARD samples must use a floating-point dtype."""
+        sample = _make_bayesian_sample()
+
+        with pytest.raises(TypeError, match="ard must be a floating-point tensor"):
+            BayesianGaussianObservationSample(
+                layout=sample.layout,
+                params=sample.params,
+                ard=sample.ard.to(torch.int64),
+                loading_mask=sample.loading_mask,
+            )
+
+    def test_rejects_non_boolean_mask(self) -> None:
+        """The structural loading mask must have Boolean dtype."""
+        sample = _make_bayesian_sample()
+
+        with pytest.raises(TypeError, match="loading_mask must have Boolean dtype"):
+            BayesianGaussianObservationSample(
+                layout=sample.layout,
+                params=sample.params,
+                ard=sample.ard,
+                loading_mask=sample.loading_mask.to(torch.float32),
+            )
+
+    @pytest.mark.parametrize("field", ["ard", "loading_mask"])
+    def test_rejects_mismatched_devices(self, field: str) -> None:
+        """Every tensor must reside on the concrete parameter device."""
+        sample = _make_bayesian_sample()
+        fields = {
+            "layout": sample.layout,
+            "params": sample.params,
+            "ard": sample.ard,
+            "loading_mask": sample.loading_mask,
+        }
+        fields[field] = fields[field].to("meta")
+
+        with pytest.raises(ValueError, match="same device"):
+            BayesianGaussianObservationSample(**fields)
+
+    def test_rejects_mismatched_dtype(self) -> None:
+        """ARD values and concrete parameters must share one dtype."""
+        sample = _make_bayesian_sample()
+
+        with pytest.raises(ValueError, match="identical dtypes"):
+            BayesianGaussianObservationSample(
+                layout=sample.layout,
+                params=sample.params,
+                ard=sample.ard.to(torch.float64),
+                loading_mask=sample.loading_mask,
+            )

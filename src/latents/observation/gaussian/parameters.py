@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 import torch
 
+from latents.data import GroupLayout
+
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GaussianObservationParams:
@@ -118,3 +120,145 @@ class GaussianObservationParams:
     def batch_shape(self) -> torch.Size:
         """Leading dimensions indexing concrete parameter realizations."""
         return self.loading.shape[:-2]
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class BayesianGaussianObservationSample:
+    """Represent sampled parameters of a Bayesian Gaussian observation model.
+
+    Parameters
+    ----------
+    layout : GroupLayout
+        Contiguous observation-group layout.
+    params : GaussianObservationParams
+        Concrete loading, offset, and noise-precision values. Its batch
+        dimensions index independent parameter draws.
+    ard : Tensor of float, shape (*batch_shape, n_groups, latent_dim)
+        Sampled Automatic Relevance Determination (ARD) parameters.
+    loading_mask : Tensor of bool, shape (n_groups, latent_dim)
+        Exact loading-block activity mask. `True` denotes an active block.
+
+    Raises
+    ------
+    TypeError
+        If a field has an incompatible type.
+    ValueError
+        If the parameter dimensions, dtypes, or devices are incompatible.
+
+    Notes
+    -----
+    Inactive loading entries are replaced with zero. Inactive ARD entries are
+    replaced with finite unit placeholders because no ARD random variable is
+    associated with a structurally absent loading block. The loading mask remains
+    the authority for interpreting these entries.
+    """
+
+    layout: GroupLayout
+    params: GaussianObservationParams
+    ard: torch.Tensor
+    loading_mask: torch.Tensor
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.layout, GroupLayout):
+            msg = "layout must be a GroupLayout object."
+            raise TypeError(msg)
+        if not isinstance(self.params, GaussianObservationParams):
+            msg = "params must be a GaussianObservationParams object."
+            raise TypeError(msg)
+        if not isinstance(self.ard, torch.Tensor):
+            msg = "ard must be a torch.Tensor."
+            raise TypeError(msg)
+        if not torch.is_floating_point(self.ard):
+            msg = "ard must be a floating-point tensor."
+            raise TypeError(msg)
+        if not isinstance(self.loading_mask, torch.Tensor):
+            msg = "loading_mask must be a torch.Tensor."
+            raise TypeError(msg)
+        if self.loading_mask.dtype != torch.bool:
+            msg = "loading_mask must have Boolean dtype."
+            raise TypeError(msg)
+
+        if self.params.observation_dim != self.layout.dim:
+            msg = "params and layout must have the same observation dimension."
+            raise ValueError(msg)
+        expected_ard_shape = (
+            *self.params.batch_shape,
+            self.layout.n_groups,
+            self.params.latent_dim,
+        )
+        if self.ard.shape != expected_ard_shape:
+            msg = "ard must have shape (*batch_shape, n_groups, latent_dim)."
+            raise ValueError(msg)
+        expected_mask_shape = (self.layout.n_groups, self.params.latent_dim)
+        if self.loading_mask.shape != expected_mask_shape:
+            msg = "loading_mask must have shape (n_groups, latent_dim)."
+            raise ValueError(msg)
+        if self.ard.dtype != self.params.loading.dtype:
+            msg = "ard and params must have identical dtypes."
+            raise ValueError(msg)
+        if self.ard.device != self.params.loading.device:
+            msg = "ard and params must be on the same device."
+            raise ValueError(msg)
+        if self.loading_mask.device != self.params.loading.device:
+            msg = "loading_mask and params must be on the same device."
+            raise ValueError(msg)
+
+        parameter_batch_singletons = (1,) * len(self.params.batch_shape)
+        # Expand the groupwise structural mask to the observation rows governed
+        # by each group, then broadcast it across independent parameter draws.
+        # loading_mask: (n_groups, latent_dim)
+        #     -> observation_mask: (*batch_shape, observation_dim, latent_dim)
+        observation_mask = self.observation_loading_mask.reshape(
+            *parameter_batch_singletons,
+            self.observation_dim,
+            self.latent_dim,
+        )
+        masked_params = GaussianObservationParams(
+            loading=torch.where(
+                observation_mask,
+                self.params.loading,
+                torch.zeros_like(self.params.loading),
+            ),
+            offset=self.params.offset,
+            noise_precision=self.params.noise_precision,
+        )
+
+        # ARD has group rather than observation rows, but shares the leading
+        # parameter batch dimensions with the concrete likelihood parameters.
+        # loading_mask: (n_groups, latent_dim)
+        #     -> ard_mask: (*batch_shape, n_groups, latent_dim)
+        ard_mask = self.loading_mask.reshape(
+            *parameter_batch_singletons,
+            self.layout.n_groups,
+            self.latent_dim,
+        )
+        masked_ard = torch.where(ard_mask, self.ard, torch.ones_like(self.ard))
+
+        # Frozen dataclasses require object.__setattr__ while normalizing fields
+        # during construction.
+        object.__setattr__(self, "params", masked_params)
+        object.__setattr__(self, "ard", masked_ard)
+
+    @property
+    def observation_dim(self) -> int:
+        """Dimensionality of the observation space."""
+        return self.params.observation_dim
+
+    @property
+    def latent_dim(self) -> int:
+        """Dimensionality of the latent space."""
+        return self.params.latent_dim
+
+    @property
+    def batch_shape(self) -> torch.Size:
+        """Leading dimensions indexing independent parameter draws."""
+        return self.params.batch_shape
+
+    @property
+    def observation_loading_mask(self) -> torch.Tensor:
+        """Loading activity mask expanded across observation dimensions."""
+        group_masks = (
+            self.loading_mask[group_index].expand(group_dim, -1)
+            for group_index, group_dim in enumerate(self.layout.dims)
+        )
+        return torch.cat(tuple(group_masks), dim=0)

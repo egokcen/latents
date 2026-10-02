@@ -6,7 +6,10 @@ import torch
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
-from latents.observation.gaussian.parameters import GaussianObservationParams
+from latents.observation.gaussian.parameters import (
+    BayesianGaussianObservationSample,
+    GaussianObservationParams,
+)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -396,4 +399,72 @@ class BayesianGaussianObservationPosterior:
             loading=self.loading.mean,
             offset=self.offset.mean,
             noise_precision=self.noise_precision.mean,
+        )
+
+    def sample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> BayesianGaussianObservationSample:
+        """Draw complete observation parameters without tracking gradients.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent parameter draws.
+        generator : torch.Generator, optional
+            Random-number generator used for every component draw. Its device
+            must match the posterior parameter device.
+
+        Returns
+        -------
+        BayesianGaussianObservationSample
+            Sampled likelihood parameters and ARD values.
+        """
+        with torch.no_grad():
+            return self.rsample(sample_shape, generator=generator)
+
+    def rsample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> BayesianGaussianObservationSample:
+        """Draw complete reparameterized observation parameters.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent parameter draws.
+        generator : torch.Generator, optional
+            Random-number generator used for every component draw. Its device
+            must match the posterior parameter device.
+
+        Returns
+        -------
+        BayesianGaussianObservationSample
+            Sampled likelihood parameters and ARD values that preserve autograd
+            connectivity to active posterior parameters.
+
+        Notes
+        -----
+        The variational posterior factorizes across loadings, ARD parameters,
+        offsets, and noise precisions. Component draws are therefore independent
+        conditional on the supplied random-number generator state.
+        """
+        sample_shape = torch.Size(sample_shape)
+        params = GaussianObservationParams(
+            loading=self.loading.rsample(sample_shape, generator=generator),
+            offset=self.offset.rsample(sample_shape, generator=generator),
+            noise_precision=self.noise_precision.rsample(
+                sample_shape,
+                generator=generator,
+            ),
+        )
+        return BayesianGaussianObservationSample(
+            layout=self.layout,
+            params=params,
+            ard=self.ard.rsample(sample_shape, generator=generator),
+            loading_mask=self.loading.loading_mask,
         )
