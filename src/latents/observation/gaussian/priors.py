@@ -7,6 +7,10 @@ from typing import Self
 import torch
 
 from latents.data import GroupLayout
+from latents.observation.gaussian.parameters import (
+    BayesianGaussianObservationSample,
+    GaussianObservationParams,
+)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -336,3 +340,120 @@ class BayesianGaussianObservationPrior:
     def latent_dim(self) -> int:
         """Dimensionality of the latent space."""
         return self.ard_shape.shape[1]
+
+    def sample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> BayesianGaussianObservationSample:
+        """Draw complete observation parameters without tracking gradients.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent parameter draws.
+        generator : torch.Generator, optional
+            Random-number generator used for every component draw. Its device
+            must match the prior parameter device.
+
+        Returns
+        -------
+        BayesianGaussianObservationSample
+            Sampled likelihood parameters and Automatic Relevance Determination
+            (ARD) values.
+        """
+        with torch.no_grad():
+            return self.rsample(sample_shape, generator=generator)
+
+    def rsample(
+        self,
+        sample_shape: torch.Size | tuple[int, ...] | list[int] = (),
+        *,
+        generator: torch.Generator | None = None,
+    ) -> BayesianGaussianObservationSample:
+        """Draw complete reparameterized observation parameters.
+
+        Parameters
+        ----------
+        sample_shape : torch.Size or sequence of int, optional
+            Leading dimensions of independent parameter draws.
+        generator : torch.Generator, optional
+            Random-number generator used for every component draw. Its device
+            must match the prior parameter device.
+
+        Returns
+        -------
+        BayesianGaussianObservationSample
+            Sampled likelihood parameters and ARD values that preserve autograd
+            connectivity to active prior hyperparameters.
+
+        Notes
+        -----
+        Loadings are sampled conditionally on the ARD draw from the same returned
+        sample. Other parameter components are mutually independent under the
+        prior.
+        """
+        sample_shape = torch.Size(sample_shape)
+        ard_distribution = torch.distributions.Gamma(
+            concentration=self.ard_shape,
+            rate=self.ard_rate,
+            validate_args=False,
+        )
+        ard = ard_distribution.rsample(sample_shape, generator=generator)
+
+        # Repeat each group's ARD draw across the observation rows assigned to
+        # that group. Concatenation materializes only the precision matrix needed
+        # to scale the loading noise.
+        # ard: (*sample_shape, n_groups, latent_dim)
+        #     -> loading_precision: (*sample_shape, observation_dim, latent_dim)
+        loading_precision = torch.cat(
+            tuple(
+                ard[..., group_index : group_index + 1, :].expand(
+                    *sample_shape,
+                    group_dim,
+                    self.latent_dim,
+                )
+                for group_index, group_dim in enumerate(self.layout.dims)
+            ),
+            dim=-2,
+        )
+        loading_noise = torch.randn(
+            *sample_shape,
+            self.observation_dim,
+            self.latent_dim,
+            dtype=self.ard_shape.dtype,
+            device=self.ard_shape.device,
+            generator=generator,
+        )
+        loading = loading_noise * loading_precision.rsqrt()
+
+        offset_noise = torch.randn(
+            *sample_shape,
+            self.observation_dim,
+            dtype=self.ard_shape.dtype,
+            device=self.ard_shape.device,
+            generator=generator,
+        )
+        offset = offset_noise * self.offset_precision.rsqrt()
+
+        noise_precision_distribution = torch.distributions.Gamma(
+            concentration=self.noise_precision_shape,
+            rate=self.noise_precision_rate,
+            validate_args=False,
+        )
+        noise_precision = noise_precision_distribution.rsample(
+            sample_shape,
+            generator=generator,
+        )
+
+        return BayesianGaussianObservationSample(
+            layout=self.layout,
+            params=GaussianObservationParams(
+                loading=loading,
+                offset=offset,
+                noise_precision=noise_precision,
+            ),
+            ard=ard,
+            loading_mask=self.loading_mask,
+        )

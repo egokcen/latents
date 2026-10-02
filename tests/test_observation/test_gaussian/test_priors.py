@@ -4,7 +4,10 @@ import pytest
 import torch
 
 from latents.data import GroupLayout
-from latents.observation.gaussian import BayesianGaussianObservationPrior
+from latents.observation.gaussian import (
+    BayesianGaussianObservationPrior,
+    BayesianGaussianObservationSample,
+)
 
 
 def _make_prior(
@@ -21,6 +24,24 @@ def _make_prior(
         noise_precision_shape=4.5,
         noise_precision_rate=5.5,
         dtype=dtype,
+    )
+
+
+def _make_masked_prior(
+    *,
+    dtype: torch.dtype = torch.float64,
+) -> BayesianGaussianObservationPrior:
+    """Construct a structured prior with inactive loading blocks."""
+    return BayesianGaussianObservationPrior.structured(
+        layout=GroupLayout((4, 2)),
+        ard_shape=torch.full((2, 3), 3.0, dtype=dtype),
+        ard_rate=torch.full((2, 3), 2.0, dtype=dtype),
+        offset_precision=torch.full((6,), 2.5, dtype=dtype),
+        noise_precision_shape=torch.full((6,), 4.0, dtype=dtype),
+        noise_precision_rate=torch.full((6,), 3.0, dtype=dtype),
+        loading_mask=torch.tensor(
+            [[True, False, True], [False, True, True]],
+        ),
     )
 
 
@@ -282,6 +303,189 @@ class TestBayesianGaussianObservationPriorStructured:
                 noise_precision_rate=torch.ones(6),
                 loading_mask=loading_mask,  # type: ignore[arg-type]
             )
+
+
+class TestBayesianGaussianObservationPriorSampling:
+    """Tests for hierarchical draws from Gaussian observation priors."""
+
+    @pytest.mark.parametrize("sample_shape", [(), (4,), (2, 3)])
+    def test_rsample_draws_complete_batched_parameters(
+        self,
+        sample_shape: tuple[int, ...],
+    ) -> None:
+        """Requested draw dimensions lead every sampled parameter tensor."""
+        prior = _make_prior(dtype=torch.float64)
+
+        sample = prior.rsample(
+            sample_shape,
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert isinstance(sample, BayesianGaussianObservationSample)
+        assert sample.layout is prior.layout
+        assert sample.loading_mask is prior.loading_mask
+        assert sample.batch_shape == torch.Size(sample_shape)
+        assert sample.params.loading.shape == (*sample_shape, 6, 3)
+        assert sample.params.offset.shape == (*sample_shape, 6)
+        assert sample.params.noise_precision.shape == (*sample_shape, 6)
+        assert sample.ard.shape == (*sample_shape, 2, 3)
+        assert sample.params.loading.dtype == torch.float64
+        assert sample.params.loading.device.type == "cpu"
+
+    def test_sampling_with_seeded_generators_is_reproducible(self) -> None:
+        """Equivalent local generator states reproduce every component draw."""
+        prior = _make_prior()
+
+        sample_1 = prior.sample(
+            (5,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        sample_2 = prior.sample(
+            (5,),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        for value_1, value_2 in (
+            (sample_1.params.loading, sample_2.params.loading),
+            (sample_1.params.offset, sample_2.params.offset),
+            (sample_1.params.noise_precision, sample_2.params.noise_precision),
+            (sample_1.ard, sample_2.ard),
+        ):
+            torch.testing.assert_close(value_1, value_2, rtol=0, atol=0)
+
+    def test_draws_respect_support_and_structural_mask(self) -> None:
+        """Positive variables and exact inactive-block conventions are preserved."""
+        prior = _make_masked_prior()
+        sample = prior.rsample(
+            (4,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        observation_mask = sample.observation_loading_mask.unsqueeze(0).expand(
+            sample.params.loading.shape
+        )
+        ard_mask = sample.loading_mask.unsqueeze(0).expand(sample.ard.shape)
+
+        assert torch.all(sample.ard[ard_mask] > 0)
+        assert torch.all(sample.ard[~ard_mask] == 1)
+        assert torch.all(sample.params.noise_precision > 0)
+        assert torch.count_nonzero(sample.params.loading[~observation_mask]) == 0
+
+    def test_loadings_have_unit_gaussian_conditional_noise(self) -> None:
+        """ARD-standardized loadings follow their unit Gaussian base noise."""
+        prior = _make_prior(dtype=torch.float64)
+        sample = prior.rsample(
+            (10_000,),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        # Repeat each sampled group precision across its observation rows so the
+        # standardization reverses the conditional loading scale.
+        # ard: (n_draws, n_groups, latent_dim)
+        #     -> loading_precision: (n_draws, observation_dim, latent_dim)
+        loading_precision = torch.cat(
+            tuple(
+                sample.ard[:, group_index : group_index + 1].expand(
+                    -1,
+                    group_dim,
+                    -1,
+                )
+                for group_index, group_dim in enumerate(prior.layout.dims)
+            ),
+            dim=1,
+        )
+        standardized_loading = sample.params.loading * loading_precision.sqrt()
+
+        # Check each group separately so a mistaken group-to-row mapping cannot
+        # disappear through aggregation across the complete loading matrix.
+        for group_slice in prior.layout.slices:
+            group_loading = standardized_loading[:, group_slice]
+            # The smaller group supplies 20,000 values per latent. Its mean
+            # standard error is about 0.007, so 0.03 allows over four standard
+            # errors.
+            torch.testing.assert_close(
+                group_loading.mean(dim=(0, 1)),
+                torch.zeros(prior.latent_dim, dtype=torch.float64),
+                rtol=0,
+                atol=0.03,
+            )
+            # The corresponding variance estimate has standard error about 0.01,
+            # so 0.04 provides the same conservative four-standard-error margin.
+            torch.testing.assert_close(
+                group_loading.var(dim=(0, 1), correction=0),
+                torch.ones(prior.latent_dim, dtype=torch.float64),
+                rtol=0,
+                atol=0.04,
+            )
+
+    def test_sample_detaches_every_component(self) -> None:
+        """Ordinary sampling does not retain prior gradient paths."""
+        prior = _make_prior(dtype=torch.float64)
+        for parameter in (
+            prior.ard_shape,
+            prior.ard_rate,
+            prior.offset_precision,
+            prior.noise_precision_shape,
+            prior.noise_precision_rate,
+        ):
+            parameter.requires_grad_()
+
+        sample = prior.sample(
+            (2,),
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert not sample.params.loading.requires_grad
+        assert not sample.params.offset.requires_grad
+        assert not sample.params.noise_precision.requires_grad
+        assert not sample.ard.requires_grad
+
+    def test_rsample_preserves_only_active_hyperparameter_gradients(self) -> None:
+        """Reparameterized draws exclude inactive structured hyperparameters."""
+        ard_shape = torch.full((2, 3), 3.0, dtype=torch.float64, requires_grad=True)
+        ard_rate = torch.full((2, 3), 2.0, dtype=torch.float64, requires_grad=True)
+        offset_precision = torch.full(
+            (6,), 2.5, dtype=torch.float64, requires_grad=True
+        )
+        noise_shape = torch.full((6,), 4.0, dtype=torch.float64, requires_grad=True)
+        noise_rate = torch.full((6,), 3.0, dtype=torch.float64, requires_grad=True)
+        loading_mask = torch.tensor(
+            [[True, False, True], [False, True, True]],
+        )
+        prior = BayesianGaussianObservationPrior.structured(
+            layout=GroupLayout((4, 2)),
+            ard_shape=ard_shape,
+            ard_rate=ard_rate,
+            offset_precision=offset_precision,
+            noise_precision_shape=noise_shape,
+            noise_precision_rate=noise_rate,
+            loading_mask=loading_mask,
+        )
+
+        sample = prior.rsample(
+            (4,),
+            generator=torch.Generator().manual_seed(42),
+        )
+        source_parameters = (
+            ard_shape,
+            ard_rate,
+            offset_precision,
+            noise_shape,
+            noise_rate,
+        )
+        gradients = torch.autograd.grad(
+            sample.params.loading.square().sum()
+            + sample.params.offset.square().sum()
+            + sample.params.noise_precision.sum()
+            + sample.ard.sum(),
+            source_parameters,
+        )
+
+        assert all(torch.isfinite(gradient).all() for gradient in gradients)
+        assert torch.count_nonzero(gradients[0][~loading_mask]) == 0
+        assert torch.count_nonzero(gradients[1][~loading_mask]) == 0
+        assert torch.count_nonzero(gradients[0][loading_mask]) > 0
+        assert torch.count_nonzero(gradients[1][loading_mask]) > 0
+        assert all(torch.count_nonzero(gradient) > 0 for gradient in gradients[2:])
 
 
 class TestBayesianGaussianObservationPriorStructure:
