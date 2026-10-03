@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from latents.distributions import FullCovarianceGaussianPosterior
-from latents.state import StaticLatentPosterior
+from latents.state import StaticLatentPosterior, StaticLatentPrior
 
 
 def _make_posterior(
@@ -31,6 +31,107 @@ def _make_posterior(
     )
 
 
+class TestStaticLatentPrior:
+    """Tests for independent standard-normal static latent priors."""
+
+    @pytest.mark.parametrize("sample_shape", [(), (4,), (2, 3)])
+    def test_sample_uses_feature_last_shape(
+        self,
+        sample_shape: tuple[int, ...],
+    ) -> None:
+        """Dataset draws lead the sample and latent dimensions."""
+        prior = StaticLatentPrior()
+
+        sample = prior.sample(
+            n_samples=5,
+            latent_dim=3,
+            sample_shape=sample_shape,
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert sample.shape == (*sample_shape, 5, 3)
+
+    def test_sample_does_not_track_gradients(self) -> None:
+        """A fixed standard-normal prior has no upstream gradient target."""
+        sample = StaticLatentPrior().sample(
+            n_samples=5,
+            latent_dim=3,
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        assert not sample.requires_grad
+
+    def test_sampling_with_seeded_generators_is_reproducible(self) -> None:
+        """Equivalent local generator states reproduce the latent draws."""
+        prior = StaticLatentPrior()
+
+        sample_1 = prior.sample(
+            n_samples=5,
+            latent_dim=3,
+            generator=torch.Generator().manual_seed(42),
+        )
+        sample_2 = prior.sample(
+            n_samples=5,
+            latent_dim=3,
+            generator=torch.Generator().manual_seed(42),
+        )
+
+        torch.testing.assert_close(sample_1, sample_2, rtol=0, atol=0)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_requested_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """Latent draws use the requested floating-point tensor options."""
+        prior = StaticLatentPrior()
+
+        sample = prior.sample(
+            n_samples=5,
+            latent_dim=3,
+            generator=torch.Generator().manual_seed(42),
+            dtype=dtype,
+            device="cpu",
+        )
+
+        assert sample.dtype == dtype
+        assert sample.device.type == "cpu"
+
+    @pytest.mark.parametrize("name", ["n_samples", "latent_dim"])
+    @pytest.mark.parametrize("value", [0, -1])
+    def test_rejects_nonpositive_dimensions(
+        self,
+        name: str,
+        value: int,
+    ) -> None:
+        """`n_samples` and `latent_dim` must be positive."""
+        dimensions = {"n_samples": 5, "latent_dim": 3}
+        dimensions[name] = value
+
+        with pytest.raises(ValueError, match=f"{name} must be positive"):
+            StaticLatentPrior().sample(**dimensions)
+
+    @pytest.mark.parametrize("name", ["n_samples", "latent_dim"])
+    @pytest.mark.parametrize("value", [3.0, True])
+    def test_rejects_noninteger_dimensions(
+        self,
+        name: str,
+        value: object,
+    ) -> None:
+        """`n_samples` and `latent_dim` must be integers, not floats or Booleans."""
+        dimensions: dict[str, object] = {"n_samples": 5, "latent_dim": 3}
+        dimensions[name] = value
+
+        with pytest.raises(TypeError, match=f"{name} must be an integer"):
+            StaticLatentPrior().sample(**dimensions)  # type: ignore[arg-type]
+
+    def test_rejects_nonfloating_dtype(self) -> None:
+        """Latent draws require a floating-point dtype."""
+        with pytest.raises(TypeError, match=r"floating-point torch\.dtype"):
+            StaticLatentPrior().sample(
+                n_samples=5,
+                latent_dim=3,
+                dtype=torch.int64,
+            )
+
+
 class TestStaticLatentPosterior:
     """Tests for static latent posterior statistics."""
 
@@ -41,7 +142,7 @@ class TestStaticLatentPosterior:
         assert isinstance(posterior, FullCovarianceGaussianPosterior)
 
     def test_construction_preserves_parameters_and_dimensions(self) -> None:
-        """Construction retains tensors and derives semantic dimensions."""
+        """Construction retains tensors and derives sample and latent dimensions."""
         mean = torch.ones(5, 3)
         covariance_cholesky = torch.eye(3)
 
@@ -172,7 +273,7 @@ class TestStaticLatentPosteriorValidation:
         covariance_cholesky: torch.Tensor,
         match: str,
     ) -> None:
-        """Both semantic dimensions must be nonempty."""
+        """The sample and latent dimensions must both be nonempty."""
         with pytest.raises(ValueError, match=match):
             StaticLatentPosterior(
                 mean=mean,
