@@ -1,5 +1,6 @@
 """Concrete parameters for Gaussian observation models."""
 
+import math
 from dataclasses import dataclass
 
 import torch
@@ -262,3 +263,119 @@ class BayesianGaussianObservationSample:
             for group_index, group_dim in enumerate(self.layout.dims)
         )
         return torch.cat(tuple(group_masks), dim=0)
+
+
+def adjust_signal_to_noise_ratio(
+    sample: BayesianGaussianObservationSample,
+    target: float | torch.Tensor,
+) -> BayesianGaussianObservationSample:
+    """Adjust observation-noise precisions to reach target groupwise ratios.
+
+    Parameters
+    ----------
+    sample : BayesianGaussianObservationSample
+        Concrete Bayesian observation parameters to adjust.
+    target : float or Tensor of float
+        Positive target signal-to-noise ratios. A scalar applies to every group
+        and parameter draw. A tensor may have shape `()`, `(n_groups,)`, or
+        `(*batch_shape, n_groups)`.
+
+    Returns
+    -------
+    BayesianGaussianObservationSample
+        New parameter sample with adjusted observation-noise precisions. All
+        other values are unchanged.
+
+    Raises
+    ------
+    TypeError
+        If `sample` or `target` has an incompatible type.
+    ValueError
+        If a Python float target is not positive and finite, or if a tensor
+        target has an incompatible shape, dtype, or device.
+
+    Notes
+    -----
+    The signal-to-noise ratio for a group is the sum of squared loading values
+    divided by the sum of the observation-noise variances. Rescaling all
+    precisions in a group by one factor preserves their relative values.
+
+    Tensor target values and loading energies are assumed to be positive and
+    finite. This avoids accelerator synchronization during validation. The
+    returned precisions preserve autograd connectivity to the original loadings,
+    precisions, and tensor target.
+    """
+    if not isinstance(sample, BayesianGaussianObservationSample):
+        msg = "sample must be a BayesianGaussianObservationSample object."
+        raise TypeError(msg)
+
+    if type(target) is float:
+        if not math.isfinite(target) or target <= 0:
+            msg = "target must be positive and finite."
+            raise ValueError(msg)
+        target_tensor = sample.params.loading.new_tensor(target)
+    elif isinstance(target, torch.Tensor):
+        if not torch.is_floating_point(target):
+            msg = "target must be a floating-point tensor."
+            raise TypeError(msg)
+        allowed_shapes = {
+            torch.Size(),
+            torch.Size((sample.layout.n_groups,)),
+            torch.Size((*sample.batch_shape, sample.layout.n_groups)),
+        }
+        if target.shape not in allowed_shapes:
+            msg = "target must have shape (), (n_groups,), or (*batch_shape, n_groups)."
+            raise ValueError(msg)
+        if target.dtype != sample.params.loading.dtype:
+            msg = "target and sample must have identical dtypes."
+            raise ValueError(msg)
+        if target.device != sample.params.loading.device:
+            msg = "target and sample must be on the same device."
+            raise ValueError(msg)
+        target_tensor = target
+    else:
+        msg = "target must be a float or torch.Tensor."
+        raise TypeError(msg)
+
+    # Group-dependent slices prevent one group's loadings or noise variances from
+    # affecting another group. Parameter-draw dimensions remain fully batched.
+    # Each result: (*batch_shape,) -> stacked: (*batch_shape, n_groups)
+    signal_energy = torch.stack(
+        tuple(
+            sample.params.loading[..., group_slice, :].square().sum(dim=(-2, -1))
+            for group_slice in sample.layout.slices
+        ),
+        dim=-1,
+    )
+    noise_variance = torch.stack(
+        tuple(
+            sample.params.noise_precision[..., group_slice].reciprocal().sum(dim=-1)
+            for group_slice in sample.layout.slices
+        ),
+        dim=-1,
+    )
+    group_scale = noise_variance * target_tensor / signal_energy
+
+    # Expand each group multiplier over the observation dimensions belonging to
+    # that group: (*batch_shape, n_groups) -> (*batch_shape, observation_dim).
+    observation_scale = torch.cat(
+        tuple(
+            group_scale[..., group_index : group_index + 1].expand(
+                *sample.batch_shape,
+                group_dim,
+            )
+            for group_index, group_dim in enumerate(sample.layout.dims)
+        ),
+        dim=-1,
+    )
+    adjusted_params = GaussianObservationParams(
+        loading=sample.params.loading,
+        offset=sample.params.offset,
+        noise_precision=sample.params.noise_precision * observation_scale,
+    )
+    return BayesianGaussianObservationSample(
+        layout=sample.layout,
+        params=adjusted_params,
+        ard=sample.ard,
+        loading_mask=sample.loading_mask,
+    )

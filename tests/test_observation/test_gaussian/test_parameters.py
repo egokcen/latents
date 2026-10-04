@@ -7,6 +7,7 @@ from latents.data import GroupLayout
 from latents.observation.gaussian import (
     BayesianGaussianObservationSample,
     GaussianObservationParams,
+    adjust_signal_to_noise_ratio,
 )
 
 
@@ -41,6 +42,20 @@ def _make_bayesian_sample(
         ard=torch.full((*batch_shape, 2, 2), 2.0, dtype=dtype),
         loading_mask=torch.tensor([[True, False], [False, True]]),
     )
+
+
+def _compute_groupwise_signal_to_noise_ratio(
+    sample: BayesianGaussianObservationSample,
+) -> torch.Tensor:
+    """Compute groupwise ratios independently for adjustment tests."""
+    ratios = []
+    for group_slice in sample.layout.slices:
+        loading = sample.params.loading[..., group_slice, :]
+        precision = sample.params.noise_precision[..., group_slice]
+        ratios.append(
+            loading.square().sum(dim=(-2, -1)) / precision.reciprocal().sum(dim=-1)
+        )
+    return torch.stack(ratios, dim=-1)
 
 
 class TestGaussianObservationParams:
@@ -409,4 +424,203 @@ class TestBayesianGaussianObservationSample:
                 params=sample.params,
                 ard=sample.ard.to(torch.float64),
                 loading_mask=sample.loading_mask,
+            )
+
+
+class TestAdjustSignalToNoiseRatio:
+    """Tests for adjusting groupwise observation signal-to-noise ratios."""
+
+    def test_scalar_target_applies_to_every_group(self) -> None:
+        """A Python float target is shared across all observation groups."""
+        sample = _make_bayesian_sample(dtype=torch.float64)
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=5.0)
+
+        expected = torch.full((sample.layout.n_groups,), 5.0, dtype=torch.float64)
+        torch.testing.assert_close(
+            _compute_groupwise_signal_to_noise_ratio(adjusted),
+            expected,
+        )
+
+    def test_groupwise_target_sets_distinct_ratios(self) -> None:
+        """A group vector specifies a separate target for each group."""
+        sample = _make_bayesian_sample(dtype=torch.float64)
+        target = torch.tensor([2.0, 7.0], dtype=torch.float64)
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=target)
+
+        torch.testing.assert_close(
+            _compute_groupwise_signal_to_noise_ratio(adjusted),
+            target,
+        )
+
+    def test_scalar_tensor_target_applies_to_every_group(self) -> None:
+        """A zero-dimensional tensor target is shared across groups."""
+        sample = _make_bayesian_sample(dtype=torch.float64)
+        target = torch.tensor(3.0, dtype=torch.float64)
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=target)
+
+        torch.testing.assert_close(
+            _compute_groupwise_signal_to_noise_ratio(adjusted),
+            target.expand(sample.layout.n_groups),
+        )
+
+    def test_batched_target_sets_each_parameter_draw_independently(self) -> None:
+        """A full target tensor controls every draw and group combination."""
+        sample = _make_bayesian_sample(batch_shape=(2, 3), dtype=torch.float64)
+        target = torch.arange(1, 13, dtype=torch.float64).reshape(2, 3, 2)
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=target)
+
+        assert adjusted.batch_shape == sample.batch_shape
+        torch.testing.assert_close(
+            _compute_groupwise_signal_to_noise_ratio(adjusted),
+            target,
+        )
+
+    def test_group_target_broadcasts_across_parameter_draws(self) -> None:
+        """A group vector is shared across all batched parameter draws."""
+        sample = _make_bayesian_sample(batch_shape=(4,), dtype=torch.float64)
+        target = torch.tensor([3.0, 6.0], dtype=torch.float64)
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=target)
+
+        torch.testing.assert_close(
+            _compute_groupwise_signal_to_noise_ratio(adjusted),
+            target.expand(4, -1),
+        )
+
+    def test_preserves_relative_precisions_within_each_group(self) -> None:
+        """Groupwise rescaling does not homogenize observation noise levels."""
+        sample = _make_bayesian_sample(dtype=torch.float64)
+        params = GaussianObservationParams(
+            loading=sample.params.loading,
+            offset=sample.params.offset,
+            noise_precision=torch.tensor([1.0, 4.0, 2.0], dtype=torch.float64),
+        )
+        sample = BayesianGaussianObservationSample(
+            layout=sample.layout,
+            params=params,
+            ard=sample.ard,
+            loading_mask=sample.loading_mask,
+        )
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=5.0)
+
+        original_ratio = (
+            sample.params.noise_precision[0] / sample.params.noise_precision[1]
+        )
+        adjusted_ratio = (
+            adjusted.params.noise_precision[0] / adjusted.params.noise_precision[1]
+        )
+        torch.testing.assert_close(adjusted_ratio, original_ratio)
+
+    def test_returns_new_sample_without_changing_other_values(self) -> None:
+        """Adjustment leaves the input and all non-precision values unchanged."""
+        sample = _make_bayesian_sample(dtype=torch.float64)
+        precision_before = sample.params.noise_precision.clone()
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=5.0)
+
+        assert adjusted is not sample
+        torch.testing.assert_close(sample.params.noise_precision, precision_before)
+        torch.testing.assert_close(adjusted.params.loading, sample.params.loading)
+        torch.testing.assert_close(adjusted.params.offset, sample.params.offset)
+        torch.testing.assert_close(adjusted.ard, sample.ard)
+        assert torch.equal(adjusted.loading_mask, sample.loading_mask)
+
+    def test_preserves_autograd(self) -> None:
+        """Adjusted precisions retain all differentiable input connections."""
+        loading = torch.ones(3, 2, dtype=torch.float64, requires_grad=True)
+        raw_precision = torch.tensor(
+            [0.0, 0.7, -0.2],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        target = torch.tensor(
+            [2.0, 4.0],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        sample = BayesianGaussianObservationSample(
+            layout=GroupLayout((2, 1)),
+            params=GaussianObservationParams(
+                loading=loading,
+                offset=torch.zeros(3, dtype=torch.float64),
+                noise_precision=raw_precision.exp(),
+            ),
+            ard=torch.ones(2, 2, dtype=torch.float64),
+            loading_mask=torch.ones(2, 2, dtype=torch.bool),
+        )
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=target)
+        gradients = torch.autograd.grad(
+            adjusted.params.noise_precision.sum(),
+            (loading, raw_precision, target),
+        )
+
+        assert all(torch.isfinite(gradient).all() for gradient in gradients)
+        assert all(torch.count_nonzero(gradient) > 0 for gradient in gradients)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """Adjusted parameters retain the sample's dtype and device."""
+        sample = _make_bayesian_sample(dtype=dtype)
+
+        adjusted = adjust_signal_to_noise_ratio(sample, target=5.0)
+
+        assert adjusted.params.noise_precision.dtype == dtype
+        assert adjusted.params.noise_precision.device == sample.params.loading.device
+
+    def test_rejects_invalid_sample(self) -> None:
+        """Adjustment requires a complete Bayesian parameter sample."""
+        with pytest.raises(TypeError, match="BayesianGaussianObservationSample"):
+            adjust_signal_to_noise_ratio(object(), target=5.0)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("target", [5, [5.0, 5.0]])
+    def test_rejects_invalid_target_type(self, target: object) -> None:
+        """Targets must be Python floats or tensors."""
+        with pytest.raises(TypeError, match=r"float or torch\.Tensor"):
+            adjust_signal_to_noise_ratio(
+                _make_bayesian_sample(),
+                target=target,  # type: ignore[arg-type]
+            )
+
+    @pytest.mark.parametrize("target", [0.0, -1.0, float("inf"), float("nan")])
+    def test_rejects_invalid_float_target(self, target: float) -> None:
+        """Python float targets must be positive and finite."""
+        with pytest.raises(ValueError, match="positive and finite"):
+            adjust_signal_to_noise_ratio(_make_bayesian_sample(), target=target)
+
+    def test_rejects_nonfloating_tensor_target(self) -> None:
+        """Tensor targets must use a floating-point dtype."""
+        with pytest.raises(TypeError, match="floating-point tensor"):
+            adjust_signal_to_noise_ratio(
+                _make_bayesian_sample(),
+                target=torch.ones(2, dtype=torch.int64),
+            )
+
+    @pytest.mark.parametrize("shape", [(1,), (2, 1), (3, 2)])
+    def test_rejects_incompatible_target_shape(self, shape: tuple[int, ...]) -> None:
+        """Tensor targets use one of the three documented shape conventions."""
+        sample = _make_bayesian_sample(batch_shape=(2,))
+
+        with pytest.raises(ValueError, match="target must have shape"):
+            adjust_signal_to_noise_ratio(sample, target=torch.ones(shape))
+
+    def test_rejects_mismatched_target_dtype(self) -> None:
+        """Tensor targets must share the parameter dtype."""
+        with pytest.raises(ValueError, match="identical dtypes"):
+            adjust_signal_to_noise_ratio(
+                _make_bayesian_sample(dtype=torch.float32),
+                target=torch.ones(2, dtype=torch.float64),
+            )
+
+    def test_rejects_mismatched_target_device(self) -> None:
+        """Tensor targets and parameters must reside on the same device."""
+        with pytest.raises(ValueError, match="same device"):
+            adjust_signal_to_noise_ratio(
+                _make_bayesian_sample(),
+                target=torch.ones(2, device="meta"),
             )

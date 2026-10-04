@@ -8,6 +8,7 @@ from latents.observation.gaussian.likelihood import (
 from latents.observation.gaussian.parameters import (
     BayesianGaussianObservationSample,
     GaussianObservationParams,
+    adjust_signal_to_noise_ratio,
 )
 from latents.observation.gaussian.posteriors import (
     BayesianGaussianObservationPosterior,
@@ -21,6 +22,7 @@ __all__ = [
     "BayesianGaussianObservationSample",
     "GaussianLoadingPosterior",
     "GaussianObservationParams",
+    "adjust_signal_to_noise_ratio",
     "conditional_distribution",
     "conditional_mean",
     "sample_observations",
