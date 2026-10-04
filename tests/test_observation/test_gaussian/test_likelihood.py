@@ -8,6 +8,7 @@ from latents.observation.gaussian import (
     GaussianObservationParams,
     conditional_distribution,
     conditional_mean,
+    sample_observations,
 )
 
 
@@ -254,3 +255,121 @@ class TestConditionalDistribution:
         for statistic in (distribution.mean, distribution.variance):
             assert statistic.dtype == dtype
             assert statistic.device == latent_variables.device
+
+
+class TestSampleObservations:
+    """Tests for drawing from the conditional Gaussian observation model."""
+
+    @pytest.mark.parametrize("data_batch_shape", [(), (5,), (3, 5)])
+    def test_returns_expected_shape(self, data_batch_shape: tuple[int, ...]) -> None:
+        """Observation draws preserve parameter and data batch dimensions."""
+        params = _make_batched_params()
+        latent_variables = torch.zeros(
+            2,
+            *data_batch_shape,
+            params.latent_dim,
+            dtype=torch.float64,
+        )
+
+        observations = sample_observations(
+            latent_variables,
+            params,
+            generator=torch.Generator().manual_seed(0),
+        )
+
+        assert observations.shape == (
+            2,
+            *data_batch_shape,
+            params.observation_dim,
+        )
+
+    def test_matches_mean_plus_scaled_noise(self) -> None:
+        """A seeded draw agrees with the Gaussian reparameterization formula."""
+        params = _make_batched_params()
+        latent_variables = torch.arange(30, dtype=torch.float64).reshape(2, 5, 3)
+        actual_generator = torch.Generator().manual_seed(7)
+        reference_generator = torch.Generator().manual_seed(7)
+
+        actual = sample_observations(
+            latent_variables,
+            params,
+            generator=actual_generator,
+        )
+        # Evaluate each parameter realization separately so the reference does not
+        # depend on the production implementation's broadcasting strategy.
+        mean = torch.stack(
+            tuple(
+                latent_variables[index] @ params.loading[index].mT
+                + params.offset[index]
+                for index in range(2)
+            )
+        )
+        noise = torch.randn(
+            mean.shape,
+            dtype=mean.dtype,
+            device=mean.device,
+            generator=reference_generator,
+        )
+        # Each parameter draw supplies one precision vector, shared by its five
+        # associated data samples: (2, 4) -> (2, 1, 4).
+        expected = mean + params.noise_precision.rsqrt().unsqueeze(1) * noise
+
+        torch.testing.assert_close(actual, expected)
+
+    def test_repeats_draws_from_identically_seeded_generators(self) -> None:
+        """Equivalent local generator states produce equivalent observations."""
+        params = _make_params()
+        latent_variables = torch.ones(5, params.latent_dim, dtype=torch.float64)
+
+        first = sample_observations(
+            latent_variables,
+            params,
+            generator=torch.Generator().manual_seed(11),
+        )
+        second = sample_observations(
+            latent_variables,
+            params,
+            generator=torch.Generator().manual_seed(11),
+        )
+
+        torch.testing.assert_close(first, second)
+
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
+        """Observation draws preserve the shared input dtype and device."""
+        params = _make_params(dtype=dtype)
+        latent_variables = torch.ones(5, params.latent_dim, dtype=dtype)
+
+        observations = sample_observations(
+            latent_variables,
+            params,
+            generator=torch.Generator().manual_seed(3),
+        )
+
+        assert observations.dtype == dtype
+        assert observations.device == latent_variables.device
+
+    def test_preserves_autograd(self) -> None:
+        """Observation draws remain connected to all differentiable inputs."""
+        latent_variables = torch.randn(2, 5, 3, dtype=torch.float64, requires_grad=True)
+        loading = torch.randn(2, 4, 3, dtype=torch.float64, requires_grad=True)
+        offset = torch.randn(2, 4, dtype=torch.float64, requires_grad=True)
+        raw_noise_precision = torch.randn(2, 4, dtype=torch.float64, requires_grad=True)
+        noise_precision = F.softplus(raw_noise_precision) + 1e-6
+        params = GaussianObservationParams(
+            loading=loading,
+            offset=offset,
+            noise_precision=noise_precision,
+        )
+
+        observations = sample_observations(
+            latent_variables,
+            params,
+            generator=torch.Generator().manual_seed(13),
+        )
+        gradients = torch.autograd.grad(
+            observations.square().sum(),
+            (latent_variables, loading, offset, raw_noise_precision),
+        )
+
+        assert all(torch.isfinite(gradient).all() for gradient in gradients)

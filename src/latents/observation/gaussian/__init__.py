@@ -3,6 +3,7 @@
 from latents.observation.gaussian.likelihood import (
     conditional_distribution,
     conditional_mean,
+    sample_observations,
 )
 from latents.observation.gaussian.parameters import (
     BayesianGaussianObservationSample,
@@ -22,4 +23,5 @@ __all__ = [
     "GaussianObservationParams",
     "conditional_distribution",
     "conditional_mean",
+    "sample_observations",
 ]
