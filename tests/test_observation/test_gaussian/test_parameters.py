@@ -431,7 +431,7 @@ class TestAdjustSignalToNoiseRatio:
     """Tests for adjusting groupwise observation signal-to-noise ratios."""
 
     def test_scalar_target_applies_to_every_group(self) -> None:
-        """A Python float target is shared across all observation groups."""
+        """A Python float signal-to-noise ratio is shared across groups."""
         sample = _make_bayesian_sample(dtype=torch.float64)
 
         adjusted = adjust_signal_to_noise_ratio(sample, target=5.0)
@@ -443,7 +443,7 @@ class TestAdjustSignalToNoiseRatio:
         )
 
     def test_groupwise_target_sets_distinct_ratios(self) -> None:
-        """A group vector specifies a separate target for each group."""
+        """A group vector specifies a signal-to-noise ratio for each group."""
         sample = _make_bayesian_sample(dtype=torch.float64)
         target = torch.tensor([2.0, 7.0], dtype=torch.float64)
 
@@ -455,7 +455,7 @@ class TestAdjustSignalToNoiseRatio:
         )
 
     def test_scalar_tensor_target_applies_to_every_group(self) -> None:
-        """A zero-dimensional tensor target is shared across groups."""
+        """A scalar tensor signal-to-noise ratio is shared across groups."""
         sample = _make_bayesian_sample(dtype=torch.float64)
         target = torch.tensor(3.0, dtype=torch.float64)
 
@@ -467,7 +467,7 @@ class TestAdjustSignalToNoiseRatio:
         )
 
     def test_batched_target_sets_each_parameter_draw_independently(self) -> None:
-        """A full target tensor controls every draw and group combination."""
+        """A full signal-to-noise ratio tensor controls every draw and group."""
         sample = _make_bayesian_sample(batch_shape=(2, 3), dtype=torch.float64)
         target = torch.arange(1, 13, dtype=torch.float64).reshape(2, 3, 2)
 
@@ -580,7 +580,7 @@ class TestAdjustSignalToNoiseRatio:
 
     @pytest.mark.parametrize("target", [5, [5.0, 5.0]])
     def test_rejects_invalid_target_type(self, target: object) -> None:
-        """Targets must be Python floats or tensors."""
+        """Signal-to-noise ratio targets must be Python floats or tensors."""
         with pytest.raises(TypeError, match=r"float or torch\.Tensor"):
             adjust_signal_to_noise_ratio(
                 _make_bayesian_sample(),
@@ -589,12 +589,12 @@ class TestAdjustSignalToNoiseRatio:
 
     @pytest.mark.parametrize("target", [0.0, -1.0, float("inf"), float("nan")])
     def test_rejects_invalid_float_target(self, target: float) -> None:
-        """Python float targets must be positive and finite."""
+        """Python float signal-to-noise ratios must be positive and finite."""
         with pytest.raises(ValueError, match="positive and finite"):
             adjust_signal_to_noise_ratio(_make_bayesian_sample(), target=target)
 
     def test_rejects_nonfloating_tensor_target(self) -> None:
-        """Tensor targets must use a floating-point dtype."""
+        """Tensor signal-to-noise ratio targets must use a floating-point dtype."""
         with pytest.raises(TypeError, match="floating-point tensor"):
             adjust_signal_to_noise_ratio(
                 _make_bayesian_sample(),
@@ -603,14 +603,14 @@ class TestAdjustSignalToNoiseRatio:
 
     @pytest.mark.parametrize("shape", [(1,), (2, 1), (3, 2)])
     def test_rejects_incompatible_target_shape(self, shape: tuple[int, ...]) -> None:
-        """Tensor targets use one of the three documented shape conventions."""
+        """Tensor signal-to-noise ratio targets use a documented shape."""
         sample = _make_bayesian_sample(batch_shape=(2,))
 
         with pytest.raises(ValueError, match="target must have shape"):
             adjust_signal_to_noise_ratio(sample, target=torch.ones(shape))
 
     def test_rejects_mismatched_target_dtype(self) -> None:
-        """Tensor targets must share the parameter dtype."""
+        """Tensor signal-to-noise ratios must share the parameter dtype."""
         with pytest.raises(ValueError, match="identical dtypes"):
             adjust_signal_to_noise_ratio(
                 _make_bayesian_sample(dtype=torch.float32),
@@ -618,7 +618,7 @@ class TestAdjustSignalToNoiseRatio:
             )
 
     def test_rejects_mismatched_target_device(self) -> None:
-        """Tensor targets and parameters must reside on the same device."""
+        """Tensor signal-to-noise ratios must share the parameter device."""
         with pytest.raises(ValueError, match="same device"):
             adjust_signal_to_noise_ratio(
                 _make_bayesian_sample(),

@@ -269,7 +269,7 @@ def adjust_signal_to_noise_ratio(
     sample: BayesianGaussianObservationSample,
     target: float | torch.Tensor,
 ) -> BayesianGaussianObservationSample:
-    """Adjust observation-noise precisions to reach target groupwise ratios.
+    """Adjust precisions to reach groupwise signal-to-noise ratio targets.
 
     Parameters
     ----------
@@ -291,8 +291,9 @@ def adjust_signal_to_noise_ratio(
     TypeError
         If `sample` or `target` has an incompatible type.
     ValueError
-        If a Python float target is not positive and finite, or if a tensor
-        target has an incompatible shape, dtype, or device.
+        If a Python float signal-to-noise ratio is not positive and finite, or
+        if a tensor signal-to-noise ratio has an incompatible shape, dtype, or
+        device.
 
     Notes
     -----
@@ -300,10 +301,10 @@ def adjust_signal_to_noise_ratio(
     divided by the sum of the observation-noise variances. Rescaling all
     precisions in a group by one factor preserves their relative values.
 
-    Tensor target values and loading energies are assumed to be positive and
-    finite. This avoids accelerator synchronization during validation. The
-    returned precisions preserve autograd connectivity to the original loadings,
-    precisions, and tensor target.
+    Tensor signal-to-noise ratio values and loading energies are assumed to be
+    positive and finite. This avoids accelerator synchronization during
+    validation. The returned precisions preserve autograd connectivity to the
+    original loadings, precisions, and tensor signal-to-noise ratio.
     """
     if not isinstance(sample, BayesianGaussianObservationSample):
         msg = "sample must be a BayesianGaussianObservationSample object."

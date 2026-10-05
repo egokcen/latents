@@ -1,0 +1,232 @@
+"""Simulation contracts for Group Factor Analysis."""
+
+import math
+from dataclasses import dataclass
+
+import torch
+
+from latents.observation.gaussian import (
+    BayesianGaussianObservationPrior,
+    BayesianGaussianObservationSample,
+)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class GFASimulationConfiguration:
+    """Configure a Group Factor Analysis simulation.
+
+    Parameters
+    ----------
+    n_samples : int
+        Positive number of data samples in each simulated dataset.
+    sample_shape : torch.Size or tuple of int, default ()
+        Leading dimensions indexing independent simulated datasets. Dimension
+        sizes must be nonnegative.
+    signal_to_noise_ratio : float, Tensor, or None, default None
+        Optional positive target signal-to-noise ratio. A scalar applies to all
+        groups and simulated datasets. A tensor may have shape `()`,
+        `(n_groups,)`, or `(*sample_shape, n_groups)`. `None` preserves the
+        noise precisions drawn from the observation prior.
+    seed : int or None, default None
+        Nonnegative seed used to construct the simulation's local random-number
+        generator. `None` uses PyTorch's default generator.
+
+    Raises
+    ------
+    TypeError
+        If a field has an incompatible type.
+    ValueError
+        If a dimension, Python float signal-to-noise ratio, or seed falls
+        outside its documented range, or if a tensor signal-to-noise ratio has
+        an incompatible shape.
+
+    Notes
+    -----
+    Tensor signal-to-noise ratio values are assumed to be positive and finite.
+    Their group count, dtype, and device are validated against the observation
+    prior when a simulation result is constructed.
+    """
+
+    n_samples: int
+    sample_shape: torch.Size | tuple[int, ...] = ()
+    signal_to_noise_ratio: float | torch.Tensor | None = None
+    seed: int | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.n_samples) is not int:
+            msg = "n_samples must be an integer."
+            raise TypeError(msg)
+        if self.n_samples <= 0:
+            msg = "n_samples must be positive."
+            raise ValueError(msg)
+
+        if not isinstance(self.sample_shape, (tuple, torch.Size)):
+            msg = "sample_shape must be a tuple or torch.Size."
+            raise TypeError(msg)
+        for dimension in self.sample_shape:
+            if type(dimension) is not int:
+                msg = "sample_shape must contain only integers."
+                raise TypeError(msg)
+            if dimension < 0:
+                msg = "sample_shape dimensions must be nonnegative."
+                raise ValueError(msg)
+        # Store one canonical shape type so downstream shape comparisons are exact.
+        object.__setattr__(self, "sample_shape", torch.Size(self.sample_shape))
+
+        target = self.signal_to_noise_ratio
+        if type(target) is float:
+            if not math.isfinite(target) or target <= 0:
+                msg = "signal_to_noise_ratio must be positive and finite."
+                raise ValueError(msg)
+        elif isinstance(target, torch.Tensor):
+            if not torch.is_floating_point(target):
+                msg = "signal_to_noise_ratio must be a floating-point tensor."
+                raise TypeError(msg)
+            group_shape = target.ndim == 1 and target.shape[0] > 0
+            batched_group_shape = (
+                target.ndim == len(self.sample_shape) + 1
+                and target.shape[:-1] == self.sample_shape
+                and target.shape[-1] > 0
+            )
+            if target.ndim != 0 and not group_shape and not batched_group_shape:
+                msg = (
+                    "signal_to_noise_ratio must have shape (), (n_groups,), or "
+                    "(*sample_shape, n_groups)."
+                )
+                raise ValueError(msg)
+        elif target is not None:
+            msg = "signal_to_noise_ratio must be a float, torch.Tensor, or None."
+            raise TypeError(msg)
+
+        if self.seed is not None:
+            if type(self.seed) is not int:
+                msg = "seed must be an integer or None."
+                raise TypeError(msg)
+            if self.seed < 0:
+                msg = "seed must be nonnegative."
+                raise ValueError(msg)
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class GFASimulationResult:
+    """Store the complete output of a Group Factor Analysis simulation.
+
+    Parameters
+    ----------
+    configuration : GFASimulationConfiguration
+        Experimental design and reproducibility settings.
+    prior : BayesianGaussianObservationPrior
+        Observation-model prior used to generate the parameters.
+    observation_parameters : BayesianGaussianObservationSample
+        Sampled observation-model parameters.
+    latent_variables : Tensor of float
+        Sampled latent variables in feature-last form, with shape
+        `(*sample_shape, n_samples, latent_dim)`.
+    observations : Tensor of float
+        Simulated observations in feature-last form, with shape
+        `(*sample_shape, n_samples, observation_dim)`.
+
+    Raises
+    ------
+    TypeError
+        If a field has an incompatible type or tensor dtype.
+    ValueError
+        If layouts, shapes, dtypes, or devices are incompatible.
+
+    Notes
+    -----
+    Fields are stored without copying or detaching tensors. A differentiable
+    simulation therefore remains connected to its upstream tensor inputs.
+    """
+
+    configuration: GFASimulationConfiguration
+    prior: BayesianGaussianObservationPrior
+    observation_parameters: BayesianGaussianObservationSample
+    latent_variables: torch.Tensor
+    observations: torch.Tensor
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.configuration, GFASimulationConfiguration):
+            msg = "configuration must be a GFASimulationConfiguration object."
+            raise TypeError(msg)
+        if not isinstance(self.prior, BayesianGaussianObservationPrior):
+            msg = "prior must be a BayesianGaussianObservationPrior object."
+            raise TypeError(msg)
+        if not isinstance(
+            self.observation_parameters,
+            BayesianGaussianObservationSample,
+        ):
+            msg = (
+                "observation_parameters must be a "
+                "BayesianGaussianObservationSample object."
+            )
+            raise TypeError(msg)
+        for name in ("latent_variables", "observations"):
+            tensor = getattr(self, name)
+            if not isinstance(tensor, torch.Tensor):
+                msg = f"{name} must be a torch.Tensor."
+                raise TypeError(msg)
+            if not torch.is_floating_point(tensor):
+                msg = f"{name} must be a floating-point tensor."
+                raise TypeError(msg)
+
+        if self.observation_parameters.layout != self.prior.layout:
+            msg = "observation_parameters and prior must have the same layout."
+            raise ValueError(msg)
+        if self.observation_parameters.latent_dim != self.prior.latent_dim:
+            msg = (
+                "observation_parameters and prior must have the same latent dimension."
+            )
+            raise ValueError(msg)
+        if self.observation_parameters.batch_shape != self.configuration.sample_shape:
+            msg = "observation_parameters must have batch shape sample_shape."
+            raise ValueError(msg)
+
+        expected_latent_shape = (
+            *self.configuration.sample_shape,
+            self.configuration.n_samples,
+            self.prior.latent_dim,
+        )
+        if self.latent_variables.shape != expected_latent_shape:
+            msg = (
+                "latent_variables must have shape "
+                "(*sample_shape, n_samples, latent_dim)."
+            )
+            raise ValueError(msg)
+        expected_observation_shape = (
+            *self.configuration.sample_shape,
+            self.configuration.n_samples,
+            self.prior.observation_dim,
+        )
+        if self.observations.shape != expected_observation_shape:
+            msg = (
+                "observations must have shape "
+                "(*sample_shape, n_samples, observation_dim)."
+            )
+            raise ValueError(msg)
+
+        reference = self.prior.ard_shape
+        tensor_fields = (
+            ("observation_parameters", self.observation_parameters.params.loading),
+            ("latent_variables", self.latent_variables),
+            ("observations", self.observations),
+        )
+        for name, tensor in tensor_fields:
+            if tensor.dtype != reference.dtype:
+                msg = f"{name} and prior must have identical dtypes."
+                raise ValueError(msg)
+            if tensor.device != reference.device:
+                msg = f"{name} and prior must be on the same device."
+                raise ValueError(msg)
+
+        target = self.configuration.signal_to_noise_ratio
+        if isinstance(target, torch.Tensor):
+            if target.ndim > 0 and target.shape[-1] != self.prior.layout.n_groups:
+                msg = "signal_to_noise_ratio must have final dimension n_groups."
+                raise ValueError(msg)
+            if target.dtype != reference.dtype:
+                msg = "signal_to_noise_ratio and prior must have identical dtypes."
+                raise ValueError(msg)
+            if target.device != reference.device:
+                msg = "signal_to_noise_ratio and prior must be on the same device."
+                raise ValueError(msg)
