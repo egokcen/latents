@@ -1,4 +1,4 @@
-"""Test SafeTensors persistence for Group Factor Analysis simulation recipes."""
+"""Test SafeTensors persistence for Group Factor Analysis simulations."""
 
 from pathlib import Path
 
@@ -14,7 +14,9 @@ from latents.gfa._simulation import (
     simulate,
 )
 from latents.gfa._simulation_serialization import (
+    load_simulation_result,
     load_simulation_recipe,
+    save_simulation_result,
     save_simulation_recipe,
 )
 from latents.observation.gaussian import BayesianGaussianObservationPrior
@@ -81,6 +83,22 @@ def _simulation_tensors(result: GFASimulationResult) -> tuple[torch.Tensor, ...]
         result.latent_variables,
         result.observations,
     )
+
+
+def _make_result(
+    *,
+    seed: int | None = 17,
+) -> GFASimulationResult:
+    """Construct a structured, batched simulation result."""
+    signal_to_noise_ratio = torch.tensor(
+        [[2.0, 5.0], [3.0, 7.0]],
+        dtype=torch.float64,
+    )
+    configuration, prior = _make_recipe(
+        signal_to_noise_ratio=signal_to_noise_ratio,
+        seed=seed,
+    )
+    return simulate(configuration, prior)
 
 
 def _read_artifact(
@@ -322,6 +340,142 @@ class TestGFASimulationRecipeSerializationValidation:
         """Loading reports an invalid device before opening the file."""
         with pytest.raises(ValueError, match="valid PyTorch device"):
             load_simulation_recipe(
+                tmp_path / "missing.safetensors",
+                device="invalid",
+            )
+
+
+class TestGFASimulationResultSerialization:
+    """Tests for complete versioned simulation-result files."""
+
+    def test_round_trips_complete_result(self, tmp_path: Path) -> None:
+        """A structured, batched result retains all configuration and values."""
+        expected = _make_result()
+        path = tmp_path / "result.safetensors"
+
+        save_simulation_result(path, expected)
+        actual = load_simulation_result(path, device=torch.device("cpu"))
+
+        _assert_configurations_equal(actual.configuration, expected.configuration)
+        assert actual.prior.layout == expected.prior.layout
+        for actual_tensor, expected_tensor in zip(
+            _recipe_tensors(actual.prior),
+            _recipe_tensors(expected.prior),
+            strict=True,
+        ):
+            torch.testing.assert_close(actual_tensor, expected_tensor, rtol=0, atol=0)
+            assert actual_tensor.device.type == "cpu"
+        for actual_tensor, expected_tensor in zip(
+            _simulation_tensors(actual),
+            _simulation_tensors(expected),
+            strict=True,
+        ):
+            torch.testing.assert_close(actual_tensor, expected_tensor, rtol=0, atol=0)
+            assert actual_tensor.device.type == "cpu"
+
+    def test_round_trips_result_without_seed(self, tmp_path: Path) -> None:
+        """Complete results do not require a seed for later regeneration."""
+        expected = _make_result(seed=None)
+        path = tmp_path / "result.safetensors"
+
+        save_simulation_result(path, expected)
+        actual = load_simulation_result(path)
+
+        assert actual.configuration.seed is None
+        for actual_tensor, expected_tensor in zip(
+            _simulation_tensors(actual),
+            _simulation_tensors(expected),
+            strict=True,
+        ):
+            torch.testing.assert_close(actual_tensor, expected_tensor, rtol=0, atol=0)
+
+    def test_loaded_result_has_no_autograd_history(self, tmp_path: Path) -> None:
+        """Persistence ends the graph of a reparameterized simulation."""
+        configuration, prior = _make_recipe(
+            signal_to_noise_ratio=None,
+            seed=17,
+        )
+        prior.ard_rate.requires_grad_()
+        expected = simulate(configuration, prior, reparameterized=True)
+        assert expected.observation_parameters.params.loading.requires_grad
+        path = tmp_path / "result.safetensors"
+
+        save_simulation_result(path, expected)
+        actual = load_simulation_result(path)
+
+        assert not any(tensor.requires_grad for tensor in _recipe_tensors(actual.prior))
+        assert not any(tensor.requires_grad for tensor in _simulation_tensors(actual))
+
+    def test_rejects_non_result(self, tmp_path: Path) -> None:
+        """Saving requires the typed complete simulation contract."""
+        with pytest.raises(TypeError, match="GFASimulationResult"):
+            save_simulation_result(tmp_path / "result.safetensors", object())
+
+
+class TestGFASimulationResultSerializationValidation:
+    """Tests for simulation-result schema validation."""
+
+    def test_rejects_recipe_file(self, tmp_path: Path) -> None:
+        """The result loader does not reinterpret a recipe as a result."""
+        configuration, prior = _make_recipe()
+        path = tmp_path / "recipe.safetensors"
+        save_simulation_recipe(path, configuration, prior)
+
+        with pytest.raises(ValueError, match="not a Latents GFA simulation result"):
+            load_simulation_result(path)
+
+    def test_rejects_unsupported_schema_version(self, tmp_path: Path) -> None:
+        """Loading rejects a result written under an unsupported schema."""
+        result = _make_result()
+        path = tmp_path / "result.safetensors"
+        save_simulation_result(path, result)
+        tensors, metadata = _read_artifact(path)
+        metadata["schema_version"] = "2"
+        save_file(tensors, path, metadata=metadata)
+
+        with pytest.raises(ValueError, match="schema version"):
+            load_simulation_result(path)
+
+    def test_rejects_missing_metadata(self, tmp_path: Path) -> None:
+        """Loading rejects a result missing required configuration metadata."""
+        result = _make_result()
+        path = tmp_path / "result.safetensors"
+        save_simulation_result(path, result)
+        tensors, metadata = _read_artifact(path)
+        del metadata["sample_shape"]
+        save_file(tensors, path, metadata=metadata)
+
+        with pytest.raises(ValueError, match="missing"):
+            load_simulation_result(path)
+
+    def test_rejects_missing_tensor(self, tmp_path: Path) -> None:
+        """Loading rejects a result missing a realized simulation tensor."""
+        result = _make_result()
+        path = tmp_path / "result.safetensors"
+        save_simulation_result(path, result)
+        tensors, metadata = _read_artifact(path)
+        del tensors["sample.observations"]
+        save_file(tensors, path, metadata=metadata)
+
+        with pytest.raises(ValueError, match="missing"):
+            load_simulation_result(path)
+
+    def test_rejects_unexpected_tensor(self, tmp_path: Path) -> None:
+        """Loading rejects result tensors unsupported by the schema version."""
+        result = _make_result()
+        path = tmp_path / "result.safetensors"
+        save_simulation_result(path, result)
+        tensors, metadata = _read_artifact(path)
+        tensors["unsupported"] = torch.ones(1)
+        save_file(tensors, path, metadata=metadata)
+
+        with pytest.raises(ValueError, match="unexpected"):
+            load_simulation_result(path)
+
+    def test_rejects_invalid_device(self, tmp_path: Path) -> None:
+        """Loading reports an invalid device before opening the result file."""
+        with pytest.raises(ValueError, match="valid PyTorch device"):
+            load_simulation_result(
                 tmp_path / "missing.safetensors",
                 device="invalid",
             )
