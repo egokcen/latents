@@ -9,6 +9,7 @@ from torch import nn
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
+from latents.gfa._analysis import DimensionalityResult
 from latents.gfa._results import GFAFitResult
 from latents.gfa._serialization import load_gfa_model, save_gfa_model
 from latents.gfa.callbacks import GFACAVICallback
@@ -26,6 +27,80 @@ from latents.state import StaticLatentPosterior
 def _buffer_copy(tensor: torch.Tensor) -> torch.Tensor:
     """Return a detached copy for a model-owned buffer."""
     return tensor.detach().clone()
+
+
+def _compact_loading_posterior(
+    loading: GaussianLoadingPosterior,
+    retained_indices: torch.Tensor,
+) -> GaussianLoadingPosterior:
+    """Marginalize a loading posterior to retained latent variables."""
+    loading_mask = loading.loading_mask.index_select(-1, retained_indices)
+    covariance = loading.covariance.index_select(-2, retained_indices).index_select(
+        -1,
+        retained_indices,
+    )
+    covariance = 0.5 * (covariance + covariance.mT)
+
+    # Expand the retained structural mask over observation rows, then both
+    # covariance axes: (n_groups, retained_dim) ->
+    # (observation_dim, retained_dim, retained_dim).
+    observation_mask = torch.cat(
+        tuple(
+            loading_mask[group_index].expand(group_dim, -1)
+            for group_index, group_dim in enumerate(loading.layout.dims)
+        ),
+        dim=0,
+    )
+    covariance_mask = observation_mask.unsqueeze(-1) & observation_mask.unsqueeze(-2)
+
+    # Exact structural zeros make some row-wise covariances singular. An identity
+    # block on inactive coordinates permits a batched Cholesky factorization. The
+    # posterior constructor removes that artificial block from the returned factor.
+    covariance_for_factorization = torch.where(
+        covariance_mask,
+        covariance,
+        torch.zeros_like(covariance),
+    ) + torch.diag_embed((~observation_mask).to(dtype=covariance.dtype))
+    covariance_factor = torch.linalg.cholesky(covariance_for_factorization)
+
+    return GaussianLoadingPosterior(
+        layout=loading.layout,
+        mean=loading.mean.index_select(-1, retained_indices),
+        covariance_factor=covariance_factor,
+        loading_mask=loading_mask,
+    )
+
+
+def _compact_prior(
+    prior: BayesianGaussianObservationPrior,
+    retained_indices: torch.Tensor,
+) -> BayesianGaussianObservationPrior:
+    """Select retained latent-variable parameters from an observation prior."""
+    return BayesianGaussianObservationPrior(
+        layout=prior.layout,
+        ard_shape=prior.ard_shape.index_select(-1, retained_indices),
+        ard_rate=prior.ard_rate.index_select(-1, retained_indices),
+        offset_precision=prior.offset_precision,
+        noise_precision_shape=prior.noise_precision_shape,
+        noise_precision_rate=prior.noise_precision_rate,
+        loading_mask=prior.loading_mask.index_select(-1, retained_indices),
+    )
+
+
+def _compact_posterior(
+    posterior: BayesianGaussianObservationPosterior,
+    retained_indices: torch.Tensor,
+) -> BayesianGaussianObservationPosterior:
+    """Marginalize an observation posterior to retained latent variables."""
+    return BayesianGaussianObservationPosterior(
+        loading=_compact_loading_posterior(posterior.loading, retained_indices),
+        ard=GammaPosterior(
+            shape=posterior.ard.shape.index_select(-1, retained_indices),
+            rate=posterior.ard.rate.index_select(-1, retained_indices),
+        ),
+        offset=posterior.offset,
+        noise_precision=posterior.noise_precision,
+    )
 
 
 class _ObservationPriorBuffers(nn.Module):
@@ -317,6 +392,72 @@ class GFAModel(nn.Module):
         when gradient tracking is enabled.
         """
         return infer_latent_posterior(observations, self.observation_posterior)
+
+    def compact(self, *, dimensionality: DimensionalityResult) -> Self:
+        """Return a fitted model containing only significant latent variables.
+
+        Parameters
+        ----------
+        dimensionality : DimensionalityResult
+            Analysis of this model's fitted observation posterior. A latent
+            variable is retained when it is significant in at least one group.
+
+        Returns
+        -------
+        GFAModel
+            Independent fitted model with the retained latent variables.
+
+        Raises
+        ------
+        RuntimeError
+            If the model has not been fitted.
+        TypeError
+            If `dimensionality` has an incompatible type.
+        ValueError
+            If the analysis shape, dtype, or device is incompatible with the
+            model, or if no latent variables are significant.
+
+        Notes
+        -----
+        Compaction removes whole latent variables. It preserves every loading
+        block and structural constraint associated with a retained variable;
+        groupwise insignificance does not introduce new exact zeros.
+        """
+        if not self.is_fitted:
+            msg = "GFAModel must be fitted before compaction."
+            raise RuntimeError(msg)
+        if not isinstance(dimensionality, DimensionalityResult):
+            msg = "dimensionality must be a DimensionalityResult."
+            raise TypeError(msg)
+
+        expected_shape = (self.layout.n_groups, self.latent_dim)
+        if dimensionality.significant_latent_mask.shape != expected_shape:
+            msg = (
+                "dimensionality and model must have identical group and latent "
+                "dimensions."
+            )
+            raise ValueError(msg)
+        if dimensionality.shared_variance.dtype != self.dtype:
+            msg = "dimensionality and model must have identical dtypes."
+            raise ValueError(msg)
+        if dimensionality.shared_variance.device != self.device:
+            msg = "dimensionality and model must be on the same device."
+            raise ValueError(msg)
+
+        retained_mask = dimensionality.significant_latent_mask.any(dim=0)
+        retained_indices = retained_mask.nonzero().flatten()
+        if retained_indices.numel() == 0:
+            msg = "Compaction requires at least one significant latent variable."
+            raise ValueError(msg)
+
+        compacted_prior = _compact_prior(self.prior, retained_indices)
+        compacted_posterior = _compact_posterior(
+            self.observation_posterior,
+            retained_indices,
+        )
+        compacted_model = type(self)(compacted_prior)
+        compacted_model._set_observation_posterior(compacted_posterior)
+        return compacted_model
 
     def save(self, path: str | os.PathLike[str]) -> None:
         """Save the persistent model state in SafeTensors format.
