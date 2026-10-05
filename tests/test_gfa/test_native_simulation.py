@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis simulation contracts."""
+"""Test Group Factor Analysis simulation."""
 
 import pytest
 import torch
@@ -7,6 +7,7 @@ from latents.data import GroupLayout
 from latents.gfa._simulation import (
     GFASimulationConfiguration,
     GFASimulationResult,
+    simulate,
 )
 from latents.observation.gaussian import (
     BayesianGaussianObservationPrior,
@@ -35,6 +36,20 @@ def _make_prior(
         noise_precision_rate=6.0,
         dtype=dtype,
         device=device,
+    )
+
+
+def _make_differentiable_prior() -> BayesianGaussianObservationPrior:
+    """Construct a prior whose floating-point tensors are autograd leaves."""
+    prior = _make_prior()
+    return BayesianGaussianObservationPrior(
+        layout=prior.layout,
+        ard_shape=prior.ard_shape.requires_grad_(),
+        ard_rate=prior.ard_rate.requires_grad_(),
+        offset_precision=prior.offset_precision.requires_grad_(),
+        noise_precision_shape=prior.noise_precision_shape.requires_grad_(),
+        noise_precision_rate=prior.noise_precision_rate.requires_grad_(),
+        loading_mask=prior.loading_mask,
     )
 
 
@@ -118,6 +133,33 @@ def _make_result(
             device=device,
         ),
     )
+
+
+def _groupwise_signal_to_noise_ratio(
+    sample: BayesianGaussianObservationSample,
+) -> torch.Tensor:
+    """Compute realized groupwise signal-to-noise ratios independently."""
+    # Each reduction removes the group's observation and latent dimensions while
+    # preserving any leading parameter-draw dimensions.
+    # loading group: (*batch_shape, group_dim, latent_dim)
+    #     -> signal energy: (*batch_shape,)
+    signal_energy = torch.stack(
+        tuple(
+            sample.params.loading[..., group_slice, :].square().sum(dim=(-2, -1))
+            for group_slice in sample.layout.slices
+        ),
+        dim=-1,
+    )
+    # noise precision group: (*batch_shape, group_dim)
+    #     -> noise variance: (*batch_shape,)
+    noise_variance = torch.stack(
+        tuple(
+            sample.params.noise_precision[..., group_slice].reciprocal().sum(dim=-1)
+            for group_slice in sample.layout.slices
+        ),
+        dim=-1,
+    )
+    return signal_energy / noise_variance
 
 
 class TestGFASimulationConfiguration:
@@ -508,3 +550,178 @@ class TestGFASimulationResult:
         """Tensor signal-to-noise ratios must match the prior dtype and device."""
         with pytest.raises(ValueError, match=match):
             _make_result(signal_to_noise_ratio=target)
+
+
+class TestSimulate:
+    """Integration tests for complete Group Factor Analysis simulations."""
+
+    def test_returns_complete_unbatched_simulation(self) -> None:
+        """A simulation combines its inputs with feature-last sampled tensors."""
+        configuration = GFASimulationConfiguration(n_samples=7)
+        prior = _make_prior(dtype=torch.float32)
+
+        result = simulate(configuration, prior)
+
+        assert result.configuration is configuration
+        assert result.prior is prior
+        assert result.observation_parameters.batch_shape == torch.Size()
+        assert result.latent_variables.shape == (7, 2)
+        assert result.observations.shape == (7, 3)
+        assert result.observations.dtype == torch.float32
+        assert result.observations.device == prior.ard_shape.device
+
+    def test_propagates_dataset_batch_shape(self) -> None:
+        """Every independent dataset dimension leads each sampled output."""
+        configuration = GFASimulationConfiguration(
+            n_samples=7,
+            sample_shape=(2, 3),
+            seed=11,
+        )
+        prior = _make_prior()
+
+        result = simulate(configuration, prior)
+
+        assert result.observation_parameters.batch_shape == torch.Size((2, 3))
+        assert result.latent_variables.shape == (2, 3, 7, 2)
+        assert result.observations.shape == (2, 3, 7, 3)
+
+    def test_applies_groupwise_signal_to_noise_ratio(self) -> None:
+        """The configured groupwise ratios reach the sampled parameter values."""
+        signal_to_noise_ratio = torch.tensor([2.0, 5.0], dtype=torch.float64)
+        configuration = GFASimulationConfiguration(
+            n_samples=7,
+            signal_to_noise_ratio=signal_to_noise_ratio,
+            seed=11,
+        )
+
+        result = simulate(configuration, _make_prior())
+
+        torch.testing.assert_close(
+            _groupwise_signal_to_noise_ratio(result.observation_parameters),
+            signal_to_noise_ratio,
+        )
+
+    def test_fixed_seed_reproduces_complete_simulation(self) -> None:
+        """Equivalent seeded calls reproduce every sampled tensor."""
+        configuration = GFASimulationConfiguration(
+            n_samples=7,
+            sample_shape=(2,),
+            seed=11,
+        )
+        prior = _make_prior()
+
+        first = simulate(configuration, prior)
+        second = simulate(configuration, prior)
+
+        tensor_pairs = (
+            (
+                first.observation_parameters.params.loading,
+                second.observation_parameters.params.loading,
+            ),
+            (
+                first.observation_parameters.params.offset,
+                second.observation_parameters.params.offset,
+            ),
+            (
+                first.observation_parameters.params.noise_precision,
+                second.observation_parameters.params.noise_precision,
+            ),
+            (first.observation_parameters.ard, second.observation_parameters.ard),
+            (first.latent_variables, second.latent_variables),
+            (first.observations, second.observations),
+        )
+        for first_tensor, second_tensor in tensor_pairs:
+            torch.testing.assert_close(first_tensor, second_tensor, rtol=0, atol=0)
+
+    def test_fixed_seed_does_not_advance_global_generator(self) -> None:
+        """A configured seed isolates simulation from global random state."""
+        global_state = torch.random.get_rng_state()
+        try:
+            simulate(
+                GFASimulationConfiguration(n_samples=7, seed=11),
+                _make_prior(),
+            )
+
+            torch.testing.assert_close(
+                torch.random.get_rng_state(),
+                global_state,
+                rtol=0,
+                atol=0,
+            )
+        finally:
+            # Preserve test isolation if the assertion exposes a regression.
+            torch.random.set_rng_state(global_state)
+
+    def test_preserves_structural_loading_zeros(self) -> None:
+        """Inactive loading blocks remain zero through complete simulation."""
+        base_prior = _make_prior()
+        loading_mask = torch.tensor([[True, False], [False, True]])
+        prior = BayesianGaussianObservationPrior(
+            layout=base_prior.layout,
+            ard_shape=base_prior.ard_shape,
+            ard_rate=base_prior.ard_rate,
+            offset_precision=base_prior.offset_precision,
+            noise_precision_shape=base_prior.noise_precision_shape,
+            noise_precision_rate=base_prior.noise_precision_rate,
+            loading_mask=loading_mask,
+        )
+
+        result = simulate(
+            GFASimulationConfiguration(n_samples=7, seed=11),
+            prior,
+        )
+        observation_mask = result.observation_parameters.observation_loading_mask
+
+        assert (
+            torch.count_nonzero(
+                result.observation_parameters.params.loading[~observation_mask]
+            )
+            == 0
+        )
+
+    def test_ordinary_simulation_disables_gradient_tracking(self) -> None:
+        """Ordinary simulation detaches prior and signal-to-noise ratio inputs."""
+        prior = _make_differentiable_prior()
+        signal_to_noise_ratio = torch.tensor(
+            [2.0, 5.0],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        configuration = GFASimulationConfiguration(
+            n_samples=7,
+            signal_to_noise_ratio=signal_to_noise_ratio,
+            seed=11,
+        )
+
+        result = simulate(configuration, prior)
+
+        assert not result.observation_parameters.params.loading.requires_grad
+        assert not result.observation_parameters.params.offset.requires_grad
+        assert not result.observation_parameters.params.noise_precision.requires_grad
+        assert not result.observation_parameters.ard.requires_grad
+        assert not result.latent_variables.requires_grad
+        assert not result.observations.requires_grad
+
+    def test_reparameterized_simulation_preserves_prior_gradients(self) -> None:
+        """Observation draws remain differentiable to active hyperparameters."""
+        prior = _make_differentiable_prior()
+
+        result = simulate(
+            GFASimulationConfiguration(n_samples=7, seed=11),
+            prior,
+            reparameterized=True,
+        )
+        hyperparameters = (
+            prior.ard_shape,
+            prior.ard_rate,
+            prior.offset_precision,
+            prior.noise_precision_shape,
+            prior.noise_precision_rate,
+        )
+        gradients = torch.autograd.grad(
+            result.observations.square().sum(),
+            hyperparameters,
+        )
+
+        assert all(torch.isfinite(gradient).all() for gradient in gradients)
+        assert all(torch.count_nonzero(gradient) > 0 for gradient in gradients)

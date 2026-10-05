@@ -1,6 +1,7 @@
-"""Simulation contracts for Group Factor Analysis."""
+"""Simulation tools for Group Factor Analysis."""
 
 import math
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 import torch
@@ -8,7 +9,10 @@ import torch
 from latents.observation.gaussian import (
     BayesianGaussianObservationPrior,
     BayesianGaussianObservationSample,
+    adjust_signal_to_noise_ratio,
+    sample_observations,
 )
+from latents.state import StaticLatentPrior
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -230,3 +234,82 @@ class GFASimulationResult:
             if target.device != reference.device:
                 msg = "signal_to_noise_ratio and prior must be on the same device."
                 raise ValueError(msg)
+
+
+def simulate(
+    configuration: GFASimulationConfiguration,
+    prior: BayesianGaussianObservationPrior,
+    *,
+    reparameterized: bool = False,
+) -> GFASimulationResult:
+    """Generate datasets from a Group Factor Analysis model.
+
+    Parameters
+    ----------
+    configuration : GFASimulationConfiguration
+        Dataset shape, signal-to-noise ratio, and reproducibility settings.
+    prior : BayesianGaussianObservationPrior
+        Observation-model prior defining the group layout, latent
+        dimensionality, and parameter distributions.
+    reparameterized : bool, default False
+        If `True`, use reparameterized parameter draws that can retain gradients
+        to the prior hyperparameters. If `False`, disable gradient tracking for
+        the complete simulation.
+
+    Returns
+    -------
+    GFASimulationResult
+        Sampled observation parameters, latent variables, and observations,
+        together with their generating configuration and prior.
+
+    Notes
+    -----
+    A configured seed initializes a local generator on the prior's device and
+    does not modify PyTorch's global random-number generator. `seed=None` uses
+    the device's default generator.
+
+    Reparameterized simulation preserves autograd connectivity only when the
+    caller has gradient tracking enabled.
+    """
+    generator = None
+    if configuration.seed is not None:
+        generator = torch.Generator(device=prior.ard_shape.device).manual_seed(
+            configuration.seed
+        )
+
+    # Ordinary scientific simulations should not retain a graph, including when
+    # the signal-to-noise ratio is supplied as a differentiable tensor.
+    gradient_context = nullcontext() if reparameterized else torch.no_grad()
+    with gradient_context:
+        parameter_sampler = prior.rsample if reparameterized else prior.sample
+        observation_parameters = parameter_sampler(
+            configuration.sample_shape,
+            generator=generator,
+        )
+        if configuration.signal_to_noise_ratio is not None:
+            observation_parameters = adjust_signal_to_noise_ratio(
+                observation_parameters,
+                configuration.signal_to_noise_ratio,
+            )
+
+        latent_variables = StaticLatentPrior().sample(
+            n_samples=configuration.n_samples,
+            latent_dim=prior.latent_dim,
+            sample_shape=configuration.sample_shape,
+            generator=generator,
+            dtype=prior.ard_shape.dtype,
+            device=prior.ard_shape.device,
+        )
+        observations = sample_observations(
+            latent_variables,
+            observation_parameters.params,
+            generator=generator,
+        )
+
+    return GFASimulationResult(
+        configuration=configuration,
+        prior=prior,
+        observation_parameters=observation_parameters,
+        latent_variables=latent_variables,
+        observations=observations,
+    )
