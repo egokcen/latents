@@ -7,7 +7,7 @@ import torch
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
-from latents.gfa import GFAVariationalState
+from latents.gfa.fitting.variational import GFAVariationalState
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     GaussianLoadingPosterior,

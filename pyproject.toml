@@ -135,7 +135,6 @@ ignore = [
 "examples/*" = ["D100", "D103", "D205", "D400", "D415", "I001"]  # Gallery
 "benchmarks/gallery/*" = ["D100", "D103", "D205", "D400", "D415", "I001"]  # Gallery
 "src/latents/callbacks.py" = ["D102", "ARG002"]  # Callback interface methods
-"tests/test_callbacks.py" = ["ARG002"]  # Callback interface methods in tests
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"

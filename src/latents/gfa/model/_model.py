@@ -9,13 +9,13 @@ from torch import nn
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
-from latents.gfa._analysis import DimensionalityResult
-from latents.gfa._model._serialization import load_gfa_model, save_gfa_model
+from latents.gfa.analysis import DimensionalityResult
 from latents.gfa.callbacks import GFACAVICallback
 from latents.gfa.fitting.result import GFAFitResult
 from latents.gfa.fitting.solvers import CAVI, GFACAVISolverState
 from latents.gfa.fitting.variational import GFAVariationalState
 from latents.gfa.functional import infer_latent_posterior
+from latents.gfa.model._serialization import load_gfa_model, save_gfa_model
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     BayesianGaussianObservationPrior,

@@ -5,7 +5,7 @@ import torch
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
-from latents.gfa._prediction import (
+from latents.gfa.prediction import (
     PredictionMetrics,
     leave_group_out_predictive_performance,
     predict_group,

@@ -60,48 +60,6 @@ def test_latents_import_subpackages():
     assert "tracking" in dir()
 
 
-def test_gfa_namespace():
-    """Test that the gfa subpackage has the expected namespace."""
-    from latents import gfa
-
-    # Check primary exports
-    assert "GFAModel" in dir(gfa)
-    assert "GFAFitConfig" in dir(gfa)
-    assert "GFACAVICheckpoint" not in dir(gfa)
-
-
-def test_gfa_solvers_namespace():
-    """Test that the GFA solver subpackage exposes its public classes."""
-    from latents.gfa.fitting import solvers
-
-    assert "CAVI" in dir(solvers)
-    assert "GFACAVIConfiguration" in dir(solvers)
-    assert "GFACAVISolverState" in dir(solvers)
-
-
-def test_gfa_checkpoint_namespace():
-    """Test that the fitting checkpoint module exposes its public class."""
-    from latents.gfa.fitting import checkpoint
-
-    assert "GFACAVICheckpoint" in dir(checkpoint)
-
-
-def test_gfa_simulation_namespace():
-    """Test that the GFA simulation package exposes its complete workflow."""
-    from latents.gfa import _simulation as simulation
-
-    expected_names = {
-        "GFASimulationConfiguration",
-        "GFASimulationResult",
-        "load_simulation_recipe",
-        "load_simulation_result",
-        "save_simulation_recipe",
-        "save_simulation_result",
-        "simulate",
-    }
-    assert expected_names <= set(dir(simulation))
-
-
 def test_mdlag_namespace():
     """Test that the mdlag subpackage has the expected namespace."""
     from latents import mdlag

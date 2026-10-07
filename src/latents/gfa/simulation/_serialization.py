@@ -11,7 +11,7 @@ from latents._internal.serialization import (
     contiguous_tensor,
     parse_group_layout,
 )
-from latents.gfa._simulation._simulation import (
+from latents.gfa.simulation._simulation import (
     GFASimulationConfiguration,
     GFASimulationResult,
 )

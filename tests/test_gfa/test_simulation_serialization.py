@@ -8,7 +8,7 @@ from safetensors import safe_open
 from safetensors.torch import save_file
 
 from latents.data import GroupLayout
-from latents.gfa._simulation import (
+from latents.gfa.simulation import (
     GFASimulationConfiguration,
     GFASimulationResult,
     load_simulation_result,

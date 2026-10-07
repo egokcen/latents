@@ -5,8 +5,8 @@ import torch
 
 from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
-from latents.gfa._analysis import DimensionalityResult, analyze_dimensionality
-from latents.gfa._model import GFAModel
+from latents.gfa import GFAModel
+from latents.gfa.analysis import DimensionalityResult, analyze_dimensionality
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     BayesianGaussianObservationPrior,

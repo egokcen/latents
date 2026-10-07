@@ -35,7 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Replaced the legacy NumPy GFA workflow with the PyTorch model, fitting,
+  analysis, prediction, simulation, callback, and persistence interfaces
+- Reorganized GFA model and simulation implementations into focused public
+  subpackages, with `GFAModel` as the sole `latents.gfa` convenience export
 - Raise the minimum supported Python version to 3.11.5 to support security updates
+
+### Removed
+
+- Legacy NumPy GFA configuration, inference, tracking, simulation, and model APIs
 
 ### Fixed
 
