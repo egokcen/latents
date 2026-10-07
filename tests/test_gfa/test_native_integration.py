@@ -187,9 +187,7 @@ def gfa_recovery_case() -> _GFARecoveryCase:
             relative_tolerance=_RELATIVE_TOLERANCE,
             minimum_private_variance_fraction=(_MINIMUM_PRIVATE_VARIANCE_FRACTION),
         ),
-        generator=torch.Generator(device=simulation.observations.device).manual_seed(
-            _FIT_SEED
-        ),
+        seed=_FIT_SEED,
     )
     posterior = model.observation_posterior
     alignment = _align_loadings(

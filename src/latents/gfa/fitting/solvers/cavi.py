@@ -83,7 +83,7 @@ class CAVI:
 
     Parameters
     ----------
-    max_iterations : int, default 1000
+    max_iterations : int, default 10000
         Positive maximum number of complete solver iterations.
     relative_tolerance : float, default 1e-6
         Nonnegative tolerance relative to improvement since the baseline.
@@ -114,7 +114,7 @@ class CAVI:
     as convergence.
     """
 
-    max_iterations: int = 1000
+    max_iterations: int = 10_000
     relative_tolerance: float = 1e-6
     absolute_tolerance: float = 0.0
     minimum_private_variance_fraction: float = 1e-3
@@ -159,7 +159,9 @@ class CAVI:
             Prior compatible with the observations and any initial posterior.
             Prior values must satisfy their documented mathematical constraints.
         generator : torch.Generator or None, default None
-            Required for fresh initialization. Unused for a warm start.
+            Generator used for fresh initialization. `None` uses PyTorch's
+            default generator for the observation device. Unused for a warm
+            start.
         initial : GFAVariationalState or None, default None
             Compatible, proper variational posterior for this dataset. A warm
             start begins new history and a new convergence baseline.
@@ -179,8 +181,8 @@ class CAVI:
         Raises
         ------
         TypeError
-            If inputs have incompatible types or fresh initialization lacks a
-            generator, or if `callbacks` contains an incompatible object.
+            If inputs have incompatible types or `callbacks` contains an
+            incompatible object.
         ValueError
             If input dimensions, dtypes, devices, masks, data, or continuation
             settings are incompatible.
@@ -251,9 +253,6 @@ class CAVI:
                 raise ValueError(msg)
             variational_state = resume.variational_state
         elif initial is None:
-            if not isinstance(generator, torch.Generator):
-                msg = "Fresh initialization requires a torch.Generator."
-                raise TypeError(msg)
             variational_state = initialize_gfa_variational_state(
                 observations, observation_prior, generator=generator
             )

@@ -19,7 +19,7 @@ def initialize_gfa_variational_state(
     observations: torch.Tensor,
     observation_prior: BayesianGaussianObservationPrior,
     *,
-    generator: torch.Generator,
+    generator: torch.Generator | None = None,
     latent_covariance_fraction: float = 0.5,
     loading_covariance_fraction: float = 0.5,
 ) -> GFAVariationalState:
@@ -33,9 +33,10 @@ def initialize_gfa_variational_state(
     observation_prior : BayesianGaussianObservationPrior
         Prior defining the group layout, latent dimensionality, and structural
         loading mask.
-    generator : torch.Generator
+    generator : torch.Generator or None, default None
         Generator controlling the randomized latent and loading means. Its
-        device must match `observations`.
+        device must match `observations`. `None` uses PyTorch's default
+        generator for the observation device.
     latent_covariance_fraction : float, default 0.5
         Fraction of the unit initial latent second moment assigned to posterior
         covariance. Must lie strictly between zero and one.
@@ -85,8 +86,8 @@ def initialize_gfa_variational_state(
     if not isinstance(observation_prior, BayesianGaussianObservationPrior):
         msg = "observation_prior must be a BayesianGaussianObservationPrior object."
         raise TypeError(msg)
-    if not isinstance(generator, torch.Generator):
-        msg = "generator must be a torch.Generator object."
+    if generator is not None and not isinstance(generator, torch.Generator):
+        msg = "generator must be a torch.Generator object or None."
         raise TypeError(msg)
 
     fractions = (
@@ -116,7 +117,7 @@ def initialize_gfa_variational_state(
     if observations.device != observation_prior.ard_shape.device:
         msg = "observations and observation_prior must be on the same device."
         raise ValueError(msg)
-    if generator.device != observations.device:
+    if generator is not None and generator.device != observations.device:
         msg = "generator and observations must be on the same device."
         raise ValueError(msg)
     # Initialization is an infrequent solver boundary. Rejecting non-finite data

@@ -339,7 +339,8 @@ class GFAModel(nn.Module):
         self,
         observations: torch.Tensor,
         *,
-        solver: CAVI,
+        solver: CAVI | None = None,
+        seed: int | None = None,
         generator: torch.Generator | None = None,
         initial: GFAVariationalState | None = None,
         resume: GFACAVISolverState | None = None,
@@ -351,17 +352,26 @@ class GFAModel(nn.Module):
         ----------
         observations : Tensor of float, shape (n_samples, observation_dim)
             Feature-last static observations.
-        solver : CAVI
-            Coordinate ascent variational inference solver configuration.
+        solver : CAVI or None, default None
+            Inference solver used to estimate the model posterior. `None`
+            constructs :class:`CAVI` with its default configuration.
+        seed : int or None, default None
+            Seed for fresh random initialization. A fixed seed uses a local
+            generator without changing PyTorch's global generator. `None` uses
+            `generator` when supplied, otherwise PyTorch's default generator.
         generator : torch.Generator or None, default None
-            Generator used for fresh initialization. Unused for a warm start.
+            Generator used for fresh random initialization. This option allows
+            callers to manage and reuse a PyTorch random stream directly. It is
+            mutually exclusive with `seed`.
         initial : GFAVariationalState or None, default None
             Complete initial variational posterior. Providing one starts a new
-            fit history and convergence baseline.
+            fit history and convergence baseline. A warm start is mutually
+            exclusive with `seed`, `generator`, and `resume`.
         resume : GFACAVISolverState or None, default None
             Solver state for seamless continuation. It preserves fit history,
             convergence information, diagnostics, and numerical policy. A
-            continuation is mutually exclusive with `initial` and `generator`.
+            continuation is mutually exclusive with `seed`, `generator`, and
+            `initial`.
         callbacks : sequence of GFACAVICallback, default ()
             Lifecycle callbacks passed to the solver in the supplied order.
 
@@ -373,10 +383,12 @@ class GFAModel(nn.Module):
         Raises
         ------
         TypeError
-            If `solver` has an incompatible type, or solver inputs have
-            incompatible types.
+            If `solver`, `seed`, `generator`, or a solver input has an
+            incompatible type.
         ValueError
-            If the observations, prior, or initial posterior are incompatible.
+            If random initialization options are combined or supplied for a
+            warm start or continuation, or if the observations, prior, or
+            initial posterior are incompatible.
         FloatingPointError
             If fitting produces a non-finite numerical quantity.
 
@@ -385,9 +397,27 @@ class GFAModel(nn.Module):
         The model is updated only after fitting and result construction succeed.
         A failed fit therefore preserves any existing fitted posterior.
         """
-        if not isinstance(solver, CAVI):
+        if solver is None:
+            solver = CAVI()
+        elif not isinstance(solver, CAVI):
             msg = "solver must be a CAVI object."
             raise TypeError(msg)
+        if seed is not None and type(seed) is not int:
+            msg = "seed must be an integer or None."
+            raise TypeError(msg)
+        if generator is not None and not isinstance(generator, torch.Generator):
+            msg = "generator must be a torch.Generator object or None."
+            raise TypeError(msg)
+        if seed is not None and generator is not None:
+            msg = "seed and generator are mutually exclusive."
+            raise ValueError(msg)
+        if (seed is not None or generator is not None) and (
+            initial is not None or resume is not None
+        ):
+            msg = "seed and generator are only used for fresh initialization."
+            raise ValueError(msg)
+        if seed is not None:
+            generator = torch.Generator(device=self.device).manual_seed(seed)
 
         solver_state = solver.solve(
             observations,

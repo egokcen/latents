@@ -100,6 +100,16 @@ class _InterruptAfterFirstIteration(GFACAVICallback):
 class TestGFAModelFit:
     """Tests for fitting through the model interface."""
 
+    def test_uses_default_solver(self) -> None:
+        """Ordinary fitting converges without an explicit solver."""
+        model = GFAModel.from_prior(_make_prior())
+
+        result = model.fit(_make_observations(), seed=7)
+
+        assert model.is_fitted
+        assert result.status.converged
+        assert result.status.completed_iterations < 10_000
+
     def test_stores_model_posterior_and_returns_fit_outputs(self) -> None:
         """A successful fit separates persistent and data-specific outputs."""
         model = GFAModel.from_prior(_make_prior())
@@ -116,6 +126,46 @@ class TestGFAModelFit:
         assert result.training_posterior.n_samples == 4
         assert result.training_posterior.latent_dim == model.latent_dim
         assert model.observation_posterior.observation_dim == model.observation_dim
+
+    def test_seeded_fit_is_reproducible_and_isolated(self) -> None:
+        """A fixed seed reproduces fits without advancing global random state."""
+        observations = _make_observations()
+        prior = _make_prior()
+        global_generator_state = torch.random.get_rng_state().clone()
+
+        first_model = GFAModel.from_prior(prior)
+        first_result = first_model.fit(
+            observations,
+            solver=CAVI(max_iterations=2),
+            seed=19,
+        )
+        assert torch.equal(torch.random.get_rng_state(), global_generator_state)
+
+        second_model = GFAModel.from_prior(prior)
+        second_result = second_model.fit(
+            observations,
+            solver=CAVI(max_iterations=2),
+            seed=19,
+        )
+        assert torch.equal(torch.random.get_rng_state(), global_generator_state)
+
+        torch.testing.assert_close(
+            first_result.history.elbo, second_result.history.elbo
+        )
+        first_variational_state = GFAVariationalState(
+            observation_posterior=first_model.observation_posterior,
+            latent_posterior=first_result.training_posterior,
+        )
+        second_variational_state = GFAVariationalState(
+            observation_posterior=second_model.observation_posterior,
+            latent_posterior=second_result.training_posterior,
+        )
+        for first, second in zip(
+            _variational_tensors(first_variational_state),
+            _variational_tensors(second_variational_state),
+            strict=True,
+        ):
+            torch.testing.assert_close(first, second)
 
     def test_explicit_warm_start_matches_direct_solver(self) -> None:
         """Model fitting delegates warm-start behavior to the solver unchanged."""
@@ -184,7 +234,7 @@ class TestGFAModelFit:
         GFAModel.from_prior(_make_prior()).fit(
             _make_observations(),
             solver=CAVI(max_iterations=2),
-            generator=_make_generator(),
+            seed=7,
             callbacks=(callback,),
         )
 
@@ -203,7 +253,7 @@ class TestGFAModelFit:
             model.fit(
                 _make_observations(),
                 solver=CAVI(max_iterations=2),
-                generator=_make_generator(),
+                seed=7,
                 callbacks=(_InterruptAfterFirstIteration(),),
             )
 
@@ -215,7 +265,7 @@ class TestGFAModelFit:
         model.fit(
             _make_observations(),
             solver=CAVI(max_iterations=1),
-            generator=_make_generator(),
+            seed=7,
         )
         existing_model_state = {
             name: tensor.clone() for name, tensor in model.state_dict().items()
@@ -225,7 +275,7 @@ class TestGFAModelFit:
             model.fit(
                 _make_observations(),
                 solver=CAVI(max_iterations=2),
-                generator=_make_generator(13),
+                seed=13,
                 callbacks=(_InterruptAfterFirstIteration(),),
             )
 
@@ -243,7 +293,7 @@ class TestGFAModelFit:
             model.fit(
                 incompatible_observations,
                 solver=CAVI(max_iterations=1),
-                generator=_make_generator(),
+                seed=7,
             )
 
         assert not model.is_fitted
@@ -254,7 +304,7 @@ class TestGFAModelFit:
         model.fit(
             _make_observations(),
             solver=CAVI(max_iterations=1),
-            generator=_make_generator(),
+            seed=7,
         )
         existing_loading_mean = model.observation_posterior.loading.mean.clone()
 
@@ -262,7 +312,7 @@ class TestGFAModelFit:
             model.fit(
                 _make_observations().to(torch.float32),
                 solver=CAVI(max_iterations=1),
-                generator=_make_generator(),
+                seed=7,
             )
 
         torch.testing.assert_close(
@@ -281,7 +331,71 @@ class TestGFAModelFitValidation:
             GFAModel.from_prior(_make_prior()).fit(  # type: ignore[arg-type]
                 _make_observations(),
                 solver=object(),
+                seed=7,
+            )
+
+    def test_rejects_invalid_seed_type(self) -> None:
+        """Model fitting accepts only integer seeds or `None`."""
+        with pytest.raises(TypeError, match="seed"):
+            GFAModel.from_prior(_make_prior()).fit(
+                _make_observations(),
+                solver=CAVI(max_iterations=1),
+                seed=True,
+            )
+
+    def test_rejects_invalid_generator_type(self) -> None:
+        """Model fitting accepts only PyTorch generators or `None`."""
+        with pytest.raises(TypeError, match="generator"):
+            GFAModel.from_prior(_make_prior()).fit(
+                _make_observations(),
+                solver=CAVI(max_iterations=1),
+                generator=object(),  # type: ignore[arg-type]
+            )
+
+    def test_rejects_seed_with_generator(self) -> None:
+        """A fit cannot select two random initialization streams."""
+        with pytest.raises(ValueError, match="mutually exclusive"):
+            GFAModel.from_prior(_make_prior()).fit(
+                _make_observations(),
+                solver=CAVI(max_iterations=1),
+                seed=7,
                 generator=_make_generator(),
+            )
+
+    def test_rejects_seed_with_warm_start(self) -> None:
+        """A warm start cannot also request randomized initialization."""
+        observations = _make_observations()
+        prior = _make_prior()
+        initial = initialize_gfa_variational_state(
+            observations,
+            prior,
+            generator=_make_generator(),
+        )
+
+        with pytest.raises(ValueError, match="fresh initialization"):
+            GFAModel.from_prior(prior).fit(
+                observations,
+                solver=CAVI(max_iterations=1),
+                seed=7,
+                initial=initial,
+            )
+
+    def test_rejects_generator_with_continuation(self) -> None:
+        """A continuation cannot also request randomized initialization."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = CAVI(max_iterations=1).solve(
+            observations,
+            prior,
+            generator=_make_generator(),
+        )
+
+        with pytest.raises(ValueError, match="fresh initialization"):
+            GFAModel.from_prior(prior).fit(
+                observations,
+                solver=CAVI(max_iterations=2),
+                generator=_make_generator(13),
+                resume=partial,
             )
 
     def test_rejects_initial_posterior_with_continuation(self) -> None:

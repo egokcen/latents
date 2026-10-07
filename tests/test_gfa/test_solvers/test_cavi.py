@@ -93,6 +93,35 @@ def _make_partial_run(
 class TestCAVI:
     """Tests for complete coordinate ascent variational inference runs."""
 
+    def test_uses_documented_default_configuration(self) -> None:
+        """Default settings favor convergence in ordinary fitting problems."""
+        solver = CAVI()
+
+        assert solver.max_iterations == 10_000
+        assert solver.relative_tolerance == 1e-6
+        assert solver.absolute_tolerance == 0.0
+        assert solver.minimum_private_variance_fraction == 1e-3
+
+    def test_fresh_solve_uses_default_generator(self) -> None:
+        """An omitted generator follows PyTorch's reproducible global stream."""
+        observations = _make_observations()
+        prior = _make_prior()
+        solver = CAVI(max_iterations=1)
+
+        with torch.random.fork_rng():
+            torch.manual_seed(31)
+            first = solver.solve(observations, prior)
+            torch.manual_seed(31)
+            second = solver.solve(observations, prior)
+
+        torch.testing.assert_close(first.history.elbo, second.history.elbo)
+        for first_tensor, second_tensor in zip(
+            _variational_tensors(first.variational_state),
+            _variational_tensors(second.variational_state),
+            strict=True,
+        ):
+            torch.testing.assert_close(first_tensor, second_tensor)
+
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_matches_explicit_coordinate_cycles(self, dtype: torch.dtype) -> None:
         """A warm-start solve matches the underlying ordered update cycles."""
@@ -683,11 +712,6 @@ class TestCAVIValidation:
             CAVI().solve(  # type: ignore[arg-type]
                 _make_observations(), _make_prior(), initial=object()
             )
-
-    def test_requires_generator_for_fresh_fit(self) -> None:
-        """Fresh solves cannot consume global random state implicitly."""
-        with pytest.raises(TypeError, match="Generator"):
-            CAVI().solve(_make_observations(), _make_prior())
 
     def test_rejects_incompatible_warm_start_mask(self) -> None:
         """Warm starts must match prior topology before the first update."""
