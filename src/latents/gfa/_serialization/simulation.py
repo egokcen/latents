@@ -1,4 +1,4 @@
-"""SafeTensors persistence for Group Factor Analysis simulation recipes."""
+"""SafeTensors persistence for Group Factor Analysis simulations."""
 
 import json
 import os
@@ -6,10 +6,10 @@ import os
 import torch
 from safetensors import safe_open
 
-from latents.gfa._serialization import (
-    _atomic_save_file,
-    _contiguous,
-    _parse_layout,
+from latents.gfa._serialization.common import (
+    atomic_save_file,
+    contiguous_tensor,
+    parse_group_layout,
 )
 from latents.gfa._simulation import (
     GFASimulationConfiguration,
@@ -98,15 +98,15 @@ def _recipe_tensors(
 ) -> dict[str, torch.Tensor]:
     """Collect tensors in the stable simulation-recipe schema."""
     tensors = {
-        "prior.ard_shape": _contiguous(prior.ard_shape),
-        "prior.ard_rate": _contiguous(prior.ard_rate),
-        "prior.offset_precision": _contiguous(prior.offset_precision),
-        "prior.noise_precision_shape": _contiguous(prior.noise_precision_shape),
-        "prior.noise_precision_rate": _contiguous(prior.noise_precision_rate),
-        "prior.loading_mask": _contiguous(prior.loading_mask),
+        "prior.ard_shape": contiguous_tensor(prior.ard_shape),
+        "prior.ard_rate": contiguous_tensor(prior.ard_rate),
+        "prior.offset_precision": contiguous_tensor(prior.offset_precision),
+        "prior.noise_precision_shape": contiguous_tensor(prior.noise_precision_shape),
+        "prior.noise_precision_rate": contiguous_tensor(prior.noise_precision_rate),
+        "prior.loading_mask": contiguous_tensor(prior.loading_mask),
     }
     if isinstance(configuration.signal_to_noise_ratio, torch.Tensor):
-        tensors[_SIGNAL_TO_NOISE_RATIO_KEY] = _contiguous(
+        tensors[_SIGNAL_TO_NOISE_RATIO_KEY] = contiguous_tensor(
             configuration.signal_to_noise_ratio
         )
     return tensors
@@ -146,14 +146,14 @@ def _result_tensors(result: GFASimulationResult) -> dict[str, torch.Tensor]:
     parameters = result.observation_parameters
     tensors.update(
         {
-            "sample.observation.loading": _contiguous(parameters.params.loading),
-            "sample.observation.offset": _contiguous(parameters.params.offset),
-            "sample.observation.noise_precision": _contiguous(
+            "sample.observation.loading": contiguous_tensor(parameters.params.loading),
+            "sample.observation.offset": contiguous_tensor(parameters.params.offset),
+            "sample.observation.noise_precision": contiguous_tensor(
                 parameters.params.noise_precision
             ),
-            "sample.observation.ard": _contiguous(parameters.ard),
-            "sample.latent_variables": _contiguous(result.latent_variables),
-            "sample.observations": _contiguous(result.observations),
+            "sample.observation.ard": contiguous_tensor(parameters.ard),
+            "sample.latent_variables": contiguous_tensor(result.latent_variables),
+            "sample.observations": contiguous_tensor(result.observations),
         }
     )
     return tensors
@@ -197,7 +197,7 @@ def save_simulation_recipe(
     reproduces the random stream within the same PyTorch environment.
     """
     _validate_configuration_prior(configuration, prior)
-    _atomic_save_file(
+    atomic_save_file(
         _recipe_tensors(configuration, prior),
         path,
         _recipe_metadata(configuration, prior),
@@ -231,7 +231,7 @@ def save_simulation_result(
     if not isinstance(result, GFASimulationResult):
         msg = "result must be a GFASimulationResult object."
         raise TypeError(msg)
-    _atomic_save_file(
+    atomic_save_file(
         _result_tensors(result),
         path,
         _result_metadata(result),
@@ -356,7 +356,7 @@ def load_simulation_recipe(
         metadata = file.metadata() or {}
         tensor_keys = set(file.keys())
         signal_to_noise_ratio_kind = _validate_recipe_schema(metadata, tensor_keys)
-        layout = _parse_layout(metadata, artifact="GFA simulation recipe")
+        layout = parse_group_layout(metadata, artifact="GFA simulation recipe")
         tensors = {key: file.get_tensor(key) for key in tensor_keys}
 
     configuration = _parse_configuration(
@@ -467,7 +467,7 @@ def load_simulation_result(
         metadata = file.metadata() or {}
         tensor_keys = set(file.keys())
         signal_to_noise_ratio_kind = _validate_result_schema(metadata, tensor_keys)
-        layout = _parse_layout(metadata, artifact="GFA simulation result")
+        layout = parse_group_layout(metadata, artifact="GFA simulation result")
         tensors = {key: file.get_tensor(key) for key in tensor_keys}
 
     configuration = _parse_configuration(

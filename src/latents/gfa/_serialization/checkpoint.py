@@ -1,19 +1,23 @@
-"""SafeTensors persistence for Group Factor Analysis (GFA) artifacts."""
+"""SafeTensors persistence for Group Factor Analysis checkpoints."""
 
 import json
 import math
 import os
-import tempfile
-from pathlib import Path
 
 import torch
 from safetensors import safe_open
-from safetensors.torch import save_file
 
-from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
+from latents.gfa._serialization.common import (
+    atomic_save_file,
+    contiguous_tensor,
+    parse_group_layout,
+)
 from latents.gfa.fitting.result import GFAFitHistory, GFAFitStatus
-from latents.gfa.fitting.solvers.state import GFACAVIConfiguration, GFACAVISolverState
+from latents.gfa.fitting.solvers.state import (
+    GFACAVIConfiguration,
+    GFACAVISolverState,
+)
 from latents.gfa.fitting.variational import GFAVariationalState
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
@@ -21,34 +25,6 @@ from latents.observation.gaussian import (
     GaussianLoadingPosterior,
 )
 from latents.state import StaticLatentPosterior
-
-# Identify the artifact before interpreting method-specific tensor names.
-_MODEL_FORMAT = "latents.gfa.model"
-# Increment when the persisted tensor or metadata schema changes incompatibly.
-_MODEL_SCHEMA_VERSION = "1"
-# Version 1 uses exact key sets so missing or unknown state cannot be ignored.
-_MODEL_PRIOR_KEYS = frozenset(
-    {
-        "prior.ard_shape",
-        "prior.ard_rate",
-        "prior.offset_precision",
-        "prior.noise_precision_shape",
-        "prior.noise_precision_rate",
-        "prior.loading_mask",
-    }
-)
-_MODEL_POSTERIOR_KEYS = frozenset(
-    {
-        "posterior.loading_mean",
-        "posterior.loading_covariance_factor",
-        "posterior.ard_shape",
-        "posterior.ard_rate",
-        "posterior.offset_mean",
-        "posterior.offset_std",
-        "posterior.noise_precision_shape",
-        "posterior.noise_precision_rate",
-    }
-)
 
 # Checkpoints are execution artifacts and evolve independently of model files.
 _CHECKPOINT_FORMAT = "latents.gfa.cavi.checkpoint"
@@ -93,210 +69,6 @@ _CHECKPOINT_TENSOR_KEYS = frozenset(
 )
 
 
-def _contiguous(tensor: torch.Tensor) -> torch.Tensor:
-    """Return a detached, contiguous tensor for SafeTensors."""
-    return tensor.detach().contiguous()
-
-
-def _model_tensors(
-    prior: BayesianGaussianObservationPrior,
-    posterior: BayesianGaussianObservationPosterior | None,
-) -> dict[str, torch.Tensor]:
-    """Collect tensors in the stable model-file schema."""
-    tensors = {
-        "prior.ard_shape": _contiguous(prior.ard_shape),
-        "prior.ard_rate": _contiguous(prior.ard_rate),
-        "prior.offset_precision": _contiguous(prior.offset_precision),
-        "prior.noise_precision_shape": _contiguous(prior.noise_precision_shape),
-        "prior.noise_precision_rate": _contiguous(prior.noise_precision_rate),
-        "prior.loading_mask": _contiguous(prior.loading_mask),
-    }
-    if posterior is None:
-        return tensors
-
-    tensors.update(
-        {
-            "posterior.loading_mean": _contiguous(posterior.loading.mean),
-            "posterior.loading_covariance_factor": _contiguous(
-                posterior.loading.covariance_factor
-            ),
-            "posterior.ard_shape": _contiguous(posterior.ard.shape),
-            "posterior.ard_rate": _contiguous(posterior.ard.rate),
-            "posterior.offset_mean": _contiguous(posterior.offset.mean),
-            "posterior.offset_std": _contiguous(posterior.offset.std),
-            "posterior.noise_precision_shape": _contiguous(
-                posterior.noise_precision.shape
-            ),
-            "posterior.noise_precision_rate": _contiguous(
-                posterior.noise_precision.rate
-            ),
-        }
-    )
-    return tensors
-
-
-def save_gfa_model(
-    path: str | os.PathLike[str],
-    prior: BayesianGaussianObservationPrior,
-    posterior: BayesianGaussianObservationPosterior | None,
-) -> None:
-    """Save the persistent state of a Group Factor Analysis model.
-
-    Parameters
-    ----------
-    path : str or PathLike
-        Destination SafeTensors file.
-    prior : BayesianGaussianObservationPrior
-        Observation-model prior.
-    posterior : BayesianGaussianObservationPosterior or None
-        Fitted observation posterior. `None` records an unfitted model.
-    """
-    metadata = {
-        "format": _MODEL_FORMAT,
-        "schema_version": _MODEL_SCHEMA_VERSION,
-        "group_dims": json.dumps(prior.layout.dims),
-        "group_names": json.dumps(prior.layout.names),
-        "is_fitted": "true" if posterior is not None else "false",
-    }
-    save_file(_model_tensors(prior, posterior), path, metadata=metadata)
-
-
-def _parse_layout(metadata: dict[str, str], *, artifact: str) -> GroupLayout:
-    """Construct a group layout from versioned artifact metadata."""
-    if "group_dims" not in metadata or "group_names" not in metadata:
-        msg = f"{artifact} metadata is missing the group layout."
-        raise ValueError(msg)
-
-    dims = json.loads(metadata["group_dims"])
-    names = json.loads(metadata["group_names"])
-    if not isinstance(dims, list):
-        msg = f"{artifact} group dimensions must be a JSON list."
-        raise ValueError(msg)
-    if names is not None and not isinstance(names, list):
-        msg = f"{artifact} group names must be a JSON list or null."
-        raise ValueError(msg)
-
-    try:
-        return GroupLayout(
-            dims=tuple(dims),
-            names=None if names is None else tuple(names),
-        )
-    except (TypeError, ValueError) as error:
-        msg = f"{artifact} metadata contains an invalid group layout."
-        raise ValueError(msg) from error
-
-
-def _validate_schema(
-    metadata: dict[str, str],
-    tensor_keys: set[str],
-) -> bool:
-    """Validate file identity and return whether it contains a fitted model."""
-    if metadata.get("format") != _MODEL_FORMAT:
-        msg = "File is not a Latents GFA model."
-        raise ValueError(msg)
-    if metadata.get("schema_version") != _MODEL_SCHEMA_VERSION:
-        version = metadata.get("schema_version")
-        msg = f"Unsupported GFA model schema version: {version!r}."
-        raise ValueError(msg)
-    fitted_value = metadata.get("is_fitted")
-    if fitted_value not in ("true", "false"):
-        msg = 'GFA model metadata field "is_fitted" must be "true" or "false".'
-        raise ValueError(msg)
-
-    is_fitted = fitted_value == "true"
-    expected_keys = _MODEL_PRIOR_KEYS | (
-        _MODEL_POSTERIOR_KEYS if is_fitted else frozenset()
-    )
-    missing_keys = expected_keys - tensor_keys
-    unexpected_keys = tensor_keys - expected_keys
-    if missing_keys or unexpected_keys:
-        details = []
-        if missing_keys:
-            details.append(f"missing {sorted(missing_keys)}")
-        if unexpected_keys:
-            details.append(f"unexpected {sorted(unexpected_keys)}")
-        msg = f"GFA model tensor schema is invalid: {', '.join(details)}."
-        raise ValueError(msg)
-    return is_fitted
-
-
-def load_gfa_model(
-    path: str | os.PathLike[str],
-    *,
-    device: torch.device | str = "cpu",
-) -> tuple[
-    BayesianGaussianObservationPrior,
-    BayesianGaussianObservationPosterior | None,
-]:
-    """Load persistent Group Factor Analysis model state.
-
-    Parameters
-    ----------
-    path : str or PathLike
-        Saved SafeTensors model file.
-    device : torch.device or str, default "cpu"
-        Device onto which tensors are loaded.
-
-    Returns
-    -------
-    prior : BayesianGaussianObservationPrior
-        Saved observation-model prior.
-    posterior : BayesianGaussianObservationPosterior or None
-        Saved fitted posterior, or `None` for an unfitted model.
-
-    Raises
-    ------
-    ValueError
-        If the model schema or contents are invalid, or `device` cannot be
-        interpreted as a PyTorch device.
-    """
-    try:
-        load_device = str(torch.device(device))
-    except (TypeError, RuntimeError) as error:
-        msg = "device must identify a valid PyTorch device."
-        raise ValueError(msg) from error
-    with safe_open(path, framework="pt", device=load_device) as file:
-        metadata = file.metadata() or {}
-        tensor_keys = set(file.keys())
-        is_fitted = _validate_schema(metadata, tensor_keys)
-        layout = _parse_layout(metadata, artifact="GFA model")
-        tensors = {key: file.get_tensor(key) for key in tensor_keys}
-
-    prior = BayesianGaussianObservationPrior(
-        layout=layout,
-        ard_shape=tensors["prior.ard_shape"],
-        ard_rate=tensors["prior.ard_rate"],
-        offset_precision=tensors["prior.offset_precision"],
-        noise_precision_shape=tensors["prior.noise_precision_shape"],
-        noise_precision_rate=tensors["prior.noise_precision_rate"],
-        loading_mask=tensors["prior.loading_mask"],
-    )
-    if not is_fitted:
-        return prior, None
-
-    posterior = BayesianGaussianObservationPosterior(
-        loading=GaussianLoadingPosterior(
-            layout=layout,
-            mean=tensors["posterior.loading_mean"],
-            covariance_factor=tensors["posterior.loading_covariance_factor"],
-            loading_mask=prior.loading_mask,
-        ),
-        ard=GammaPosterior(
-            shape=tensors["posterior.ard_shape"],
-            rate=tensors["posterior.ard_rate"],
-        ),
-        offset=DiagonalGaussianPosterior(
-            mean=tensors["posterior.offset_mean"],
-            std=tensors["posterior.offset_std"],
-        ),
-        noise_precision=GammaPosterior(
-            shape=tensors["posterior.noise_precision_shape"],
-            rate=tensors["posterior.noise_precision_rate"],
-        ),
-    )
-    return prior, posterior
-
-
 def _checkpoint_tensors(
     prior: BayesianGaussianObservationPrior,
     solver_state: GFACAVISolverState,
@@ -305,80 +77,45 @@ def _checkpoint_tensors(
     observation_posterior = solver_state.variational_state.observation_posterior
     latent_posterior = solver_state.variational_state.latent_posterior
     return {
-        "prior.ard_shape": _contiguous(prior.ard_shape),
-        "prior.ard_rate": _contiguous(prior.ard_rate),
-        "prior.offset_precision": _contiguous(prior.offset_precision),
-        "prior.noise_precision_shape": _contiguous(prior.noise_precision_shape),
-        "prior.noise_precision_rate": _contiguous(prior.noise_precision_rate),
-        "prior.loading_mask": _contiguous(prior.loading_mask),
-        "variational.observation.loading_mean": _contiguous(
+        "prior.ard_shape": contiguous_tensor(prior.ard_shape),
+        "prior.ard_rate": contiguous_tensor(prior.ard_rate),
+        "prior.offset_precision": contiguous_tensor(prior.offset_precision),
+        "prior.noise_precision_shape": contiguous_tensor(prior.noise_precision_shape),
+        "prior.noise_precision_rate": contiguous_tensor(prior.noise_precision_rate),
+        "prior.loading_mask": contiguous_tensor(prior.loading_mask),
+        "variational.observation.loading_mean": contiguous_tensor(
             observation_posterior.loading.mean
         ),
-        "variational.observation.loading_covariance_factor": _contiguous(
+        "variational.observation.loading_covariance_factor": contiguous_tensor(
             observation_posterior.loading.covariance_factor
         ),
-        "variational.observation.ard_shape": _contiguous(
+        "variational.observation.ard_shape": contiguous_tensor(
             observation_posterior.ard.shape
         ),
-        "variational.observation.ard_rate": _contiguous(observation_posterior.ard.rate),
-        "variational.observation.offset_mean": _contiguous(
+        "variational.observation.ard_rate": contiguous_tensor(
+            observation_posterior.ard.rate
+        ),
+        "variational.observation.offset_mean": contiguous_tensor(
             observation_posterior.offset.mean
         ),
-        "variational.observation.offset_std": _contiguous(
+        "variational.observation.offset_std": contiguous_tensor(
             observation_posterior.offset.std
         ),
-        "variational.observation.noise_precision_shape": _contiguous(
+        "variational.observation.noise_precision_shape": contiguous_tensor(
             observation_posterior.noise_precision.shape
         ),
-        "variational.observation.noise_precision_rate": _contiguous(
+        "variational.observation.noise_precision_rate": contiguous_tensor(
             observation_posterior.noise_precision.rate
         ),
-        "variational.latent.mean": _contiguous(latent_posterior.mean),
-        "variational.latent.covariance_cholesky": _contiguous(
+        "variational.latent.mean": contiguous_tensor(latent_posterior.mean),
+        "variational.latent.covariance_cholesky": contiguous_tensor(
             latent_posterior.covariance_cholesky
         ),
-        "solver.history_elbo": _contiguous(solver_state.history.elbo),
-        "solver.minimum_private_variance": _contiguous(
+        "solver.history_elbo": contiguous_tensor(solver_state.history.elbo),
+        "solver.minimum_private_variance": contiguous_tensor(
             solver_state.minimum_private_variance
         ),
     }
-
-
-def _atomic_save_file(
-    tensors: dict[str, torch.Tensor],
-    path: str | os.PathLike[str],
-    metadata: dict[str, str],
-) -> None:
-    """Write SafeTensors data before atomically replacing its destination.
-
-    Parameters
-    ----------
-    tensors : dict of str to Tensor
-        Dense tensor values keyed by their schema names.
-    path : str or PathLike
-        Destination file.
-    metadata : dict of str to str
-        String metadata stored in the SafeTensors header.
-
-    Notes
-    -----
-    The temporary file resides beside the destination so `os.replace` operates
-    within one filesystem. Failure before replacement preserves any existing
-    destination, and the `finally` block removes the temporary file when the
-    process remains alive.
-    """
-    destination = Path(path)
-    file_descriptor, temporary_path = tempfile.mkstemp(
-        dir=destination.parent,
-        prefix=f".{destination.name}.",
-        suffix=".tmp",
-    )
-    os.close(file_descriptor)
-    try:
-        save_file(tensors, temporary_path, metadata=metadata)
-        os.replace(temporary_path, destination)
-    finally:
-        Path(temporary_path).unlink(missing_ok=True)
 
 
 def save_gfa_cavi_checkpoint(
@@ -417,7 +154,7 @@ def save_gfa_cavi_checkpoint(
             configuration.minimum_private_variance_fraction
         ),
     }
-    _atomic_save_file(_checkpoint_tensors(prior, solver_state), path, metadata)
+    atomic_save_file(_checkpoint_tensors(prior, solver_state), path, metadata)
 
 
 def _validate_checkpoint_schema(
@@ -579,7 +316,7 @@ def load_gfa_cavi_checkpoint(
         metadata = file.metadata() or {}
         tensor_keys = set(file.keys())
         _validate_checkpoint_schema(metadata, tensor_keys)
-        layout = _parse_layout(metadata, artifact="GFA CAVI checkpoint")
+        layout = parse_group_layout(metadata, artifact="GFA CAVI checkpoint")
         status, convergence_baseline, configuration = _parse_checkpoint_metadata(
             metadata
         )

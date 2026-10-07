@@ -1,6 +1,7 @@
 """Test Group Factor Analysis model persistence."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 import torch
@@ -105,6 +106,12 @@ def _assert_tensors_equal(
         torch.testing.assert_close(actual_tensor, expected_tensor, rtol=0, atol=0)
 
 
+def _reject_replacement(_source: str | Path, _destination: str | Path) -> None:
+    """Simulate an operating-system failure during atomic replacement."""
+    msg = "replacement failure"
+    raise OSError(msg)
+
+
 class TestGFAModelSerialization:
     """Tests for versioned SafeTensors model files."""
 
@@ -154,6 +161,48 @@ class TestGFAModelSerialization:
 
         excluded_terms = ("training", "history", "status", "solver", "variational")
         assert all(term not in key for key in keys for term in excluded_terms)
+
+    def test_replaces_existing_model(self, tmp_path: Path) -> None:
+        """A later save atomically replaces the previous model file."""
+        path = tmp_path / "model.safetensors"
+        first = _make_fitted_model(seed=7)
+        second = _make_fitted_model(seed=19)
+        first.save(path)
+
+        second.save(path)
+
+        loaded = GFAModel.load(path)
+        _assert_tensors_equal(
+            _posterior_tensors(loaded.observation_posterior),
+            _posterior_tensors(second.observation_posterior),
+        )
+        # Exact directory contents also detect a temporary file left by saving.
+        assert set(tmp_path.iterdir()) == {path}
+
+    def test_preserves_existing_model_when_replacement_fails(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A failure before replacement leaves the previous model readable."""
+        path = tmp_path / "model.safetensors"
+        original = _make_fitted_model(seed=7)
+        original.save(path)
+        monkeypatch.setattr(
+            "latents.gfa._serialization.common.os.replace",
+            _reject_replacement,
+        )
+
+        with pytest.raises(OSError, match="replacement failure"):
+            _make_fitted_model(seed=19).save(path)
+
+        loaded = GFAModel.load(path)
+        _assert_tensors_equal(
+            _posterior_tensors(loaded.observation_posterior),
+            _posterior_tensors(original.observation_posterior),
+        )
+        # The failed save must remove its temporary file without touching the original.
+        assert set(tmp_path.iterdir()) == {path}
 
     def test_raw_state_dict_round_trip_for_fitted_models(self) -> None:
         """Standard state loading works when fitted topology already exists."""

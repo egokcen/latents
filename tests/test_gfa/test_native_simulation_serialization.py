@@ -13,7 +13,7 @@ from latents.gfa._simulation import (
     GFASimulationResult,
     simulate,
 )
-from latents.gfa._simulation_serialization import (
+from latents.gfa._serialization.simulation import (
     load_simulation_result,
     load_simulation_recipe,
     save_simulation_result,
