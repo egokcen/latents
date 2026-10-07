@@ -5,8 +5,8 @@ import math
 import torch
 
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
+from latents.gfa.fitting.variational import GFAVariationalState
 from latents.gfa.functional import update_ard_posterior
-from latents.gfa.variational import GFAVariationalState
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     BayesianGaussianObservationPrior,

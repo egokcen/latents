@@ -7,16 +7,19 @@ from typing import Literal
 
 import torch
 
-from latents.gfa._results import GFAFitHistory, GFAFitStatus
 from latents.gfa.callbacks.base import (
     GFACAVICallback,
     GFACAVICallbackContext,
     _invoke_callbacks,
 )
+from latents.gfa.fitting.initialization import initialize_gfa_variational_state
+from latents.gfa.fitting.result import GFAFitHistory, GFAFitStatus
+from latents.gfa.fitting.solvers.state import (
+    GFACAVIConfiguration,
+    GFACAVISolverState,
+)
+from latents.gfa.fitting.variational import GFAVariationalState
 from latents.gfa.functional import gfa_cavi_step, gfa_elbo
-from latents.gfa.initialization import initialize_gfa_variational_state
-from latents.gfa.solvers.state import GFACAVIConfiguration, GFACAVISolverState
-from latents.gfa.variational import GFAVariationalState
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 _ROUNDOFF_MULTIPLIER = 10.0

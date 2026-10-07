@@ -9,10 +9,10 @@ from scipy.optimize import linear_sum_assignment
 from latents.data import GroupLayout
 from latents.gfa._analysis import analyze_dimensionality
 from latents.gfa._model import GFAModel
-from latents.gfa._results import GFAFitResult
+from latents.gfa.fitting.result import GFAFitResult
 from latents.gfa._simulation import GFASimulationConfiguration, GFASimulationResult
 from latents.gfa._simulation import simulate as simulate_gfa
-from latents.gfa.solvers import CAVI
+from latents.gfa.fitting.solvers import CAVI
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     BayesianGaussianObservationPrior,

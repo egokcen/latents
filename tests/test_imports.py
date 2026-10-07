@@ -72,11 +72,18 @@ def test_gfa_namespace():
 
 def test_gfa_solvers_namespace():
     """Test that the GFA solver subpackage exposes its public classes."""
-    from latents.gfa import solvers
+    from latents.gfa.fitting import solvers
 
     assert "CAVI" in dir(solvers)
     assert "GFACAVIConfiguration" in dir(solvers)
     assert "GFACAVISolverState" in dir(solvers)
+
+
+def test_gfa_checkpoint_namespace():
+    """Test that the fitting checkpoint module exposes its public class."""
+    from latents.gfa.fitting import checkpoint
+
+    assert "GFACAVICheckpoint" in dir(checkpoint)
 
 
 def test_mdlag_namespace():

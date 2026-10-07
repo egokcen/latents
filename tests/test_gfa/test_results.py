@@ -5,7 +5,7 @@ from typing import Literal
 import pytest
 import torch
 
-from latents.gfa._results import GFAFitHistory, GFAFitResult, GFAFitStatus
+from latents.gfa.fitting.result import GFAFitHistory, GFAFitResult, GFAFitStatus
 from latents.state import StaticLatentPosterior
 
 

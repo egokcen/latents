@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 import torch
 
-from latents.gfa._results import GFAFitHistory, GFAFitStatus
-from latents.gfa.variational import GFAVariationalState
+from latents.gfa.fitting.result import GFAFitHistory, GFAFitStatus
+from latents.gfa.fitting.variational import GFAVariationalState
 
 
 @dataclass(frozen=True, slots=True)

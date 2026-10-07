@@ -6,7 +6,7 @@ import torch
 from latents.data import GroupLayout
 from latents.gfa._model import GFAModel
 from latents.gfa.functional import infer_latent_posterior
-from latents.gfa.initialization import initialize_gfa_variational_state
+from latents.gfa.fitting.initialization import initialize_gfa_variational_state
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 

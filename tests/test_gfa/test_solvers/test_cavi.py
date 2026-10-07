@@ -9,13 +9,13 @@ import torch
 from latents.data import GroupLayout
 from latents.gfa import GFAVariationalState
 from latents.gfa.functional import gfa_cavi_step, gfa_elbo
-from latents.gfa.initialization import initialize_gfa_variational_state
-from latents.gfa.solvers import (
+from latents.gfa.fitting.initialization import initialize_gfa_variational_state
+from latents.gfa.fitting.solvers import (
     CAVI,
     GFACAVIConfiguration,
     GFACAVISolverState,
 )
-from latents.gfa.solvers.cavi import _convergence_status
+from latents.gfa.fitting.solvers.cavi import _convergence_status
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 

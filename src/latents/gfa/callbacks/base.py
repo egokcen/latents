@@ -8,7 +8,7 @@ from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 if TYPE_CHECKING:
     # A runtime import would cycle because the solver imports these callback types.
-    from latents.gfa.solvers.state import GFACAVISolverState
+    from latents.gfa.fitting.solvers.state import GFACAVISolverState
 
 
 @dataclass(frozen=True, slots=True)

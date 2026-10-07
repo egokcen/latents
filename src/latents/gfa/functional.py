@@ -7,14 +7,13 @@ from itertools import pairwise
 import torch
 
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
+from latents.gfa.fitting.variational import GFAVariationalState
 from latents.observation.gaussian import (
     BayesianGaussianObservationPosterior,
     GaussianLoadingPosterior,
 )
 from latents.observation.gaussian.priors import BayesianGaussianObservationPrior
 from latents.state import StaticLatentPosterior
-
-from .variational import GFAVariationalState
 
 
 def infer_latent_posterior(

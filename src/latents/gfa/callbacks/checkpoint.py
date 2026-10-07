@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 from latents.gfa.callbacks.base import GFACAVICallback, GFACAVICallbackContext
-from latents.gfa.checkpoint import GFACAVICheckpoint
+from latents.gfa.fitting.checkpoint import GFACAVICheckpoint
 
 
 @dataclass(eq=False)

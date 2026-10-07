@@ -6,9 +6,9 @@ import torch
 from latents.data import GroupLayout
 from latents.gfa._model import GFAModel
 from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
-from latents.gfa.initialization import initialize_gfa_variational_state
-from latents.gfa.solvers import CAVI
-from latents.gfa.variational import GFAVariationalState
+from latents.gfa.fitting.initialization import initialize_gfa_variational_state
+from latents.gfa.fitting.solvers import CAVI
+from latents.gfa.fitting.variational import GFAVariationalState
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 

@@ -10,8 +10,8 @@ from safetensors import safe_open
 from safetensors.torch import save_file
 
 from latents.data import GroupLayout
-from latents.gfa.checkpoint import GFACAVICheckpoint
-from latents.gfa.solvers import CAVI
+from latents.gfa.fitting.checkpoint import GFACAVICheckpoint
+from latents.gfa.fitting.solvers import CAVI
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 

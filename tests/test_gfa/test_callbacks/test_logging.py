@@ -9,7 +9,7 @@ import torch
 from latents.data import GroupLayout
 from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
 from latents.gfa.callbacks.logging import LoggingCallback
-from latents.gfa.solvers import CAVI, GFACAVISolverState
+from latents.gfa.fitting.solvers import CAVI, GFACAVISolverState
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 _LOGGER_NAME = "latents.gfa.callbacks.logging"
