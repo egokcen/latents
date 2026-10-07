@@ -165,18 +165,25 @@ class TestInitializeGFAVariationalState:
             expected_loading_factor,
         )
         torch.testing.assert_close(observation_posterior.offset.mean, offset_mean)
-        torch.testing.assert_close(
-            observation_posterior.offset.std,
-            prior.offset_precision.rsqrt(),
-        )
         expected_noise_shape = prior.noise_precision_shape + 0.5 * observations.shape[0]
+        expected_noise_rate = expected_noise_shape * feature_variance
         torch.testing.assert_close(
             observation_posterior.noise_precision.shape,
             expected_noise_shape,
         )
         torch.testing.assert_close(
             observation_posterior.noise_precision.rate,
-            expected_noise_shape * feature_variance,
+            expected_noise_rate,
+        )
+        # Each sample adds its expected noise precision to the Gaussian
+        # conditional precision of the shared observation offset.
+        expected_noise_precision = expected_noise_shape / expected_noise_rate
+        expected_offset_std = (
+            prior.offset_precision + observations.shape[0] * expected_noise_precision
+        ).rsqrt()
+        torch.testing.assert_close(
+            observation_posterior.offset.std,
+            expected_offset_std,
         )
 
         loading_energy = observation_posterior.loading.second_moment.diagonal(

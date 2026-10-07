@@ -68,6 +68,10 @@ def initialize_gfa_variational_state(
     in the same way. The scale is divided among the active latent variables so
     each observation row has that group-level expected loading energy.
 
+    The offset mean is initialized to the sample mean. Its variance uses the
+    Gaussian conditional precision from the prior and initialized noise
+    precision, rather than inheriting the potentially very broad prior variance.
+
     Marginal sample variances are bounded below by machine epsilon. The bound is
     only a guard for constant observed dimensions; it does not determine the
     posterior covariance fractions.
@@ -197,15 +201,20 @@ def initialize_gfa_variational_state(
     )
 
     ard_posterior = update_ard_posterior(loading_posterior, observation_prior)
-    offset_posterior = DiagonalGaussianPosterior(
-        mean=offset_mean,
-        std=observation_prior.offset_precision.rsqrt(),
-    )
     noise_precision_shape = observation_prior.noise_precision_shape + 0.5 * n_samples
     noise_precision_posterior = GammaPosterior(
         shape=noise_precision_shape,
         # Moment matching E[phi] = 1 / sample_variance gives rate = shape / E[phi].
         rate=noise_precision_shape * feature_variance,
+    )
+    # Independent Gaussian observations add precision about their shared offset.
+    # The initialized conditional precision is beta + n_samples * E[phi].
+    offset_precision = (
+        observation_prior.offset_precision + n_samples * noise_precision_posterior.mean
+    )
+    offset_posterior = DiagonalGaussianPosterior(
+        mean=offset_mean,
+        std=offset_precision.rsqrt(),
     )
     observation_posterior = BayesianGaussianObservationPosterior(
         loading=loading_posterior,
