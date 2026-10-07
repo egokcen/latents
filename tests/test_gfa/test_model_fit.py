@@ -102,7 +102,7 @@ class TestGFAModelFit:
 
     def test_stores_model_posterior_and_returns_fit_outputs(self) -> None:
         """A successful fit separates persistent and data-specific outputs."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
 
         result = model.fit(
             _make_observations(),
@@ -129,7 +129,7 @@ class TestGFAModelFit:
         )
 
         expected = solver.solve(observations, prior, initial=initial)
-        model = GFAModel(prior)
+        model = GFAModel.from_prior(prior)
         result = model.fit(observations, solver=solver, initial=initial)
         actual_variational_state = GFAVariationalState(
             observation_posterior=model.observation_posterior,
@@ -157,7 +157,7 @@ class TestGFAModelFit:
         continuing_solver = CAVI(max_iterations=3)
 
         expected = continuing_solver.solve(observations, prior, resume=partial)
-        model = GFAModel(prior)
+        model = GFAModel.from_prior(prior)
         result = model.fit(
             observations,
             solver=continuing_solver,
@@ -181,7 +181,7 @@ class TestGFAModelFit:
         """Model fitting exposes the solver's complete callback lifecycle."""
         callback = _RecordingCallback()
 
-        GFAModel(_make_prior()).fit(
+        GFAModel.from_prior(_make_prior()).fit(
             _make_observations(),
             solver=CAVI(max_iterations=2),
             generator=_make_generator(),
@@ -197,7 +197,7 @@ class TestGFAModelFit:
 
     def test_interrupted_fit_leaves_unfitted_model_unchanged(self) -> None:
         """An interrupted initial fit leaves the model without fitted results."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
 
         with pytest.raises(KeyboardInterrupt):
             model.fit(
@@ -211,7 +211,7 @@ class TestGFAModelFit:
 
     def test_interrupted_refit_preserves_previous_fit(self) -> None:
         """An interrupted refit preserves the previous successful fit."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
         model.fit(
             _make_observations(),
             solver=CAVI(max_iterations=1),
@@ -236,7 +236,7 @@ class TestGFAModelFit:
 
     def test_failed_fit_leaves_unfitted_model_unchanged(self) -> None:
         """A solver failure does not store partial fitting results."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
         incompatible_observations = _make_observations().to(torch.float32)
 
         with pytest.raises(ValueError, match="dtypes"):
@@ -250,7 +250,7 @@ class TestGFAModelFit:
 
     def test_failed_refit_preserves_existing_posterior(self) -> None:
         """A failed refit preserves the last successful model posterior."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
         model.fit(
             _make_observations(),
             solver=CAVI(max_iterations=1),
@@ -278,7 +278,7 @@ class TestGFAModelFitValidation:
     def test_rejects_invalid_solver_type(self) -> None:
         """Fitting requires a supported solver object."""
         with pytest.raises(TypeError, match="solver"):
-            GFAModel(_make_prior()).fit(  # type: ignore[arg-type]
+            GFAModel.from_prior(_make_prior()).fit(  # type: ignore[arg-type]
                 _make_observations(),
                 solver=object(),
                 generator=_make_generator(),
@@ -295,7 +295,7 @@ class TestGFAModelFitValidation:
         )
 
         with pytest.raises(ValueError, match="mutually exclusive"):
-            GFAModel(prior).fit(
+            GFAModel.from_prior(prior).fit(
                 observations,
                 solver=CAVI(max_iterations=2),
                 initial=partial.variational_state,

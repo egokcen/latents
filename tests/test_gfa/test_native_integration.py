@@ -179,7 +179,7 @@ def gfa_recovery_case() -> _GFARecoveryCase:
         ),
         generating_prior,
     )
-    model = GFAModel(_make_fit_prior(generating_prior.group_layout))
+    model = GFAModel.from_prior(_make_fit_prior(generating_prior.group_layout))
     fit_result = model.fit(
         simulation.observations,
         solver=CAVI(

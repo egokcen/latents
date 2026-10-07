@@ -61,7 +61,7 @@ def _make_fitted_model(
         prior,
         generator=torch.Generator().manual_seed(seed),
     )
-    model = GFAModel(prior)
+    model = GFAModel.from_prior(prior)
     model._set_observation_posterior(variational_state.observation_posterior)
     return model
 
@@ -141,7 +141,7 @@ class TestGFAModelSerialization:
 
     def test_round_trips_unfitted_model(self, tmp_path) -> None:
         """An unfitted model retains its complete prior and lifecycle state."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
         path = tmp_path / "model.safetensors"
 
         model.save(path)
@@ -267,7 +267,7 @@ class TestGFAModelSerializationValidation:
     def test_rejects_unexpected_model_tensors(self, tmp_path) -> None:
         """Loading rejects tensor keys unsupported by the schema version."""
         path = tmp_path / "model.safetensors"
-        GFAModel(_make_prior()).save(path)
+        GFAModel.from_prior(_make_prior()).save(path)
         with safe_open(path, framework="pt", device="cpu") as file:
             metadata = file.metadata()
             tensor_keys = file.keys()

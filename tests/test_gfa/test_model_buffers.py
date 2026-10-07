@@ -80,10 +80,43 @@ def _posterior_tensors(
 class TestGFAModel:
     """Tests for model buffer ownership."""
 
+    def test_constructs_default_prior_from_group_dims(self) -> None:
+        """The simple constructor creates the documented homogeneous prior."""
+        model = GFAModel(group_layout=(2, 1), latent_dim=3)
+        prior = model.prior
+
+        assert model.group_layout == GroupLayout((2, 1))
+        assert model.observation_dim == 3
+        assert model.latent_dim == 3
+        assert model.dtype == torch.float64
+        assert model.device == torch.device("cpu")
+        assert prior.ard_shape.shape == (2, 3)
+        assert prior.offset_precision.shape == (3,)
+        for tensor in _prior_tensors(prior)[:-1]:
+            torch.testing.assert_close(tensor, torch.full_like(tensor, 1e-12))
+        assert prior.loading_mask.all()
+        assert not model.is_fitted
+        assert not dict(model.named_parameters())
+
+    def test_accepts_group_layout_and_tensor_options(self) -> None:
+        """The simple constructor preserves layout metadata and tensor options."""
+        group_layout = GroupLayout((2, 1), names=("first", "second"))
+
+        model = GFAModel(
+            group_layout=group_layout,
+            latent_dim=2,
+            dtype=torch.float32,
+            device="cpu",
+        )
+
+        assert model.group_layout == group_layout
+        assert model.dtype == torch.float32
+        assert model.device == torch.device("cpu")
+
     def test_owns_independent_prior_buffers(self) -> None:
-        """The model copies prior tensors into persistent buffers."""
+        """Alternate construction copies prior tensors into persistent buffers."""
         prior = _make_prior()
-        model = GFAModel(prior)
+        model = GFAModel.from_prior(prior)
         model_prior = model.prior
 
         for original, stored in zip(
@@ -96,7 +129,7 @@ class TestGFAModel:
 
     def test_reconstructs_prior_without_copying_buffers(self) -> None:
         """Repeated prior access wraps the same registered tensor storage."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
 
         first = model.prior
         second = model.prior
@@ -110,7 +143,7 @@ class TestGFAModel:
     def test_exposes_prior_structure(self) -> None:
         """Model metadata follows its fixed prior."""
         prior = _make_prior()
-        model = GFAModel(prior)
+        model = GFAModel.from_prior(prior)
 
         assert model.group_layout == prior.group_layout
         assert model.observation_dim == 3
@@ -121,7 +154,7 @@ class TestGFAModel:
 
     def test_rejects_posterior_access_before_fit(self) -> None:
         """An unfitted model does not expose placeholder posterior values."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
 
         with pytest.raises(RuntimeError, match="must be fitted"):
             _ = model.observation_posterior
@@ -137,7 +170,7 @@ class TestGFAModel:
             loading_mask=posterior.loading.loading_mask,
         )
         posterior = replace(posterior, loading=loading)
-        model = GFAModel(prior)
+        model = GFAModel.from_prior(prior)
 
         model._set_observation_posterior(posterior)
         stored = model.observation_posterior
@@ -155,7 +188,7 @@ class TestGFAModel:
     def test_to_converts_prior_and_fitted_floating_buffers(self) -> None:
         """Module conversion keeps prior and posterior buffers aligned."""
         prior = _make_prior()
-        model = GFAModel(prior)
+        model = GFAModel.from_prior(prior)
         model._set_observation_posterior(_make_observation_posterior(prior))
 
         model.to(dtype=torch.float32)
@@ -173,9 +206,24 @@ class TestGFAModelValidation:
     """Tests for model buffer compatibility checks."""
 
     def test_rejects_invalid_prior_type(self) -> None:
-        """Construction requires the typed Bayesian observation prior."""
+        """Alternate construction requires a typed observation prior."""
         with pytest.raises(TypeError, match="prior"):
-            GFAModel(object())  # type: ignore[arg-type]
+            GFAModel.from_prior(object())  # type: ignore[arg-type]
+
+    def test_rejects_invalid_group_layout_type(self) -> None:
+        """The simple constructor requires explicit group dimensions."""
+        with pytest.raises(TypeError, match="group_layout"):
+            GFAModel(group_layout=[2, 1], latent_dim=2)  # type: ignore[arg-type]
+
+    def test_rejects_nonpositive_latent_dim(self) -> None:
+        """The simple constructor requires a positive latent dimension."""
+        with pytest.raises(ValueError, match="latent_dim"):
+            GFAModel(group_layout=(2, 1), latent_dim=0)
+
+    def test_rejects_nonfloating_dtype(self) -> None:
+        """The simple constructor requires a floating-point dtype."""
+        with pytest.raises(TypeError, match="dtype"):
+            GFAModel(group_layout=(2, 1), latent_dim=2, dtype=torch.int64)
 
     @pytest.mark.parametrize(
         "mismatch", ["group_layout", "latent_dim", "dtype", "device"]
@@ -235,13 +283,13 @@ class TestGFAModelValidation:
         }[mismatch]
 
         with pytest.raises(ValueError, match=match):
-            GFAModel(prior)._set_observation_posterior(posterior)
+            GFAModel.from_prior(prior)._set_observation_posterior(posterior)
 
     def test_rejects_incompatible_mask_without_replacing_posterior(self) -> None:
         """A failed update preserves an existing fitted posterior."""
         prior = _make_prior()
         posterior = _make_observation_posterior(prior)
-        model = GFAModel(prior)
+        model = GFAModel.from_prior(prior)
         model._set_observation_posterior(posterior)
         existing_loading_mean = model.observation_posterior.loading.mean.clone()
         incompatible_loading = replace(

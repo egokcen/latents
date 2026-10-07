@@ -23,6 +23,9 @@ from latents.observation.gaussian import (
 )
 from latents.state import StaticLatentPosterior
 
+# Near-zero hyperparameters minimize the prior's influence during fitting.
+_DEFAULT_PRIOR_HYPERPARAMETER = 1e-12
+
 
 def _buffer_copy(tensor: torch.Tensor) -> torch.Tensor:
     """Return a detached copy for a model-owned buffer."""
@@ -184,9 +187,14 @@ class GFAModel(nn.Module):
 
     Parameters
     ----------
-    prior : BayesianGaussianObservationPrior
-        Fixed observation-model prior. The model takes an independent copy of
-        its tensors and registers them as persistent buffers.
+    group_layout : GroupLayout or tuple of int
+        Contiguous observation-group layout or the dimensionality of each group.
+    latent_dim : int
+        Initial latent dimensionality.
+    dtype : torch.dtype, default torch.float64
+        Floating-point dtype of the model tensors.
+    device : torch.device or str or None, default None
+        Device of the model tensors. `None` uses PyTorch's default device.
 
     Attributes
     ----------
@@ -200,7 +208,17 @@ class GFAModel(nn.Module):
     Raises
     ------
     TypeError
-        If `prior` has an incompatible type.
+        If a constructor argument has an incompatible type.
+    ValueError
+        If `group_layout` or `latent_dim` is invalid.
+
+    Examples
+    --------
+    Construct a model with the default homogeneous prior:
+
+    >>> model = GFAModel(group_layout=(4, 6), latent_dim=3)
+
+    Use :meth:`from_prior` for complete prior customization.
 
     Notes
     -----
@@ -208,11 +226,69 @@ class GFAModel(nn.Module):
     latent posterior belongs to the fit result rather than the persistent model.
     """
 
-    def __init__(self, prior: BayesianGaussianObservationPrior) -> None:
+    def __init__(
+        self,
+        group_layout: GroupLayout | tuple[int, ...],
+        latent_dim: int,
+        *,
+        dtype: torch.dtype = torch.float64,
+        device: torch.device | str | None = None,
+    ) -> None:
         super().__init__()
+        if isinstance(group_layout, tuple):
+            group_layout = GroupLayout(group_layout)
+        elif not isinstance(group_layout, GroupLayout):
+            msg = "group_layout must be a GroupLayout object or tuple of integers."
+            raise TypeError(msg)
+
+        prior = BayesianGaussianObservationPrior.homogeneous(
+            group_layout=group_layout,
+            latent_dim=latent_dim,
+            ard_shape=_DEFAULT_PRIOR_HYPERPARAMETER,
+            ard_rate=_DEFAULT_PRIOR_HYPERPARAMETER,
+            offset_precision=_DEFAULT_PRIOR_HYPERPARAMETER,
+            noise_precision_shape=_DEFAULT_PRIOR_HYPERPARAMETER,
+            noise_precision_rate=_DEFAULT_PRIOR_HYPERPARAMETER,
+            dtype=dtype,
+            device=device,
+        )
+        self._initialize_model_buffers(prior)
+
+    @classmethod
+    def from_prior(cls, prior: BayesianGaussianObservationPrior) -> Self:
+        """Construct a model from a fully specified observation prior.
+
+        Parameters
+        ----------
+        prior : BayesianGaussianObservationPrior
+            Fixed observation-model prior. The model takes an independent copy
+            of its tensors and registers them as persistent buffers.
+
+        Returns
+        -------
+        GFAModel
+            Model containing the supplied prior and no fitted posterior.
+
+        Raises
+        ------
+        TypeError
+            If `prior` has an incompatible type.
+        """
         if not isinstance(prior, BayesianGaussianObservationPrior):
             msg = "prior must be a BayesianGaussianObservationPrior."
             raise TypeError(msg)
+
+        # Alternate construction bypasses the simple homogeneous-prior constructor.
+        model = cls.__new__(cls)
+        nn.Module.__init__(model)
+        model._initialize_model_buffers(prior)
+        return model
+
+    def _initialize_model_buffers(
+        self,
+        prior: BayesianGaussianObservationPrior,
+    ) -> None:
+        """Initialize the prior buffers and mark the model as unfitted."""
         self._prior_buffers = _ObservationPriorBuffers(prior)
         self._posterior_buffers: _ObservationPosteriorBuffers | None = None
 
@@ -455,7 +531,7 @@ class GFAModel(nn.Module):
             self.observation_posterior,
             retained_indices,
         )
-        compacted_model = type(self)(compacted_prior)
+        compacted_model = type(self).from_prior(compacted_prior)
         compacted_model._set_observation_posterior(compacted_posterior)
         return compacted_model
 
@@ -503,7 +579,7 @@ class GFAModel(nn.Module):
             cannot be interpreted as a PyTorch device.
         """
         prior, posterior = load_gfa_model(path, device=device)
-        model = cls(prior)
+        model = cls.from_prior(prior)
         if posterior is not None:
             model._set_observation_posterior(posterior)
         return model

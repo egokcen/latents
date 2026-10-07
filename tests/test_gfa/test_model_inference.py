@@ -47,7 +47,7 @@ def _make_fitted_model() -> GFAModel:
         prior,
         generator=torch.Generator().manual_seed(7),
     )
-    model = GFAModel(prior)
+    model = GFAModel.from_prior(prior)
     model._set_observation_posterior(variational_state.observation_posterior)
     return model
 
@@ -74,7 +74,7 @@ class TestGFAModelPosterior:
 
     def test_rejects_inference_before_fitting(self) -> None:
         """Full posterior inference requires fitted model parameters."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
 
         with pytest.raises(RuntimeError, match="must be fitted"):
             model.posterior(_make_observations())
@@ -106,7 +106,7 @@ class TestGFAModelForward:
 
     def test_rejects_inference_before_fitting(self) -> None:
         """Calling the model requires fitted model parameters."""
-        model = GFAModel(_make_prior())
+        model = GFAModel.from_prior(_make_prior())
 
         with pytest.raises(RuntimeError, match="must be fitted"):
             model(_make_observations())

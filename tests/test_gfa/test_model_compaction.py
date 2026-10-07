@@ -74,7 +74,7 @@ def _make_fitted_model(
             rate=torch.tensor([2.0, 2.5, 3.0], dtype=dtype),
         ),
     )
-    model = GFAModel(prior)
+    model = GFAModel.from_prior(prior)
     model._set_observation_posterior(posterior)
     return model
 
@@ -222,7 +222,7 @@ class TestGFAModelCompaction:
     def test_rejects_unfitted_model(self) -> None:
         """Compaction requires fitted observation-model parameters."""
         fitted = _make_fitted_model()
-        unfitted = GFAModel(fitted.prior)
+        unfitted = GFAModel.from_prior(fitted.prior)
 
         with pytest.raises(RuntimeError, match="fitted before compaction"):
             unfitted.compact(dimensionality=_analyze_model(fitted))
