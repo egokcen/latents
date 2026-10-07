@@ -1,33 +1,5 @@
-"""Observation model components organized by probabilistic level."""
+"""Observation-model components organized by probability family."""
 
-from latents.observation.posteriors import (
-    ARDPosterior,
-    LoadingPosterior,
-    ObsMeanPosterior,
-    ObsParamsPosterior,
-    ObsPrecPosterior,
-)
-from latents.observation.priors import (
-    ObsParamsHyperPrior,
-    ObsParamsHyperPriorStructured,
-    ObsParamsPrior,
-)
-from latents.observation.realizations import (
-    ObsParamsPoint,
-    ObsParamsRealization,
-    adjust_snr,
-)
+from latents.observation import gaussian
 
-__all__ = [
-    "ARDPosterior",
-    "LoadingPosterior",
-    "ObsMeanPosterior",
-    "ObsParamsHyperPrior",
-    "ObsParamsHyperPriorStructured",
-    "ObsParamsPoint",
-    "ObsParamsPosterior",
-    "ObsParamsPrior",
-    "ObsParamsRealization",
-    "ObsPrecPosterior",
-    "adjust_snr",
-]
+__all__ = ["gaussian"]
