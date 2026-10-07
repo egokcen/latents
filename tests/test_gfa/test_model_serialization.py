@@ -189,7 +189,7 @@ class TestGFAModelSerialization:
         original = _make_fitted_model(seed=7)
         original.save(path)
         monkeypatch.setattr(
-            "latents.gfa._serialization.common.os.replace",
+            "latents._internal.serialization.os.replace",
             _reject_replacement,
         )
 

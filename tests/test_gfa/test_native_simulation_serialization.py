@@ -11,13 +11,11 @@ from latents.data import GroupLayout
 from latents.gfa._simulation import (
     GFASimulationConfiguration,
     GFASimulationResult,
-    simulate,
-)
-from latents.gfa._serialization.simulation import (
     load_simulation_result,
     load_simulation_recipe,
     save_simulation_result,
     save_simulation_recipe,
+    simulate,
 )
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 

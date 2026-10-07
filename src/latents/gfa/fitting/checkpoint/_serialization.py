@@ -7,12 +7,12 @@ import os
 import torch
 from safetensors import safe_open
 
-from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
-from latents.gfa._serialization.common import (
+from latents._internal.serialization import (
     atomic_save_file,
     contiguous_tensor,
     parse_group_layout,
 )
+from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.gfa.fitting.result import GFAFitHistory, GFAFitStatus
 from latents.gfa.fitting.solvers.state import (
     GFACAVIConfiguration,

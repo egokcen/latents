@@ -86,6 +86,22 @@ def test_gfa_checkpoint_namespace():
     assert "GFACAVICheckpoint" in dir(checkpoint)
 
 
+def test_gfa_simulation_namespace():
+    """Test that the GFA simulation package exposes its complete workflow."""
+    from latents.gfa import _simulation as simulation
+
+    expected_names = {
+        "GFASimulationConfiguration",
+        "GFASimulationResult",
+        "load_simulation_recipe",
+        "load_simulation_result",
+        "save_simulation_recipe",
+        "save_simulation_result",
+        "simulate",
+    }
+    assert expected_names <= set(dir(simulation))
+
+
 def test_mdlag_namespace():
     """Test that the mdlag subpackage has the expected namespace."""
     from latents import mdlag

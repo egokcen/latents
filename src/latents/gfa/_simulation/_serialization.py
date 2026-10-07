@@ -6,12 +6,12 @@ import os
 import torch
 from safetensors import safe_open
 
-from latents.gfa._serialization.common import (
+from latents._internal.serialization import (
     atomic_save_file,
     contiguous_tensor,
     parse_group_layout,
 )
-from latents.gfa._simulation import (
+from latents.gfa._simulation._simulation import (
     GFASimulationConfiguration,
     GFASimulationResult,
 )

@@ -6,7 +6,7 @@ from typing import Self
 
 import torch
 
-from latents.gfa._serialization.checkpoint import (
+from latents.gfa.fitting.checkpoint._serialization import (
     load_gfa_cavi_checkpoint,
     save_gfa_cavi_checkpoint,
 )
