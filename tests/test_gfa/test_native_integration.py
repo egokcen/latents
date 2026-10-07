@@ -56,7 +56,7 @@ class _GFARecoveryCase:
 
 def _make_generating_prior() -> BayesianGaussianObservationPrior:
     """Construct a structured prior with seven known dimension types."""
-    layout = GroupLayout(_GROUP_DIMS)
+    group_layout = GroupLayout(_GROUP_DIMS)
     loading_mask = torch.tensor(
         [
             [True, True, True, False, True, False, False],
@@ -65,28 +65,28 @@ def _make_generating_prior() -> BayesianGaussianObservationPrior:
         ]
     )
     return BayesianGaussianObservationPrior.structured(
-        layout,
+        group_layout,
         ard_shape=torch.full(
-            (layout.n_groups, _GENERATING_LATENT_DIM),
+            (group_layout.n_groups, _GENERATING_LATENT_DIM),
             _GENERATING_ARD_SHAPE,
             dtype=torch.float64,
         ),
         ard_rate=torch.full(
-            (layout.n_groups, _GENERATING_LATENT_DIM),
+            (group_layout.n_groups, _GENERATING_LATENT_DIM),
             _GENERATING_ARD_RATE,
             dtype=torch.float64,
         ),
-        offset_precision=torch.ones(layout.dim, dtype=torch.float64),
-        noise_precision_shape=torch.ones(layout.dim, dtype=torch.float64),
-        noise_precision_rate=torch.ones(layout.dim, dtype=torch.float64),
+        offset_precision=torch.ones(group_layout.dim, dtype=torch.float64),
+        noise_precision_shape=torch.ones(group_layout.dim, dtype=torch.float64),
+        noise_precision_rate=torch.ones(group_layout.dim, dtype=torch.float64),
         loading_mask=loading_mask,
     )
 
 
-def _make_fit_prior(layout: GroupLayout) -> BayesianGaussianObservationPrior:
+def _make_fit_prior(group_layout: GroupLayout) -> BayesianGaussianObservationPrior:
     """Construct a weak homogeneous prior with redundant latent dimensions."""
     return BayesianGaussianObservationPrior.homogeneous(
-        layout,
+        group_layout,
         _FITTED_LATENT_DIM,
         ard_shape=_WEAK_PRIOR_VALUE,
         ard_rate=_WEAK_PRIOR_VALUE,
@@ -179,7 +179,7 @@ def gfa_recovery_case() -> _GFARecoveryCase:
         ),
         generating_prior,
     )
-    model = GFAModel(_make_fit_prior(generating_prior.layout))
+    model = GFAModel(_make_fit_prior(generating_prior.group_layout))
     fit_result = model.fit(
         simulation.observations,
         solver=CAVI(

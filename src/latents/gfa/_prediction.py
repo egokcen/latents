@@ -59,7 +59,7 @@ def predict_group(
     source_group_observations: tuple[torch.Tensor, ...],
     observation_posterior: BayesianGaussianObservationPosterior,
     *,
-    prediction_layout: GroupLayout,
+    prediction_group_layout: GroupLayout,
     source_groups: tuple[int, ...],
     target_group: int,
 ) -> torch.Tensor:
@@ -69,15 +69,15 @@ def predict_group(
     ----------
     source_group_observations : tuple of Tensor
         Feature-last observations for the source groups. Entry `k` has shape
-        `(n_samples, prediction_layout.dims[source_groups[k]])`.
+        `(n_samples, prediction_group_layout.dims[source_groups[k]])`.
     observation_posterior : BayesianGaussianObservationPosterior
         Fitted posterior over the complete Gaussian observation model.
-    prediction_layout : GroupLayout
+    prediction_group_layout : GroupLayout
         Contiguous analysis groups spanning the complete fitted observation
         space. These groups may differ from the posterior's structural groups.
     source_groups : tuple of int
         Nonempty, strictly increasing indices identifying the supplied source
-        groups in `prediction_layout`.
+        groups in `prediction_group_layout`.
     target_group : int
         Index of the group to predict. The target must not also be a source.
 
@@ -110,8 +110,8 @@ def predict_group(
             "BayesianGaussianObservationPosterior object."
         )
         raise TypeError(msg)
-    if not isinstance(prediction_layout, GroupLayout):
-        msg = "prediction_layout must be a GroupLayout object."
+    if not isinstance(prediction_group_layout, GroupLayout):
+        msg = "prediction_group_layout must be a GroupLayout object."
         raise TypeError(msg)
     if not isinstance(source_groups, tuple):
         msg = "source_groups must be a tuple of integers."
@@ -120,8 +120,8 @@ def predict_group(
         msg = "target_group must be an integer."
         raise TypeError(msg)
 
-    if prediction_layout.dim != observation_posterior.observation_dim:
-        msg = "prediction_layout must span the fitted observation space."
+    if prediction_group_layout.dim != observation_posterior.observation_dim:
+        msg = "prediction_group_layout must span the fitted observation space."
         raise ValueError(msg)
     if not source_groups:
         msg = "source_groups must contain at least one group."
@@ -135,11 +135,11 @@ def predict_group(
     ):
         msg = "source_groups must be strictly increasing."
         raise ValueError(msg)
-    if source_groups[0] < 0 or source_groups[-1] >= prediction_layout.n_groups:
-        msg = "source_groups must lie within prediction_layout."
+    if source_groups[0] < 0 or source_groups[-1] >= prediction_group_layout.n_groups:
+        msg = "source_groups must lie within prediction_group_layout."
         raise ValueError(msg)
-    if not 0 <= target_group < prediction_layout.n_groups:
-        msg = "target_group must lie within prediction_layout."
+    if not 0 <= target_group < prediction_group_layout.n_groups:
+        msg = "target_group must lie within prediction_group_layout."
         raise ValueError(msg)
     if target_group in source_groups:
         msg = "target_group must not also be a source group."
@@ -174,7 +174,7 @@ def predict_group(
         if observations.shape[0] == 0:
             msg = "Source group observations must contain at least one sample."
             raise ValueError(msg)
-        if observations.shape[1] != prediction_layout.dims[group]:
+        if observations.shape[1] != prediction_group_layout.dims[group]:
             msg = "Each source observation dimension must match its group."
             raise ValueError(msg)
 
@@ -199,8 +199,8 @@ def predict_group(
         observation_index
         for group in source_groups
         for observation_index in range(
-            prediction_layout.slices[group].start,
-            prediction_layout.slices[group].stop,
+            prediction_group_layout.slices[group].start,
+            prediction_group_layout.slices[group].stop,
         )
     )
     latent_posterior = infer_latent_posterior(
@@ -209,7 +209,7 @@ def predict_group(
         observation_indices=source_indices,
     )
 
-    target_slice = prediction_layout.slices[target_group]
+    target_slice = prediction_group_layout.slices[target_group]
     target_loading_mean = observation_posterior.loading.mean[target_slice]
     target_offset_mean = observation_posterior.offset.mean[target_slice]
     # (n_samples, latent_dim) x (latent_dim, target_observation_dim)
@@ -221,7 +221,7 @@ def predict_leave_group_out(
     observations: torch.Tensor,
     observation_posterior: BayesianGaussianObservationPosterior,
     *,
-    prediction_layout: GroupLayout,
+    prediction_group_layout: GroupLayout,
 ) -> torch.Tensor:
     """Predict every observation group from all remaining groups.
 
@@ -231,8 +231,8 @@ def predict_leave_group_out(
         Complete feature-last observations.
     observation_posterior : BayesianGaussianObservationPosterior
         Fitted posterior over the complete Gaussian observation model.
-    prediction_layout : GroupLayout
-        Contiguous groups used for leave-group-out prediction. The layout must
+    prediction_group_layout : GroupLayout
+        Contiguous groups used for leave-group-out prediction. The group layout must
         contain at least two groups and span the fitted observation space.
 
     Returns
@@ -246,7 +246,7 @@ def predict_leave_group_out(
     TypeError
         If an input has an incompatible type.
     ValueError
-        If the observations or prediction layout are incompatible with the
+        If the observations or prediction group layout are incompatible with the
         fitted posterior.
     """
     if not isinstance(observations, torch.Tensor):
@@ -261,8 +261,8 @@ def predict_leave_group_out(
             "BayesianGaussianObservationPosterior object."
         )
         raise TypeError(msg)
-    if not isinstance(prediction_layout, GroupLayout):
-        msg = "prediction_layout must be a GroupLayout object."
+    if not isinstance(prediction_group_layout, GroupLayout):
+        msg = "prediction_group_layout must be a GroupLayout object."
         raise TypeError(msg)
 
     if observations.ndim != 2:
@@ -271,19 +271,19 @@ def predict_leave_group_out(
     if observations.shape[0] == 0:
         msg = "observations must contain at least one sample."
         raise ValueError(msg)
-    if prediction_layout.n_groups < 2:
-        msg = "prediction_layout must contain at least two groups."
+    if prediction_group_layout.n_groups < 2:
+        msg = "prediction_group_layout must contain at least two groups."
         raise ValueError(msg)
-    if prediction_layout.dim != observation_posterior.observation_dim:
-        msg = "prediction_layout must span the fitted observation space."
+    if prediction_group_layout.dim != observation_posterior.observation_dim:
+        msg = "prediction_group_layout must span the fitted observation space."
         raise ValueError(msg)
 
-    group_observations = prediction_layout.split(observations)
+    group_observations = prediction_group_layout.split(observations)
     group_predictions = []
-    for target_group in range(prediction_layout.n_groups):
+    for target_group in range(prediction_group_layout.n_groups):
         source_groups = tuple(
             group
-            for group in range(prediction_layout.n_groups)
+            for group in range(prediction_group_layout.n_groups)
             if group != target_group
         )
         source_group_observations = tuple(
@@ -293,7 +293,7 @@ def predict_leave_group_out(
             predict_group(
                 source_group_observations,
                 observation_posterior,
-                prediction_layout=prediction_layout,
+                prediction_group_layout=prediction_group_layout,
                 source_groups=source_groups,
                 target_group=target_group,
             )
@@ -370,7 +370,7 @@ def leave_group_out_predictive_performance(
     observations: torch.Tensor,
     observation_posterior: BayesianGaussianObservationPosterior,
     *,
-    prediction_layout: GroupLayout,
+    prediction_group_layout: GroupLayout,
 ) -> PredictionMetrics:
     """Evaluate leave-group-out posterior predictive means.
 
@@ -380,7 +380,7 @@ def leave_group_out_predictive_performance(
         Complete feature-last observations containing at least two samples.
     observation_posterior : BayesianGaussianObservationPosterior
         Fitted posterior over the complete Gaussian observation model.
-    prediction_layout : GroupLayout
+    prediction_group_layout : GroupLayout
         Contiguous groups used for leave-group-out prediction.
 
     Returns
@@ -393,12 +393,12 @@ def leave_group_out_predictive_performance(
     TypeError
         If an input has an incompatible type.
     ValueError
-        If the observations or prediction layout are incompatible with the
+        If the observations or prediction group layout are incompatible with the
         fitted posterior or contain fewer than two samples.
     """
     predictions = predict_leave_group_out(
         observations,
         observation_posterior,
-        prediction_layout=prediction_layout,
+        prediction_group_layout=prediction_group_layout,
     )
     return prediction_metrics(observations, predictions)

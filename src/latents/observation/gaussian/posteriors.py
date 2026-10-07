@@ -21,7 +21,7 @@ class GaussianLoadingPosterior:
 
     Parameters
     ----------
-    layout : GroupLayout
+    group_layout : GroupLayout
         Contiguous observation-group layout.
     mean : Tensor of float, shape (observation_dim, latent_dim)
         Posterior loading means. Entries in inactive loading blocks are replaced
@@ -36,7 +36,7 @@ class GaussianLoadingPosterior:
     Raises
     ------
     TypeError
-        If `layout` or a tensor parameter has an incompatible type.
+        If `group_layout` or a tensor parameter has an incompatible type.
     ValueError
         If parameter shapes, dtypes, or devices are incompatible.
 
@@ -52,14 +52,14 @@ class GaussianLoadingPosterior:
     and gradient contributions from the posterior.
     """
 
-    layout: GroupLayout
+    group_layout: GroupLayout
     mean: torch.Tensor
     covariance_factor: torch.Tensor
     loading_mask: torch.Tensor
 
     def __post_init__(self) -> None:
-        if not isinstance(self.layout, GroupLayout):
-            msg = "layout must be a GroupLayout object."
+        if not isinstance(self.group_layout, GroupLayout):
+            msg = "group_layout must be a GroupLayout object."
             raise TypeError(msg)
 
         for name, tensor in (
@@ -80,7 +80,7 @@ class GaussianLoadingPosterior:
             msg = "loading_mask must have Boolean dtype."
             raise TypeError(msg)
 
-        if self.mean.ndim != 2 or self.mean.shape[0] != self.layout.dim:
+        if self.mean.ndim != 2 or self.mean.shape[0] != self.group_layout.dim:
             msg = "mean must have shape (observation_dim, latent_dim)."
             raise ValueError(msg)
         if self.mean.shape[1] == 0:
@@ -99,7 +99,7 @@ class GaussianLoadingPosterior:
             )
             raise ValueError(msg)
 
-        expected_mask_shape = (self.layout.n_groups, self.latent_dim)
+        expected_mask_shape = (self.group_layout.n_groups, self.latent_dim)
         if self.loading_mask.shape != expected_mask_shape:
             msg = "loading_mask must have shape (n_groups, latent_dim)."
             raise ValueError(msg)
@@ -144,7 +144,7 @@ class GaussianLoadingPosterior:
     @property
     def observation_dim(self) -> int:
         """Dimensionality of the observation space."""
-        return self.layout.dim
+        return self.group_layout.dim
 
     @property
     def latent_dim(self) -> int:
@@ -158,7 +158,7 @@ class GaussianLoadingPosterior:
         # (n_groups, latent_dim) -> (observation_dim, latent_dim)
         group_masks = (
             self.loading_mask[group_index].expand(group_dim, -1)
-            for group_index, group_dim in enumerate(self.layout.dims)
+            for group_index, group_dim in enumerate(self.group_layout.dims)
         )
         return torch.cat(tuple(group_masks), dim=0)
 
@@ -259,7 +259,7 @@ class GaussianLoadingPosterior:
         return torch.stack(
             tuple(
                 squared_mean[group_slice].sum(dim=0)
-                for group_slice in self.layout.slices
+                for group_slice in self.group_layout.slices
             )
         )
 
@@ -278,7 +278,7 @@ class GaussianLoadingPosterior:
         return torch.stack(
             tuple(
                 rowwise_expected_square[group_slice].sum(dim=0)
-                for group_slice in self.layout.slices
+                for group_slice in self.group_layout.slices
             )
         )
 
@@ -378,9 +378,9 @@ class BayesianGaussianObservationPosterior:
         )
 
     @property
-    def layout(self) -> GroupLayout:
+    def group_layout(self) -> GroupLayout:
         """Contiguous observation-group layout."""
-        return self.loading.layout
+        return self.loading.group_layout
 
     @property
     def observation_dim(self) -> int:
@@ -463,7 +463,7 @@ class BayesianGaussianObservationPosterior:
             ),
         )
         return BayesianGaussianObservationSample(
-            layout=self.layout,
+            group_layout=self.group_layout,
             params=params,
             ard=self.ard.rsample(sample_shape, generator=generator),
             loading_mask=self.loading.loading_mask,

@@ -129,7 +129,7 @@ class BayesianGaussianObservationSample:
 
     Parameters
     ----------
-    layout : GroupLayout
+    group_layout : GroupLayout
         Contiguous observation-group layout.
     params : GaussianObservationParams
         Concrete loading, offset, and noise-precision values. Its batch
@@ -154,14 +154,14 @@ class BayesianGaussianObservationSample:
     the authority for interpreting these entries.
     """
 
-    layout: GroupLayout
+    group_layout: GroupLayout
     params: GaussianObservationParams
     ard: torch.Tensor
     loading_mask: torch.Tensor
 
     def __post_init__(self) -> None:
-        if not isinstance(self.layout, GroupLayout):
-            msg = "layout must be a GroupLayout object."
+        if not isinstance(self.group_layout, GroupLayout):
+            msg = "group_layout must be a GroupLayout object."
             raise TypeError(msg)
         if not isinstance(self.params, GaussianObservationParams):
             msg = "params must be a GaussianObservationParams object."
@@ -179,18 +179,18 @@ class BayesianGaussianObservationSample:
             msg = "loading_mask must have Boolean dtype."
             raise TypeError(msg)
 
-        if self.params.observation_dim != self.layout.dim:
-            msg = "params and layout must have the same observation dimension."
+        if self.params.observation_dim != self.group_layout.dim:
+            msg = "params and group_layout must have the same observation dimension."
             raise ValueError(msg)
         expected_ard_shape = (
             *self.params.batch_shape,
-            self.layout.n_groups,
+            self.group_layout.n_groups,
             self.params.latent_dim,
         )
         if self.ard.shape != expected_ard_shape:
             msg = "ard must have shape (*batch_shape, n_groups, latent_dim)."
             raise ValueError(msg)
-        expected_mask_shape = (self.layout.n_groups, self.params.latent_dim)
+        expected_mask_shape = (self.group_layout.n_groups, self.params.latent_dim)
         if self.loading_mask.shape != expected_mask_shape:
             msg = "loading_mask must have shape (n_groups, latent_dim)."
             raise ValueError(msg)
@@ -230,7 +230,7 @@ class BayesianGaussianObservationSample:
         #     -> ard_mask: (*batch_shape, n_groups, latent_dim)
         ard_mask = self.loading_mask.reshape(
             *parameter_batch_singletons,
-            self.layout.n_groups,
+            self.group_layout.n_groups,
             self.latent_dim,
         )
         masked_ard = torch.where(ard_mask, self.ard, torch.ones_like(self.ard))
@@ -260,7 +260,7 @@ class BayesianGaussianObservationSample:
         """Loading activity mask expanded across observation dimensions."""
         group_masks = (
             self.loading_mask[group_index].expand(group_dim, -1)
-            for group_index, group_dim in enumerate(self.layout.dims)
+            for group_index, group_dim in enumerate(self.group_layout.dims)
         )
         return torch.cat(tuple(group_masks), dim=0)
 
@@ -321,8 +321,8 @@ def adjust_signal_to_noise_ratio(
             raise TypeError(msg)
         allowed_shapes = {
             torch.Size(),
-            torch.Size((sample.layout.n_groups,)),
-            torch.Size((*sample.batch_shape, sample.layout.n_groups)),
+            torch.Size((sample.group_layout.n_groups,)),
+            torch.Size((*sample.batch_shape, sample.group_layout.n_groups)),
         }
         if target.shape not in allowed_shapes:
             msg = "target must have shape (), (n_groups,), or (*batch_shape, n_groups)."
@@ -344,14 +344,14 @@ def adjust_signal_to_noise_ratio(
     signal_energy = torch.stack(
         tuple(
             sample.params.loading[..., group_slice, :].square().sum(dim=(-2, -1))
-            for group_slice in sample.layout.slices
+            for group_slice in sample.group_layout.slices
         ),
         dim=-1,
     )
     noise_variance = torch.stack(
         tuple(
             sample.params.noise_precision[..., group_slice].reciprocal().sum(dim=-1)
-            for group_slice in sample.layout.slices
+            for group_slice in sample.group_layout.slices
         ),
         dim=-1,
     )
@@ -365,7 +365,7 @@ def adjust_signal_to_noise_ratio(
                 *sample.batch_shape,
                 group_dim,
             )
-            for group_index, group_dim in enumerate(sample.layout.dims)
+            for group_index, group_dim in enumerate(sample.group_layout.dims)
         ),
         dim=-1,
     )
@@ -375,7 +375,7 @@ def adjust_signal_to_noise_ratio(
         noise_precision=sample.params.noise_precision * observation_scale,
     )
     return BayesianGaussianObservationSample(
-        layout=sample.layout,
+        group_layout=sample.group_layout,
         params=adjusted_params,
         ard=sample.ard,
         loading_mask=sample.loading_mask,

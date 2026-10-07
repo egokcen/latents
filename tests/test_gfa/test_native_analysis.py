@@ -28,7 +28,7 @@ def _make_observation_posterior(
 ) -> BayesianGaussianObservationPosterior:
     """Construct a posterior with analytically tractable group statistics."""
     loading = GaussianLoadingPosterior(
-        layout=GroupLayout((2, 1)),
+        group_layout=GroupLayout((2, 1)),
         mean=torch.tensor(
             [[1.0, 0.0], [0.0, 2.0], [3.0, 4.0]],
             dtype=dtype,
@@ -152,7 +152,7 @@ class TestSignalToNoiseRatio:
         precision_rate = posterior.noise_precision.rate.detach().requires_grad_()
         posterior = BayesianGaussianObservationPosterior(
             loading=GaussianLoadingPosterior(
-                layout=posterior.layout,
+                group_layout=posterior.group_layout,
                 mean=loading_mean,
                 covariance_factor=posterior.loading.covariance_factor,
                 loading_mask=posterior.loading.loading_mask,
@@ -443,7 +443,7 @@ class TestAnalyzeDimensionality:
         loading_mean = posterior.loading.mean.detach().requires_grad_()
         posterior = BayesianGaussianObservationPosterior(
             loading=GaussianLoadingPosterior(
-                layout=posterior.layout,
+                group_layout=posterior.group_layout,
                 mean=loading_mean,
                 covariance_factor=posterior.loading.covariance_factor,
                 loading_mask=posterior.loading.loading_mask,

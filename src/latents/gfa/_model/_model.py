@@ -47,7 +47,7 @@ def _compact_loading_posterior(
     observation_mask = torch.cat(
         tuple(
             loading_mask[group_index].expand(group_dim, -1)
-            for group_index, group_dim in enumerate(loading.layout.dims)
+            for group_index, group_dim in enumerate(loading.group_layout.dims)
         ),
         dim=0,
     )
@@ -64,7 +64,7 @@ def _compact_loading_posterior(
     covariance_factor = torch.linalg.cholesky(covariance_for_factorization)
 
     return GaussianLoadingPosterior(
-        layout=loading.layout,
+        group_layout=loading.group_layout,
         mean=loading.mean.index_select(-1, retained_indices),
         covariance_factor=covariance_factor,
         loading_mask=loading_mask,
@@ -77,7 +77,7 @@ def _compact_prior(
 ) -> BayesianGaussianObservationPrior:
     """Select retained latent-variable parameters from an observation prior."""
     return BayesianGaussianObservationPrior(
-        layout=prior.layout,
+        group_layout=prior.group_layout,
         ard_shape=prior.ard_shape.index_select(-1, retained_indices),
         ard_rate=prior.ard_rate.index_select(-1, retained_indices),
         offset_precision=prior.offset_precision,
@@ -108,7 +108,7 @@ class _ObservationPriorBuffers(nn.Module):
 
     def __init__(self, prior: BayesianGaussianObservationPrior) -> None:
         super().__init__()
-        self.layout = prior.layout
+        self.group_layout = prior.group_layout
         self.register_buffer("ard_shape", _buffer_copy(prior.ard_shape))
         self.register_buffer("ard_rate", _buffer_copy(prior.ard_rate))
         self.register_buffer("offset_precision", _buffer_copy(prior.offset_precision))
@@ -123,7 +123,7 @@ class _ObservationPriorBuffers(nn.Module):
     def value(self) -> BayesianGaussianObservationPrior:
         """Return the typed prior represented by the registered buffers."""
         return BayesianGaussianObservationPrior(
-            layout=self.layout,
+            group_layout=self.group_layout,
             ard_shape=self.ard_shape,
             ard_rate=self.ard_rate,
             offset_precision=self.offset_precision,
@@ -138,7 +138,7 @@ class _ObservationPosteriorBuffers(nn.Module):
 
     def __init__(self, posterior: BayesianGaussianObservationPosterior) -> None:
         super().__init__()
-        self.layout = posterior.layout
+        self.group_layout = posterior.group_layout
         self.register_buffer("loading_mean", _buffer_copy(posterior.loading.mean))
         self.register_buffer(
             "loading_covariance_factor",
@@ -162,7 +162,7 @@ class _ObservationPosteriorBuffers(nn.Module):
         """Return the typed posterior represented by the registered buffers."""
         return BayesianGaussianObservationPosterior(
             loading=GaussianLoadingPosterior(
-                layout=self.layout,
+                group_layout=self.group_layout,
                 mean=self.loading_mean,
                 covariance_factor=self.loading_covariance_factor,
                 loading_mask=self.loading_mask,
@@ -235,14 +235,14 @@ class GFAModel(nn.Module):
         return self._posterior_buffers is not None
 
     @property
-    def layout(self) -> GroupLayout:
+    def group_layout(self) -> GroupLayout:
         """Contiguous observation-group layout."""
-        return self._prior_buffers.layout
+        return self._prior_buffers.group_layout
 
     @property
     def observation_dim(self) -> int:
         """Dimensionality of the observation space."""
-        return self.layout.dim
+        return self.group_layout.dim
 
     @property
     def latent_dim(self) -> int:
@@ -430,7 +430,7 @@ class GFAModel(nn.Module):
             msg = "dimensionality must be a DimensionalityResult."
             raise TypeError(msg)
 
-        expected_shape = (self.layout.n_groups, self.latent_dim)
+        expected_shape = (self.group_layout.n_groups, self.latent_dim)
         if dimensionality.significant_latent_mask.shape != expected_shape:
             msg = (
                 "dimensionality and model must have identical group and latent "
@@ -516,7 +516,7 @@ class GFAModel(nn.Module):
         if not isinstance(posterior, BayesianGaussianObservationPosterior):
             msg = "posterior must be a BayesianGaussianObservationPosterior."
             raise TypeError(msg)
-        if posterior.layout != self.layout:
+        if posterior.group_layout != self.group_layout:
             msg = "posterior and model must have identical group layouts."
             raise ValueError(msg)
         if posterior.latent_dim != self.latent_dim:

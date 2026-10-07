@@ -18,7 +18,7 @@ from latents.observation.gaussian import (
 def _make_prior(dtype: torch.dtype = torch.float64) -> BayesianGaussianObservationPrior:
     """Construct a fixed prior for model buffer tests."""
     return BayesianGaussianObservationPrior.homogeneous(
-        layout=GroupLayout((2, 1)),
+        group_layout=GroupLayout((2, 1)),
         latent_dim=2,
         ard_shape=1.5,
         ard_rate=2.0,
@@ -112,7 +112,7 @@ class TestGFAModel:
         prior = _make_prior()
         model = GFAModel(prior)
 
-        assert model.layout == prior.layout
+        assert model.group_layout == prior.group_layout
         assert model.observation_dim == 3
         assert model.latent_dim == 2
         assert model.dtype == torch.float64
@@ -131,7 +131,7 @@ class TestGFAModel:
         prior = _make_prior()
         posterior = _make_observation_posterior(prior)
         loading = GaussianLoadingPosterior(
-            layout=posterior.layout,
+            group_layout=posterior.group_layout,
             mean=posterior.loading.mean.detach().clone().requires_grad_(),
             covariance_factor=posterior.loading.covariance_factor,
             loading_mask=posterior.loading.loading_mask,
@@ -177,13 +177,15 @@ class TestGFAModelValidation:
         with pytest.raises(TypeError, match="prior"):
             GFAModel(object())  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("mismatch", ["layout", "latent_dim", "dtype", "device"])
+    @pytest.mark.parametrize(
+        "mismatch", ["group_layout", "latent_dim", "dtype", "device"]
+    )
     def test_rejects_incompatible_posterior(self, mismatch: str) -> None:
         """A fitted posterior must match all fixed model structure."""
         prior = _make_prior()
         posterior = _make_observation_posterior(prior)
-        if mismatch == "layout":
-            loading = replace(posterior.loading, layout=GroupLayout((1, 2)))
+        if mismatch == "group_layout":
+            loading = replace(posterior.loading, group_layout=GroupLayout((1, 2)))
             posterior = replace(posterior, loading=loading)
         elif mismatch == "latent_dim":
             posterior = _make_observation_posterior(
@@ -226,7 +228,7 @@ class TestGFAModelValidation:
                 ),
             )
         match = {
-            "layout": "group layouts",
+            "group_layout": "group layouts",
             "latent_dim": "latent dimensions",
             "dtype": "dtypes",
             "device": "same device",

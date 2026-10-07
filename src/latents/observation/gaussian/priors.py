@@ -19,7 +19,7 @@ class BayesianGaussianObservationPrior:
 
     Parameters
     ----------
-    layout : GroupLayout
+    group_layout : GroupLayout
         Contiguous observation-group layout.
     ard_shape : Tensor of float, shape (n_groups, latent_dim)
         Gamma shape parameters for Automatic Relevance Determination (ARD).
@@ -37,7 +37,7 @@ class BayesianGaussianObservationPrior:
     Raises
     ------
     TypeError
-        If `layout` or a tensor parameter has an incompatible type.
+        If `group_layout` or a tensor parameter has an incompatible type.
     ValueError
         If parameter shapes, dtypes, or devices are incompatible.
 
@@ -48,7 +48,7 @@ class BayesianGaussianObservationPrior:
     constraints without adding accelerator synchronization during construction.
     """
 
-    layout: GroupLayout
+    group_layout: GroupLayout
     ard_shape: torch.Tensor
     ard_rate: torch.Tensor
     offset_precision: torch.Tensor
@@ -57,8 +57,8 @@ class BayesianGaussianObservationPrior:
     loading_mask: torch.Tensor
 
     def __post_init__(self) -> None:
-        if not isinstance(self.layout, GroupLayout):
-            msg = "layout must be a GroupLayout object."
+        if not isinstance(self.group_layout, GroupLayout):
+            msg = "group_layout must be a GroupLayout object."
             raise TypeError(msg)
 
         floating_parameters = (
@@ -83,7 +83,10 @@ class BayesianGaussianObservationPrior:
             msg = "loading_mask must have Boolean dtype."
             raise TypeError(msg)
 
-        if self.ard_shape.ndim != 2 or self.ard_shape.shape[0] != self.layout.n_groups:
+        if (
+            self.ard_shape.ndim != 2
+            or self.ard_shape.shape[0] != self.group_layout.n_groups
+        ):
             msg = "ard_shape must have shape (n_groups, latent_dim)."
             raise ValueError(msg)
         if self.ard_shape.shape[1] == 0:
@@ -96,7 +99,7 @@ class BayesianGaussianObservationPrior:
             msg = "loading_mask and ard_shape must have identical shapes."
             raise ValueError(msg)
 
-        observation_shape = (self.layout.dim,)
+        observation_shape = (self.group_layout.dim,)
         observation_parameters = (
             ("offset_precision", self.offset_precision),
             ("noise_precision_shape", self.noise_precision_shape),
@@ -121,7 +124,7 @@ class BayesianGaussianObservationPrior:
     @classmethod
     def homogeneous(
         cls,
-        layout: GroupLayout,
+        group_layout: GroupLayout,
         latent_dim: int,
         *,
         ard_shape: float,
@@ -136,7 +139,7 @@ class BayesianGaussianObservationPrior:
 
         Parameters
         ----------
-        layout : GroupLayout
+        group_layout : GroupLayout
             Contiguous observation-group layout.
         latent_dim : int
             Latent dimensionality. Must be positive.
@@ -168,8 +171,8 @@ class BayesianGaussianObservationPrior:
         ValueError
             If `latent_dim` or a scalar hyperparameter is not positive and finite.
         """
-        if not isinstance(layout, GroupLayout):
-            msg = "layout must be a GroupLayout object."
+        if not isinstance(group_layout, GroupLayout):
+            msg = "group_layout must be a GroupLayout object."
             raise TypeError(msg)
         if type(latent_dim) is not int:
             msg = "latent_dim must be an integer."
@@ -197,10 +200,10 @@ class BayesianGaussianObservationPrior:
                 raise ValueError(msg)
 
         tensor_options = {"dtype": dtype, "device": device}
-        group_latent_shape = (layout.n_groups, latent_dim)
-        observation_shape = (layout.dim,)
+        group_latent_shape = (group_layout.n_groups, latent_dim)
+        observation_shape = (group_layout.dim,)
         return cls(
-            layout=layout,
+            group_layout=group_layout,
             ard_shape=torch.full(group_latent_shape, ard_shape, **tensor_options),
             ard_rate=torch.full(group_latent_shape, ard_rate, **tensor_options),
             offset_precision=torch.full(
@@ -222,7 +225,7 @@ class BayesianGaussianObservationPrior:
     @classmethod
     def structured(
         cls,
-        layout: GroupLayout,
+        group_layout: GroupLayout,
         *,
         ard_shape: torch.Tensor,
         ard_rate: torch.Tensor,
@@ -235,7 +238,7 @@ class BayesianGaussianObservationPrior:
 
         Parameters
         ----------
-        layout : GroupLayout
+        group_layout : GroupLayout
             Contiguous observation-group layout.
         ard_shape : Tensor of float, shape (n_groups, latent_dim)
             Gamma shape parameters for ARD. Positive infinity marks a loading
@@ -262,8 +265,8 @@ class BayesianGaussianObservationPrior:
         Raises
         ------
         TypeError
-            If the layout, ARD parameters, or loading mask has an incompatible
-            type.
+            If `group_layout`, the ARD parameters, or the loading mask has an
+            incompatible type.
         ValueError
             If ARD parameter or loading-mask shapes, dtypes, or devices are
             incompatible.
@@ -277,8 +280,8 @@ class BayesianGaussianObservationPrior:
         Finite floating-point values are assumed to be positive. The constructor
         avoids value-based validation that would synchronize an accelerator.
         """
-        if not isinstance(layout, GroupLayout):
-            msg = "layout must be a GroupLayout object."
+        if not isinstance(group_layout, GroupLayout):
+            msg = "group_layout must be a GroupLayout object."
             raise TypeError(msg)
         for name, tensor in (("ard_shape", ard_shape), ("ard_rate", ard_rate)):
             if not isinstance(tensor, torch.Tensor):
@@ -287,7 +290,7 @@ class BayesianGaussianObservationPrior:
             if not torch.is_floating_point(tensor):
                 msg = f"{name} must be a floating-point tensor."
                 raise TypeError(msg)
-        if ard_shape.ndim != 2 or ard_shape.shape[0] != layout.n_groups:
+        if ard_shape.ndim != 2 or ard_shape.shape[0] != group_layout.n_groups:
             msg = "ard_shape must have shape (n_groups, latent_dim)."
             raise ValueError(msg)
         if ard_shape.shape[1] == 0:
@@ -322,7 +325,7 @@ class BayesianGaussianObservationPrior:
             active_mask = loading_mask & ~infinity_mask
 
         return cls(
-            layout=layout,
+            group_layout=group_layout,
             ard_shape=torch.where(active_mask, ard_shape, torch.ones_like(ard_shape)),
             ard_rate=torch.where(active_mask, ard_rate, torch.ones_like(ard_rate)),
             offset_precision=offset_precision,
@@ -334,7 +337,7 @@ class BayesianGaussianObservationPrior:
     @property
     def observation_dim(self) -> int:
         """Dimensionality of the observation space."""
-        return self.layout.dim
+        return self.group_layout.dim
 
     @property
     def latent_dim(self) -> int:
@@ -414,7 +417,7 @@ class BayesianGaussianObservationPrior:
                     group_dim,
                     self.latent_dim,
                 )
-                for group_index, group_dim in enumerate(self.layout.dims)
+                for group_index, group_dim in enumerate(self.group_layout.dims)
             ),
             dim=-2,
         )
@@ -448,7 +451,7 @@ class BayesianGaussianObservationPrior:
         )
 
         return BayesianGaussianObservationSample(
-            layout=self.layout,
+            group_layout=self.group_layout,
             params=GaussianObservationParams(
                 loading=loading,
                 offset=offset,

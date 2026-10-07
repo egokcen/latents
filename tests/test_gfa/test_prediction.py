@@ -24,10 +24,10 @@ def _make_observation_posterior(
     dtype: torch.dtype = torch.float64,
 ) -> BayesianGaussianObservationPosterior:
     """Construct a nontrivial posterior for prediction tests."""
-    layout = GroupLayout((3, 2))
+    group_layout = GroupLayout((3, 2))
     return BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=layout,
+            group_layout=group_layout,
             mean=torch.tensor(
                 [
                     [0.8, -0.2],
@@ -84,7 +84,7 @@ class TestPredictGroup:
         """Prediction agrees with a direct conditional Gaussian calculation."""
         posterior = _make_observation_posterior()
         observations = _make_observations()
-        prediction_layout = GroupLayout((2, 1, 2))
+        prediction_group_layout = GroupLayout((2, 1, 2))
         source_groups = (0, 2)
         source_indices = torch.tensor([0, 1, 3, 4])
         target_index = 2
@@ -120,7 +120,7 @@ class TestPredictGroup:
         actual = predict_group(
             (observations[:, :2], observations[:, 3:]),
             posterior,
-            prediction_layout=prediction_layout,
+            prediction_group_layout=prediction_group_layout,
             source_groups=source_groups,
             target_group=1,
         )
@@ -132,7 +132,7 @@ class TestPredictGroup:
         """Source groups need not include every available nontarget group."""
         posterior = _make_observation_posterior()
         observations = _make_observations()
-        prediction_layout = GroupLayout((2, 1, 2))
+        prediction_group_layout = GroupLayout((2, 1, 2))
         latent_posterior = infer_latent_posterior(
             observations[:, :2],
             posterior,
@@ -146,7 +146,7 @@ class TestPredictGroup:
         actual = predict_group(
             (observations[:, :2],),
             posterior,
-            prediction_layout=prediction_layout,
+            prediction_group_layout=prediction_group_layout,
             source_groups=(0,),
             target_group=2,
         )
@@ -161,7 +161,7 @@ class TestPredictGroup:
         prediction = predict_group(
             (observations[:, :2], observations[:, 3:]),
             _make_observation_posterior(dtype=dtype),
-            prediction_layout=GroupLayout((2, 1, 2)),
+            prediction_group_layout=GroupLayout((2, 1, 2)),
             source_groups=(0, 2),
             target_group=1,
         )
@@ -182,7 +182,7 @@ class TestPredictGroup:
         prediction = predict_group(
             (observations[:, :2], observations[:, 3:]),
             posterior,
-            prediction_layout=GroupLayout((2, 1, 2)),
+            prediction_group_layout=GroupLayout((2, 1, 2)),
             source_groups=(0, 2),
             target_group=1,
         )
@@ -211,7 +211,7 @@ class TestPredictGroupValidation:
         [
             ("source_group_observations", [], "must be a tuple"),
             ("observation_posterior", object(), "observation_posterior"),
-            ("prediction_layout", object(), "prediction_layout"),
+            ("prediction_group_layout", object(), "prediction_group_layout"),
             ("source_groups", [0], "source_groups must be a tuple"),
             ("target_group", True, "target_group must be an integer"),
         ],
@@ -226,7 +226,7 @@ class TestPredictGroupValidation:
         arguments = {
             "source_group_observations": (_make_observations()[:, :2],),
             "observation_posterior": _make_observation_posterior(),
-            "prediction_layout": GroupLayout((2, 1, 2)),
+            "prediction_group_layout": GroupLayout((2, 1, 2)),
             "source_groups": (0,),
             "target_group": 2,
         }
@@ -242,8 +242,8 @@ class TestPredictGroupValidation:
             ((0, 1.0), 2, "only integers"),
             ((2, 0), 1, "strictly increasing"),
             ((0, 0), 1, "strictly increasing"),
-            ((-1,), 1, "within prediction_layout"),
-            ((3,), 1, "within prediction_layout"),
+            ((-1,), 1, "within prediction_group_layout"),
+            ((3,), 1, "within prediction_group_layout"),
             ((0,), -1, "target_group must lie within"),
             ((0,), 3, "target_group must lie within"),
             ((0, 2), 2, "must not also be a source"),
@@ -264,18 +264,18 @@ class TestPredictGroupValidation:
             predict_group(
                 source_observations,
                 _make_observation_posterior(),
-                prediction_layout=GroupLayout((1, 2, 2)),
+                prediction_group_layout=GroupLayout((1, 2, 2)),
                 source_groups=source_groups,
                 target_group=target_group,
             )
 
     def test_rejects_layout_not_spanning_posterior(self) -> None:
-        """The analysis layout must span the fitted observation space."""
+        """The prediction group layout must span the fitted observation space."""
         with pytest.raises(ValueError, match="span the fitted observation space"):
             predict_group(
                 (torch.ones(3, 2, dtype=torch.float64),),
                 _make_observation_posterior(),
-                prediction_layout=GroupLayout((2, 2)),
+                prediction_group_layout=GroupLayout((2, 2)),
                 source_groups=(0,),
                 target_group=1,
             )
@@ -286,7 +286,7 @@ class TestPredictGroupValidation:
             predict_group(
                 (torch.ones(3, 2, dtype=torch.float64),),
                 _make_observation_posterior(),
-                prediction_layout=GroupLayout((2, 1, 2)),
+                prediction_group_layout=GroupLayout((2, 1, 2)),
                 source_groups=(0, 2),
                 target_group=1,
             )
@@ -311,7 +311,7 @@ class TestPredictGroupValidation:
             predict_group(
                 source_group_observations,  # type: ignore[arg-type]
                 _make_observation_posterior(),
-                prediction_layout=GroupLayout((2, 1, 2)),
+                prediction_group_layout=GroupLayout((2, 1, 2)),
                 source_groups=(0,),
                 target_group=1,
             )
@@ -337,7 +337,7 @@ class TestPredictGroupValidation:
                     second_source,
                 ),
                 _make_observation_posterior(),
-                prediction_layout=GroupLayout((2, 1, 2)),
+                prediction_group_layout=GroupLayout((2, 1, 2)),
                 source_groups=(0, 2),
                 target_group=1,
             )
@@ -350,20 +350,20 @@ class TestPredictLeaveGroupOut:
         """The wrapper assembles one prediction from each held-out group."""
         observations = _make_observations()
         posterior = _make_observation_posterior()
-        prediction_layout = GroupLayout((2, 1, 2))
-        group_observations = prediction_layout.split(observations)
+        prediction_group_layout = GroupLayout((2, 1, 2))
+        group_observations = prediction_group_layout.split(observations)
         expected_groups = []
-        for target_group in range(prediction_layout.n_groups):
+        for target_group in range(prediction_group_layout.n_groups):
             source_groups = tuple(
                 group
-                for group in range(prediction_layout.n_groups)
+                for group in range(prediction_group_layout.n_groups)
                 if group != target_group
             )
             expected_groups.append(
                 predict_group(
                     tuple(group_observations[group] for group in source_groups),
                     posterior,
-                    prediction_layout=prediction_layout,
+                    prediction_group_layout=prediction_group_layout,
                     source_groups=source_groups,
                     target_group=target_group,
                 )
@@ -373,7 +373,7 @@ class TestPredictLeaveGroupOut:
         actual = predict_leave_group_out(
             observations,
             posterior,
-            prediction_layout=prediction_layout,
+            prediction_group_layout=prediction_group_layout,
         )
 
         assert actual.shape == observations.shape
@@ -383,20 +383,20 @@ class TestPredictLeaveGroupOut:
         """A held-out group's data cannot leak into its own prediction."""
         observations = _make_observations()
         posterior = _make_observation_posterior()
-        prediction_layout = GroupLayout((2, 1, 2))
-        target_slice = prediction_layout.slices[1]
+        prediction_group_layout = GroupLayout((2, 1, 2))
+        target_slice = prediction_group_layout.slices[1]
         changed_observations = observations.clone()
         changed_observations[:, target_slice] += 100.0
 
         baseline = predict_leave_group_out(
             observations,
             posterior,
-            prediction_layout=prediction_layout,
+            prediction_group_layout=prediction_group_layout,
         )
         changed = predict_leave_group_out(
             changed_observations,
             posterior,
-            prediction_layout=prediction_layout,
+            prediction_group_layout=prediction_group_layout,
         )
 
         torch.testing.assert_close(
@@ -410,7 +410,7 @@ class TestPredictLeaveGroupOut:
         predictions = predict_leave_group_out(
             _make_observations(dtype=dtype),
             _make_observation_posterior(dtype=dtype),
-            prediction_layout=GroupLayout((2, 1, 2)),
+            prediction_group_layout=GroupLayout((2, 1, 2)),
         )
 
         assert predictions.dtype == dtype
@@ -423,7 +423,7 @@ class TestPredictLeaveGroupOut:
         predictions = predict_leave_group_out(
             observations,
             _make_observation_posterior(),
-            prediction_layout=GroupLayout((2, 1, 2)),
+            prediction_group_layout=GroupLayout((2, 1, 2)),
         )
         gradient = torch.autograd.grad(predictions.square().sum(), observations)[0]
 
@@ -444,7 +444,7 @@ class TestPredictLeaveGroupOutValidation:
                 "floating-point",
             ),
             ("observation_posterior", object(), "observation_posterior"),
-            ("prediction_layout", object(), "prediction_layout"),
+            ("prediction_group_layout", object(), "prediction_group_layout"),
         ],
     )
     def test_rejects_invalid_input_types(
@@ -457,7 +457,7 @@ class TestPredictLeaveGroupOutValidation:
         arguments = {
             "observations": _make_observations(),
             "observation_posterior": _make_observation_posterior(),
-            "prediction_layout": GroupLayout((2, 1, 2)),
+            "prediction_group_layout": GroupLayout((2, 1, 2)),
         }
         arguments[name] = value
 
@@ -478,12 +478,12 @@ class TestPredictLeaveGroupOutValidation:
         observations: torch.Tensor,
         match: str,
     ) -> None:
-        """Complete observations must match the feature-last layout."""
+        """Complete observations must match the feature-last group layout."""
         with pytest.raises(ValueError, match=match):
             predict_leave_group_out(
                 observations,
                 _make_observation_posterior(),
-                prediction_layout=GroupLayout((2, 1, 2)),
+                prediction_group_layout=GroupLayout((2, 1, 2)),
             )
 
     def test_rejects_single_group_layout(self) -> None:
@@ -492,16 +492,16 @@ class TestPredictLeaveGroupOutValidation:
             predict_leave_group_out(
                 _make_observations(),
                 _make_observation_posterior(),
-                prediction_layout=GroupLayout((5,)),
+                prediction_group_layout=GroupLayout((5,)),
             )
 
     def test_rejects_layout_not_spanning_posterior(self) -> None:
-        """The analysis layout must span the fitted observation space."""
+        """The prediction group layout must span the fitted observation space."""
         with pytest.raises(ValueError, match="span the fitted observation space"):
             predict_leave_group_out(
                 torch.ones(3, 4, dtype=torch.float64),
                 _make_observation_posterior(),
-                prediction_layout=GroupLayout((2, 2)),
+                prediction_group_layout=GroupLayout((2, 2)),
             )
 
 
@@ -727,18 +727,18 @@ class TestLeaveGroupOutPredictivePerformance:
         """The workflow scores the shared leave-group-out predictions."""
         observations = _make_observations()
         posterior = _make_observation_posterior()
-        prediction_layout = GroupLayout((2, 1, 2))
+        prediction_group_layout = GroupLayout((2, 1, 2))
         predictions = predict_leave_group_out(
             observations,
             posterior,
-            prediction_layout=prediction_layout,
+            prediction_group_layout=prediction_group_layout,
         )
         expected = prediction_metrics(observations, predictions)
 
         actual = leave_group_out_predictive_performance(
             observations,
             posterior,
-            prediction_layout=prediction_layout,
+            prediction_group_layout=prediction_group_layout,
         )
 
         torch.testing.assert_close(actual.r2, expected.r2)

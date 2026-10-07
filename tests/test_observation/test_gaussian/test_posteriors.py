@@ -35,7 +35,7 @@ def _make_loading_posterior(
         dtype=dtype,
     )
     return GaussianLoadingPosterior(
-        layout=GroupLayout((2, 1)),
+        group_layout=GroupLayout((2, 1)),
         mean=mean,
         covariance_factor=covariance_factor,
         loading_mask=torch.tensor([[True, False, True], [False, True, True]]),
@@ -98,7 +98,7 @@ class TestGaussianLoadingPosterior:
         mean = torch.arange(1.0, 10.0).reshape(3, 3)
         covariance_factor = torch.tril(torch.arange(1.0, 28.0).reshape(3, 3, 3))
         posterior = GaussianLoadingPosterior(
-            layout=GroupLayout((2, 1)),
+            group_layout=GroupLayout((2, 1)),
             mean=mean,
             covariance_factor=covariance_factor,
             loading_mask=torch.tensor(
@@ -148,7 +148,7 @@ class TestGaussianLoadingPosterior:
         mean = torch.ones(3, 3, dtype=torch.float64, requires_grad=True)
         covariance_factor = torch.eye(3, dtype=torch.float64).expand(3, 3, 3)
         posterior = GaussianLoadingPosterior(
-            layout=GroupLayout((2, 1)),
+            group_layout=GroupLayout((2, 1)),
             mean=mean,
             covariance_factor=covariance_factor,
             loading_mask=torch.ones(2, 3, dtype=torch.bool),
@@ -196,7 +196,7 @@ class TestGaussianLoadingPosterior:
         )
         covariance_factor.requires_grad_()
         posterior = GaussianLoadingPosterior(
-            layout=GroupLayout((2, 1)),
+            group_layout=GroupLayout((2, 1)),
             mean=mean,
             covariance_factor=covariance_factor,
             loading_mask=torch.tensor(
@@ -256,7 +256,7 @@ class TestGaussianLoadingPosterior:
         )
         covariance_factor.requires_grad_()
         posterior = GaussianLoadingPosterior(
-            layout=GroupLayout((2, 1)),
+            group_layout=GroupLayout((2, 1)),
             mean=mean,
             covariance_factor=covariance_factor,
             loading_mask=torch.tensor(
@@ -289,7 +289,7 @@ class TestGaussianLoadingPosterior:
         )
         covariance_factor.requires_grad_()
         posterior = GaussianLoadingPosterior(
-            layout=GroupLayout((2, 1)),
+            group_layout=GroupLayout((2, 1)),
             mean=mean,
             covariance_factor=covariance_factor,
             loading_mask=torch.tensor(
@@ -354,7 +354,7 @@ class TestGaussianLoadingPosteriorValidation:
         """Every posterior parameter must be a tensor."""
         posterior = _make_loading_posterior()
         parameters = {
-            "layout": posterior.layout,
+            "group_layout": posterior.group_layout,
             "mean": posterior.mean,
             "covariance_factor": posterior.covariance_factor,
             "loading_mask": posterior.loading_mask,
@@ -369,7 +369,7 @@ class TestGaussianLoadingPosteriorValidation:
         """Numerical posterior parameters must use floating-point dtypes."""
         posterior = _make_loading_posterior()
         parameters = {
-            "layout": posterior.layout,
+            "group_layout": posterior.group_layout,
             "mean": posterior.mean,
             "covariance_factor": posterior.covariance_factor,
             "loading_mask": posterior.loading_mask,
@@ -413,10 +413,10 @@ class TestGaussianLoadingPosteriorValidation:
         value: torch.Tensor,
         match: str,
     ) -> None:
-        """Posterior tensors must match the layout and latent dimensionality."""
+        """Posterior tensors must match the group layout and latent dimensionality."""
         posterior = _make_loading_posterior()
         parameters = {
-            "layout": posterior.layout,
+            "group_layout": posterior.group_layout,
             "mean": posterior.mean,
             "covariance_factor": posterior.covariance_factor,
             "loading_mask": posterior.loading_mask,
@@ -432,7 +432,7 @@ class TestGaussianLoadingPosteriorValidation:
 
         with pytest.raises(TypeError, match="Boolean dtype"):
             GaussianLoadingPosterior(
-                layout=posterior.layout,
+                group_layout=posterior.group_layout,
                 mean=posterior.mean,
                 covariance_factor=posterior.covariance_factor,
                 loading_mask=posterior.loading_mask.to(torch.float32),
@@ -444,7 +444,7 @@ class TestGaussianLoadingPosteriorValidation:
 
         with pytest.raises(ValueError, match="identical dtypes"):
             GaussianLoadingPosterior(
-                layout=posterior.layout,
+                group_layout=posterior.group_layout,
                 mean=posterior.mean,
                 covariance_factor=posterior.covariance_factor.to(torch.float64),
                 loading_mask=posterior.loading_mask,
@@ -455,7 +455,7 @@ class TestGaussianLoadingPosteriorValidation:
         """All posterior tensors must reside on the same device."""
         posterior = _make_loading_posterior()
         parameters = {
-            "layout": posterior.layout,
+            "group_layout": posterior.group_layout,
             "mean": posterior.mean,
             "covariance_factor": posterior.covariance_factor,
             "loading_mask": posterior.loading_mask,
@@ -469,9 +469,9 @@ class TestGaussianLoadingPosteriorValidation:
         """The posterior must carry validated group metadata."""
         posterior = _make_loading_posterior()
 
-        with pytest.raises(TypeError, match="layout must be a GroupLayout"):
+        with pytest.raises(TypeError, match="group_layout must be a GroupLayout"):
             GaussianLoadingPosterior(
-                layout=(2, 1),  # type: ignore[arg-type]
+                group_layout=(2, 1),  # type: ignore[arg-type]
                 mean=posterior.mean,
                 covariance_factor=posterior.covariance_factor,
                 loading_mask=posterior.loading_mask,
@@ -485,7 +485,7 @@ class TestBayesianGaussianObservationPosterior:
         """Structural metadata follows the loading posterior."""
         posterior = _make_observation_posterior()
 
-        assert posterior.layout is posterior.loading.layout
+        assert posterior.group_layout is posterior.loading.group_layout
         assert posterior.observation_dim == 3
         assert posterior.latent_dim == 3
 
@@ -572,7 +572,7 @@ class TestBayesianGaussianObservationPosterior:
         )
         posterior = BayesianGaussianObservationPosterior(
             loading=GaussianLoadingPosterior(
-                layout=GroupLayout((2, 1)),
+                group_layout=GroupLayout((2, 1)),
                 mean=loading_mean,
                 covariance_factor=torch.eye(3, dtype=torch.float64).expand(3, 3, 3),
                 loading_mask=torch.tensor(
@@ -613,7 +613,7 @@ class TestBayesianGaussianObservationPosterior:
         )
 
         assert isinstance(sample, BayesianGaussianObservationSample)
-        assert sample.layout is posterior.layout
+        assert sample.group_layout is posterior.group_layout
         assert sample.loading_mask is posterior.loading.loading_mask
         assert sample.batch_shape == torch.Size((2, 4))
         assert sample.params.loading.shape == (2, 4, 3, 3)
@@ -684,7 +684,7 @@ class TestBayesianGaussianObservationPosterior:
         noise_rate = torch.full((3,), 2.0, dtype=torch.float64, requires_grad=True)
         posterior = BayesianGaussianObservationPosterior(
             loading=GaussianLoadingPosterior(
-                layout=GroupLayout((2, 1)),
+                group_layout=GroupLayout((2, 1)),
                 mean=loading_mean,
                 covariance_factor=loading_factor,
                 loading_mask=torch.tensor(

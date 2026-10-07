@@ -33,7 +33,7 @@ def _make_bayesian_sample(
 ) -> BayesianGaussianObservationSample:
     """Construct a masked Bayesian parameter sample for focused tests."""
     return BayesianGaussianObservationSample(
-        layout=GroupLayout((2, 1)),
+        group_layout=GroupLayout((2, 1)),
         params=GaussianObservationParams(
             loading=torch.ones(*batch_shape, 3, 2, dtype=dtype),
             offset=torch.zeros(*batch_shape, 3, dtype=dtype),
@@ -49,7 +49,7 @@ def _compute_groupwise_signal_to_noise_ratio(
 ) -> torch.Tensor:
     """Compute groupwise ratios independently for adjustment tests."""
     ratios = []
-    for group_slice in sample.layout.slices:
+    for group_slice in sample.group_layout.slices:
         loading = sample.params.loading[..., group_slice, :]
         precision = sample.params.noise_precision[..., group_slice]
         ratios.append(
@@ -261,7 +261,7 @@ class TestBayesianGaussianObservationSample:
         ).expand(sample.params.loading.shape)
         ard_mask = sample.loading_mask.reshape(
             *((1,) * len(batch_shape)),
-            sample.layout.n_groups,
+            sample.group_layout.n_groups,
             sample.latent_dim,
         ).expand(sample.ard.shape)
 
@@ -284,7 +284,7 @@ class TestBayesianGaussianObservationSample:
         loading = torch.ones(3, 2, dtype=torch.float64, requires_grad=True)
         ard = torch.full((2, 2), 2.0, dtype=torch.float64, requires_grad=True)
         sample = BayesianGaussianObservationSample(
-            layout=GroupLayout((2, 1)),
+            group_layout=GroupLayout((2, 1)),
             params=GaussianObservationParams(
                 loading=loading,
                 offset=torch.zeros(3, dtype=torch.float64),
@@ -308,7 +308,7 @@ class TestBayesianGaussianObservationSample:
     @pytest.mark.parametrize(
         ("field", "value", "match"),
         [
-            ("layout", (2, 1), "layout must be a GroupLayout"),
+            ("group_layout", (2, 1), "group_layout must be a GroupLayout"),
             ("params", object(), "params must be a GaussianObservationParams"),
             ("ard", 1.0, "ard must be a torch.Tensor"),
             ("loading_mask", 1.0, "loading_mask must be a torch.Tensor"),
@@ -323,7 +323,7 @@ class TestBayesianGaussianObservationSample:
         """Every field must contain its prescribed value type."""
         sample = _make_bayesian_sample()
         fields = {
-            "layout": sample.layout,
+            "group_layout": sample.group_layout,
             "params": sample.params,
             "ard": sample.ard,
             "loading_mask": sample.loading_mask,
@@ -353,7 +353,7 @@ class TestBayesianGaussianObservationSample:
         """ARD and mask shapes must follow the concrete parameters."""
         sample = _make_bayesian_sample(batch_shape=(4,))
         fields = {
-            "layout": sample.layout,
+            "group_layout": sample.group_layout,
             "params": sample.params,
             "ard": sample.ard,
             "loading_mask": sample.loading_mask,
@@ -364,12 +364,12 @@ class TestBayesianGaussianObservationSample:
             BayesianGaussianObservationSample(**fields)
 
     def test_rejects_layout_with_incompatible_observation_dimension(self) -> None:
-        """The layout must partition the concrete observation parameters."""
+        """The group layout must partition the concrete observation parameters."""
         sample = _make_bayesian_sample()
 
         with pytest.raises(ValueError, match="same observation dimension"):
             BayesianGaussianObservationSample(
-                layout=GroupLayout((2, 2)),
+                group_layout=GroupLayout((2, 2)),
                 params=sample.params,
                 ard=torch.ones(2, 2),
                 loading_mask=sample.loading_mask,
@@ -381,7 +381,7 @@ class TestBayesianGaussianObservationSample:
 
         with pytest.raises(TypeError, match="ard must be a floating-point tensor"):
             BayesianGaussianObservationSample(
-                layout=sample.layout,
+                group_layout=sample.group_layout,
                 params=sample.params,
                 ard=sample.ard.to(torch.int64),
                 loading_mask=sample.loading_mask,
@@ -393,7 +393,7 @@ class TestBayesianGaussianObservationSample:
 
         with pytest.raises(TypeError, match="loading_mask must have Boolean dtype"):
             BayesianGaussianObservationSample(
-                layout=sample.layout,
+                group_layout=sample.group_layout,
                 params=sample.params,
                 ard=sample.ard,
                 loading_mask=sample.loading_mask.to(torch.float32),
@@ -404,7 +404,7 @@ class TestBayesianGaussianObservationSample:
         """Every tensor must reside on the concrete parameter device."""
         sample = _make_bayesian_sample()
         fields = {
-            "layout": sample.layout,
+            "group_layout": sample.group_layout,
             "params": sample.params,
             "ard": sample.ard,
             "loading_mask": sample.loading_mask,
@@ -420,7 +420,7 @@ class TestBayesianGaussianObservationSample:
 
         with pytest.raises(ValueError, match="identical dtypes"):
             BayesianGaussianObservationSample(
-                layout=sample.layout,
+                group_layout=sample.group_layout,
                 params=sample.params,
                 ard=sample.ard.to(torch.float64),
                 loading_mask=sample.loading_mask,
@@ -436,7 +436,7 @@ class TestAdjustSignalToNoiseRatio:
 
         adjusted = adjust_signal_to_noise_ratio(sample, target=5.0)
 
-        expected = torch.full((sample.layout.n_groups,), 5.0, dtype=torch.float64)
+        expected = torch.full((sample.group_layout.n_groups,), 5.0, dtype=torch.float64)
         torch.testing.assert_close(
             _compute_groupwise_signal_to_noise_ratio(adjusted),
             expected,
@@ -463,7 +463,7 @@ class TestAdjustSignalToNoiseRatio:
 
         torch.testing.assert_close(
             _compute_groupwise_signal_to_noise_ratio(adjusted),
-            target.expand(sample.layout.n_groups),
+            target.expand(sample.group_layout.n_groups),
         )
 
     def test_batched_target_sets_each_parameter_draw_independently(self) -> None:
@@ -500,7 +500,7 @@ class TestAdjustSignalToNoiseRatio:
             noise_precision=torch.tensor([1.0, 4.0, 2.0], dtype=torch.float64),
         )
         sample = BayesianGaussianObservationSample(
-            layout=sample.layout,
+            group_layout=sample.group_layout,
             params=params,
             ard=sample.ard,
             loading_mask=sample.loading_mask,
@@ -544,7 +544,7 @@ class TestAdjustSignalToNoiseRatio:
             requires_grad=True,
         )
         sample = BayesianGaussianObservationSample(
-            layout=GroupLayout((2, 1)),
+            group_layout=GroupLayout((2, 1)),
             params=GaussianObservationParams(
                 loading=loading,
                 offset=torch.zeros(3, dtype=torch.float64),

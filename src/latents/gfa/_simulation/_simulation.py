@@ -174,8 +174,8 @@ class GFASimulationResult:
                 msg = f"{name} must be a floating-point tensor."
                 raise TypeError(msg)
 
-        if self.observation_parameters.layout != self.prior.layout:
-            msg = "observation_parameters and prior must have the same layout."
+        if self.observation_parameters.group_layout != self.prior.group_layout:
+            msg = "observation_parameters and prior must have the same group layout."
             raise ValueError(msg)
         if self.observation_parameters.latent_dim != self.prior.latent_dim:
             msg = (
@@ -225,7 +225,7 @@ class GFASimulationResult:
 
         target = self.configuration.signal_to_noise_ratio
         if isinstance(target, torch.Tensor):
-            if target.ndim > 0 and target.shape[-1] != self.prior.layout.n_groups:
+            if target.ndim > 0 and target.shape[-1] != self.prior.group_layout.n_groups:
                 msg = "signal_to_noise_ratio must have final dimension n_groups."
                 raise ValueError(msg)
             if target.dtype != reference.dtype:

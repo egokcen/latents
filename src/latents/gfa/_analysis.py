@@ -210,7 +210,7 @@ def group_noise_variance(
     return torch.stack(
         tuple(
             observation_noise_variance[group_slice].sum()
-            for group_slice in posterior.layout.slices
+            for group_slice in posterior.group_layout.slices
         )
     )
 
@@ -462,7 +462,7 @@ def analyze_dimensionality(
     # fraction.T: (latent_dim, n_groups) -> (n_dimension_types, n_groups)
     fraction_by_type = fraction.new_zeros(
         dimension_types.shape[0],
-        posterior.layout.n_groups,
+        posterior.group_layout.n_groups,
     ).index_add(0, type_indices, fraction.T)
 
     return DimensionalityResult(

@@ -108,8 +108,8 @@ def save_gfa_model(
     metadata = {
         "format": _MODEL_FORMAT,
         "schema_version": _MODEL_SCHEMA_VERSION,
-        "group_dims": json.dumps(prior.layout.dims),
-        "group_names": json.dumps(prior.layout.names),
+        "group_dims": json.dumps(prior.group_layout.dims),
+        "group_names": json.dumps(prior.group_layout.names),
         "is_fitted": "true" if posterior is not None else "false",
     }
     atomic_save_file(_model_tensors(prior, posterior), path, metadata)
@@ -188,11 +188,11 @@ def load_gfa_model(
         metadata = file.metadata() or {}
         tensor_keys = set(file.keys())
         is_fitted = _validate_schema(metadata, tensor_keys)
-        layout = parse_group_layout(metadata, artifact="GFA model")
+        group_layout = parse_group_layout(metadata, artifact="GFA model")
         tensors = {key: file.get_tensor(key) for key in tensor_keys}
 
     prior = BayesianGaussianObservationPrior(
-        layout=layout,
+        group_layout=group_layout,
         ard_shape=tensors["prior.ard_shape"],
         ard_rate=tensors["prior.ard_rate"],
         offset_precision=tensors["prior.offset_precision"],
@@ -205,7 +205,7 @@ def load_gfa_model(
 
     posterior = BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=layout,
+            group_layout=group_layout,
             mean=tensors["posterior.loading_mean"],
             covariance_factor=tensors["posterior.loading_covariance_factor"],
             loading_mask=prior.loading_mask,

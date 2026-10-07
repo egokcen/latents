@@ -68,9 +68,9 @@ class GFAVariationalState:
             raise ValueError(msg)
 
     @property
-    def layout(self) -> GroupLayout:
+    def group_layout(self) -> GroupLayout:
         """Contiguous observation-group layout."""
-        return self.observation_posterior.layout
+        return self.observation_posterior.group_layout
 
     @property
     def observation_dim(self) -> int:

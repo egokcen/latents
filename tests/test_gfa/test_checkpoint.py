@@ -103,7 +103,9 @@ def _assert_checkpoints_equal(
     expected: GFACAVICheckpoint,
 ) -> None:
     """Assert exact equality of checkpoint topology, metadata, and tensors."""
-    assert actual.observation_prior.layout == expected.observation_prior.layout
+    assert (
+        actual.observation_prior.group_layout == expected.observation_prior.group_layout
+    )
     assert actual.solver_state.status == expected.solver_state.status
     assert actual.solver_state.configuration == expected.solver_state.configuration
     assert (

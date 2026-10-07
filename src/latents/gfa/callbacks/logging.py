@@ -45,7 +45,7 @@ class LoggingCallback(GFACAVICallback):
         solver_state = context.solver_state
         status = solver_state.status
         latent_mean = solver_state.variational_state.latent_posterior.mean
-        group_layout = context.observation_prior.layout
+        group_layout = context.observation_prior.group_layout
 
         # Existing diagnostics belong to the previous portion of a continued fit.
         self._elbo_decrease_reported = status.elbo_decreased

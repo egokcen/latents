@@ -124,7 +124,7 @@ class TestGFAModelSerialization:
         loaded = GFAModel.load(path, device="cpu")
 
         assert loaded.is_fitted
-        assert loaded.layout == model.layout
+        assert loaded.group_layout == model.group_layout
         assert loaded.dtype == model.dtype
         assert loaded.device == torch.device("cpu")
         _assert_tensors_equal(_prior_tensors(loaded.prior), _prior_tensors(model.prior))
@@ -148,7 +148,7 @@ class TestGFAModelSerialization:
         loaded = GFAModel.load(path)
 
         assert not loaded.is_fitted
-        assert loaded.layout == model.layout
+        assert loaded.group_layout == model.group_layout
         _assert_tensors_equal(_prior_tensors(loaded.prior), _prior_tensors(model.prior))
 
     def test_omits_data_specific_and_solver_outputs(self, tmp_path) -> None:

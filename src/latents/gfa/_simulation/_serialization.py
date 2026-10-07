@@ -80,7 +80,7 @@ def _validate_configuration_prior(
         return
     if (
         signal_to_noise_ratio.ndim > 0
-        and signal_to_noise_ratio.shape[-1] != prior.layout.n_groups
+        and signal_to_noise_ratio.shape[-1] != prior.group_layout.n_groups
     ):
         msg = "signal_to_noise_ratio must have final dimension n_groups."
         raise ValueError(msg)
@@ -128,8 +128,8 @@ def _recipe_metadata(
     metadata = {
         "format": _RECIPE_FORMAT,
         "schema_version": _RECIPE_SCHEMA_VERSION,
-        "group_dims": json.dumps(prior.layout.dims),
-        "group_names": json.dumps(prior.layout.names),
+        "group_dims": json.dumps(prior.group_layout.dims),
+        "group_names": json.dumps(prior.group_layout.names),
         "n_samples": str(configuration.n_samples),
         "sample_shape": json.dumps(tuple(configuration.sample_shape)),
         "signal_to_noise_ratio_kind": signal_to_noise_ratio_kind,
@@ -356,7 +356,7 @@ def load_simulation_recipe(
         metadata = file.metadata() or {}
         tensor_keys = set(file.keys())
         signal_to_noise_ratio_kind = _validate_recipe_schema(metadata, tensor_keys)
-        layout = parse_group_layout(metadata, artifact="GFA simulation recipe")
+        group_layout = parse_group_layout(metadata, artifact="GFA simulation recipe")
         tensors = {key: file.get_tensor(key) for key in tensor_keys}
 
     configuration = _parse_configuration(
@@ -366,7 +366,7 @@ def load_simulation_recipe(
         artifact="GFA simulation recipe",
     )
     prior = BayesianGaussianObservationPrior(
-        layout=layout,
+        group_layout=group_layout,
         ard_shape=tensors["prior.ard_shape"],
         ard_rate=tensors["prior.ard_rate"],
         offset_precision=tensors["prior.offset_precision"],
@@ -467,7 +467,7 @@ def load_simulation_result(
         metadata = file.metadata() or {}
         tensor_keys = set(file.keys())
         signal_to_noise_ratio_kind = _validate_result_schema(metadata, tensor_keys)
-        layout = parse_group_layout(metadata, artifact="GFA simulation result")
+        group_layout = parse_group_layout(metadata, artifact="GFA simulation result")
         tensors = {key: file.get_tensor(key) for key in tensor_keys}
 
     configuration = _parse_configuration(
@@ -477,7 +477,7 @@ def load_simulation_result(
         artifact="GFA simulation result",
     )
     prior = BayesianGaussianObservationPrior(
-        layout=layout,
+        group_layout=group_layout,
         ard_shape=tensors["prior.ard_shape"],
         ard_rate=tensors["prior.ard_rate"],
         offset_precision=tensors["prior.offset_precision"],
@@ -486,7 +486,7 @@ def load_simulation_result(
         loading_mask=tensors["prior.loading_mask"],
     )
     observation_parameters = BayesianGaussianObservationSample(
-        layout=layout,
+        group_layout=group_layout,
         params=GaussianObservationParams(
             loading=tensors["sample.observation.loading"],
             offset=tensors["sample.observation.offset"],

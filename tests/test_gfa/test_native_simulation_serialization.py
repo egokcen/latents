@@ -27,9 +27,9 @@ def _make_recipe(
     seed: int | None = 17,
 ) -> tuple[GFASimulationConfiguration, BayesianGaussianObservationPrior]:
     """Construct a structured simulation recipe for persistence tests."""
-    layout = GroupLayout((2, 1), names=("first", "second"))
+    group_layout = GroupLayout((2, 1), names=("first", "second"))
     prior = BayesianGaussianObservationPrior.structured(
-        layout,
+        group_layout,
         ard_shape=torch.tensor(
             [[2.0, torch.inf], [3.0, 4.0]],
             dtype=torch.float64,
@@ -163,7 +163,7 @@ class TestGFASimulationRecipeSerialization:
         )
 
         _assert_configurations_equal(loaded_configuration, configuration)
-        assert loaded_prior.layout == prior.layout
+        assert loaded_prior.group_layout == prior.group_layout
         for actual, expected in zip(
             _recipe_tensors(loaded_prior),
             _recipe_tensors(prior),
@@ -355,7 +355,7 @@ class TestGFASimulationResultSerialization:
         actual = load_simulation_result(path, device=torch.device("cpu"))
 
         _assert_configurations_equal(actual.configuration, expected.configuration)
-        assert actual.prior.layout == expected.prior.layout
+        assert actual.prior.group_layout == expected.prior.group_layout
         for actual_tensor, expected_tensor in zip(
             _recipe_tensors(actual.prior),
             _recipe_tensors(expected.prior),

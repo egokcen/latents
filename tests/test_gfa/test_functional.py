@@ -34,11 +34,11 @@ def _make_observation_posterior(
     loading_mask: torch.Tensor | None = None,
 ) -> BayesianGaussianObservationPosterior:
     """Construct a nontrivial observation posterior for update tests."""
-    layout = GroupLayout((3, 2))
+    group_layout = GroupLayout((3, 2))
     latent_dim = 2
     if loading_mask is None:
         loading_mask = torch.ones(
-            layout.n_groups,
+            group_layout.n_groups,
             latent_dim,
             dtype=torch.bool,
             device=device,
@@ -68,7 +68,7 @@ def _make_observation_posterior(
     )
     return BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=layout,
+            group_layout=group_layout,
             mean=loading_mean,
             # Gradient perturbations must remain within the posterior's
             # lower-triangular covariance-factor parameterization.
@@ -77,13 +77,15 @@ def _make_observation_posterior(
         ),
         ard=GammaPosterior(
             shape=torch.full(
-                (layout.n_groups, latent_dim), 2.0, dtype=dtype, device=device
+                (group_layout.n_groups, latent_dim), 2.0, dtype=dtype, device=device
             ),
-            rate=torch.ones(layout.n_groups, latent_dim, dtype=dtype, device=device),
+            rate=torch.ones(
+                group_layout.n_groups, latent_dim, dtype=dtype, device=device
+            ),
         ),
         offset=DiagonalGaussianPosterior(
             mean=torch.tensor([0.2, -0.1, 0.3, 0.0, -0.2], dtype=dtype, device=device),
-            std=torch.full((layout.dim,), 0.1, dtype=dtype, device=device),
+            std=torch.full((group_layout.dim,), 0.1, dtype=dtype, device=device),
         ),
         noise_precision=GammaPosterior(
             shape=torch.tensor([3.0, 4.0, 5.0, 6.0, 7.0], dtype=dtype, device=device),
@@ -148,15 +150,15 @@ def _latent_update_for_gradcheck(
     observation_indices: tuple[int, ...] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Expose differentiable update inputs to PyTorch gradient checking."""
-    layout = GroupLayout((3, 2))
+    group_layout = GroupLayout((3, 2))
     latent_dim = loading_mean.shape[1]
     observation_posterior = BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=layout,
+            group_layout=group_layout,
             mean=loading_mean,
             covariance_factor=covariance_factor,
             loading_mask=torch.ones(
-                layout.n_groups,
+                group_layout.n_groups,
                 latent_dim,
                 dtype=torch.bool,
                 device=loading_mean.device,
@@ -164,13 +166,13 @@ def _latent_update_for_gradcheck(
         ),
         ard=GammaPosterior(
             shape=torch.ones(
-                layout.n_groups,
+                group_layout.n_groups,
                 latent_dim,
                 dtype=loading_mean.dtype,
                 device=loading_mean.device,
             ),
             rate=torch.ones(
-                layout.n_groups,
+                group_layout.n_groups,
                 latent_dim,
                 dtype=loading_mean.dtype,
                 device=loading_mean.device,
@@ -227,17 +229,17 @@ def _loading_update_for_gradcheck(
 
 def _make_observation_prior(
     *,
-    layout: GroupLayout | None = None,
+    group_layout: GroupLayout | None = None,
     latent_dim: int = 2,
     dtype: torch.dtype = torch.float64,
     device: torch.device | str = "cpu",
     loading_mask: torch.Tensor | None = None,
 ) -> BayesianGaussianObservationPrior:
     """Construct an observation prior for functional-update tests."""
-    if layout is None:
-        layout = GroupLayout((3, 2))
-    group_latent_shape = (layout.n_groups, latent_dim)
-    observation_shape = (layout.dim,)
+    if group_layout is None:
+        group_layout = GroupLayout((3, 2))
+    group_latent_shape = (group_layout.n_groups, latent_dim)
+    observation_shape = (group_layout.dim,)
     if loading_mask is None:
         loading_mask = torch.ones(
             group_latent_shape,
@@ -245,7 +247,7 @@ def _make_observation_prior(
             device=device,
         )
     return BayesianGaussianObservationPrior(
-        layout=layout,
+        group_layout=group_layout,
         ard_shape=torch.full(group_latent_shape, 1.5, dtype=dtype, device=device),
         ard_rate=torch.full(group_latent_shape, 0.75, dtype=dtype, device=device),
         offset_precision=torch.ones(observation_shape, dtype=dtype, device=device),
@@ -336,15 +338,15 @@ def _ard_update_for_gradcheck(
     ard_rate: torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Expose differentiable ARD-update inputs to gradient checking."""
-    layout = GroupLayout((3, 2))
+    group_layout = GroupLayout((3, 2))
     loading_posterior = GaussianLoadingPosterior(
-        layout=layout,
+        group_layout=group_layout,
         mean=loading_mean,
         # Numerical perturbations must remain within the lower-triangular
         # covariance-factor parameterization.
         covariance_factor=torch.tril(covariance_factor),
         loading_mask=torch.ones(
-            layout.n_groups,
+            group_layout.n_groups,
             loading_mean.shape[1],
             dtype=torch.bool,
             device=loading_mean.device,
@@ -352,7 +354,7 @@ def _ard_update_for_gradcheck(
     )
     reference = _make_observation_prior()
     observation_prior = BayesianGaussianObservationPrior(
-        layout=layout,
+        group_layout=group_layout,
         ard_shape=ard_shape,
         ard_rate=ard_rate,
         offset_precision=reference.offset_precision,
@@ -376,7 +378,7 @@ def _offset_update_for_gradcheck(
     observation_reference = _make_observation_posterior()
     observation_posterior = BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=observation_reference.layout,
+            group_layout=observation_reference.group_layout,
             mean=loading_mean,
             covariance_factor=observation_reference.loading.covariance_factor,
             loading_mask=observation_reference.loading.loading_mask,
@@ -392,7 +394,7 @@ def _offset_update_for_gradcheck(
     )
     prior_reference = _make_observation_prior()
     observation_prior = BayesianGaussianObservationPrior(
-        layout=prior_reference.layout,
+        group_layout=prior_reference.group_layout,
         ard_shape=prior_reference.ard_shape,
         ard_rate=prior_reference.ard_rate,
         offset_precision=offset_precision,
@@ -424,7 +426,7 @@ def _noise_precision_update_for_gradcheck(
     observation_reference = _make_observation_posterior()
     observation_posterior = BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=observation_reference.layout,
+            group_layout=observation_reference.group_layout,
             mean=loading_mean,
             # Numerical perturbations must remain within the lower-triangular
             # covariance-factor parameterization.
@@ -443,7 +445,7 @@ def _noise_precision_update_for_gradcheck(
     )
     prior_reference = _make_observation_prior()
     observation_prior = BayesianGaussianObservationPrior(
-        layout=prior_reference.layout,
+        group_layout=prior_reference.group_layout,
         ard_shape=prior_reference.ard_shape,
         ard_rate=prior_reference.ard_rate,
         offset_precision=prior_reference.offset_precision,
@@ -598,7 +600,7 @@ def _reference_gfa_elbo(
     ).sum()
 
     loading_term = observations.new_zeros(())
-    for group_index, group_slice in enumerate(variational_state.layout.slices):
+    for group_index, group_slice in enumerate(variational_state.group_layout.slices):
         active = loading_posterior.loading_mask[group_index]
         if not torch.any(active):
             continue
@@ -698,7 +700,7 @@ def _gfa_elbo_for_gradcheck(
     """Expose all continuous ELBO inputs to gradient checking."""
     reference_variational_state = _make_variational_state()
     loading_posterior = GaussianLoadingPosterior(
-        layout=reference_variational_state.layout,
+        group_layout=reference_variational_state.group_layout,
         mean=loading_mean,
         # Gradcheck perturbations must remain in the lower-triangular
         # covariance-factor parameterization.
@@ -722,7 +724,7 @@ def _gfa_elbo_for_gradcheck(
         latent_posterior=latent_posterior,
     )
     observation_prior = BayesianGaussianObservationPrior(
-        layout=reference_variational_state.layout,
+        group_layout=reference_variational_state.group_layout,
         ard_shape=prior_ard_shape,
         ard_rate=prior_ard_rate,
         offset_precision=prior_offset_precision,
@@ -1401,7 +1403,7 @@ class TestUpdateARDPosterior:
 
     def test_inactive_inputs_have_zero_gradients(self) -> None:
         """Inactive ARD statistics have no source-parameter gradient paths."""
-        layout = GroupLayout((3, 2))
+        group_layout = GroupLayout((3, 2))
         loading_mask = torch.tensor([[True, False], [True, True]])
         loading_mean = torch.tensor(
             [
@@ -1417,7 +1419,7 @@ class TestUpdateARDPosterior:
         covariance_factor = torch.eye(2, dtype=torch.float64).expand(5, 2, 2).clone()
         covariance_factor.requires_grad_()
         loading_posterior = GaussianLoadingPosterior(
-            layout=layout,
+            group_layout=group_layout,
             mean=loading_mean,
             covariance_factor=covariance_factor,
             loading_mask=loading_mask,
@@ -1426,7 +1428,7 @@ class TestUpdateARDPosterior:
         ard_rate = torch.full((2, 2), 0.75, dtype=torch.float64, requires_grad=True)
         reference = _make_observation_prior()
         observation_prior = BayesianGaussianObservationPrior(
-            layout=layout,
+            group_layout=group_layout,
             ard_shape=ard_shape,
             ard_rate=ard_rate,
             offset_precision=reference.offset_precision,
@@ -1523,7 +1525,7 @@ class TestUpdateARDPosteriorValidation:
         with pytest.raises(ValueError, match="identical layouts"):
             update_ard_posterior(
                 _make_observation_posterior().loading,
-                _make_observation_prior(layout=GroupLayout((2, 3))),
+                _make_observation_prior(group_layout=GroupLayout((2, 3))),
             )
 
     def test_rejects_mismatched_latent_dimension(self) -> None:
@@ -1793,7 +1795,7 @@ class TestUpdateOffsetPosteriorValidation:
                 _make_observations(),
                 _make_observation_posterior(),
                 _make_latent_posterior(),
-                _make_observation_prior(layout=GroupLayout((2, 3))),
+                _make_observation_prior(group_layout=GroupLayout((2, 3))),
             )
 
     @pytest.mark.parametrize(
@@ -2104,7 +2106,7 @@ class TestUpdateNoisePrecisionPosteriorValidation:
                 _make_observations(),
                 _make_observation_posterior(),
                 _make_latent_posterior(),
-                _make_observation_prior(layout=GroupLayout((2, 3))),
+                _make_observation_prior(group_layout=GroupLayout((2, 3))),
             )
 
     @pytest.mark.parametrize(
@@ -2838,7 +2840,7 @@ class TestGFAELBOValidation:
             gfa_elbo(
                 _make_observations(),
                 _make_variational_state(),
-                _make_observation_prior(layout=GroupLayout((2, 3))),
+                _make_observation_prior(group_layout=GroupLayout((2, 3))),
             )
 
     def test_rejects_mismatched_latent_dimension(self) -> None:

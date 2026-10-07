@@ -16,7 +16,7 @@ def _make_prior(
 ) -> BayesianGaussianObservationPrior:
     """Construct a homogeneous prior for focused tests."""
     return BayesianGaussianObservationPrior.homogeneous(
-        layout=GroupLayout((4, 2)),
+        group_layout=GroupLayout((4, 2)),
         latent_dim=3,
         ard_shape=1.5,
         ard_rate=2.5,
@@ -33,7 +33,7 @@ def _make_masked_prior(
 ) -> BayesianGaussianObservationPrior:
     """Construct a structured prior with inactive loading blocks."""
     return BayesianGaussianObservationPrior.structured(
-        layout=GroupLayout((4, 2)),
+        group_layout=GroupLayout((4, 2)),
         ard_shape=torch.full((2, 3), 3.0, dtype=dtype),
         ard_rate=torch.full((2, 3), 2.0, dtype=dtype),
         offset_precision=torch.full((6,), 2.5, dtype=dtype),
@@ -76,7 +76,7 @@ class TestBayesianGaussianObservationPriorHomogeneous:
         assert prior.loading_mask.all()
 
     def test_derives_dimensions(self) -> None:
-        """Materialized dimensions follow the layout and ARD tensors."""
+        """Materialized dimensions follow the group layout and ARD tensors."""
         prior = _make_prior()
 
         assert prior.observation_dim == 6
@@ -111,7 +111,7 @@ class TestBayesianGaussianObservationPriorHomogeneous:
         """At least one latent dimension is required."""
         with pytest.raises(ValueError, match="latent_dim must be positive"):
             BayesianGaussianObservationPrior.homogeneous(
-                layout=GroupLayout((4, 2)),
+                group_layout=GroupLayout((4, 2)),
                 latent_dim=latent_dim,
                 ard_shape=1.0,
                 ard_rate=1.0,
@@ -124,7 +124,7 @@ class TestBayesianGaussianObservationPriorHomogeneous:
         """Latent dimensionality must be an integer."""
         with pytest.raises(TypeError, match="latent_dim must be an integer"):
             BayesianGaussianObservationPrior.homogeneous(
-                layout=GroupLayout((4, 2)),
+                group_layout=GroupLayout((4, 2)),
                 latent_dim=3.0,  # type: ignore[arg-type]
                 ard_shape=1.0,
                 ard_rate=1.0,
@@ -161,7 +161,7 @@ class TestBayesianGaussianObservationPriorHomogeneous:
 
         with pytest.raises(ValueError, match=f"{name} must be positive and finite"):
             BayesianGaussianObservationPrior.homogeneous(
-                layout=GroupLayout((4, 2)),
+                group_layout=GroupLayout((4, 2)),
                 latent_dim=3,
                 **hyperparameters,  # type: ignore[arg-type]
             )
@@ -170,7 +170,7 @@ class TestBayesianGaussianObservationPriorHomogeneous:
         """Materialized hyperparameters must use a floating-point dtype."""
         with pytest.raises(TypeError, match=r"floating-point torch\.dtype"):
             BayesianGaussianObservationPrior.homogeneous(
-                layout=GroupLayout((4, 2)),
+                group_layout=GroupLayout((4, 2)),
                 latent_dim=3,
                 ard_shape=1.0,
                 ard_rate=1.0,
@@ -193,7 +193,7 @@ class TestBayesianGaussianObservationPriorStructured:
             [[1.5, 2.5, 3.5], [4.5, 5.5, 6.5]],
         )
         prior = BayesianGaussianObservationPrior.structured(
-            layout=GroupLayout((4, 2)),
+            group_layout=GroupLayout((4, 2)),
             ard_shape=ard_shape,
             ard_rate=ard_rate,
             offset_precision=torch.full((6,), 2.0),
@@ -223,7 +223,7 @@ class TestBayesianGaussianObservationPriorStructured:
             [[True, True, True], [False, True, True]],
         )
         prior = BayesianGaussianObservationPrior.structured(
-            layout=GroupLayout((4, 2)),
+            group_layout=GroupLayout((4, 2)),
             ard_shape=ard_shape,
             ard_rate=torch.full((2, 3), 2.0),
             offset_precision=torch.full((6,), 2.0),
@@ -256,7 +256,7 @@ class TestBayesianGaussianObservationPriorStructured:
         )
         ard_rate = torch.full((2, 3), 2.0, dtype=torch.float64, requires_grad=True)
         prior = BayesianGaussianObservationPrior.structured(
-            layout=GroupLayout((4, 2)),
+            group_layout=GroupLayout((4, 2)),
             ard_shape=ard_shape,
             ard_rate=ard_rate,
             offset_precision=torch.full((6,), 2.0, dtype=torch.float64),
@@ -295,7 +295,7 @@ class TestBayesianGaussianObservationPriorStructured:
         """Explicit masks must match the ARD structure and tensor placement."""
         with pytest.raises(exception, match=match):
             BayesianGaussianObservationPrior.structured(
-                layout=GroupLayout((4, 2)),
+                group_layout=GroupLayout((4, 2)),
                 ard_shape=torch.ones(2, 3),
                 ard_rate=torch.ones(2, 3),
                 offset_precision=torch.ones(6),
@@ -322,7 +322,7 @@ class TestBayesianGaussianObservationPriorSampling:
         )
 
         assert isinstance(sample, BayesianGaussianObservationSample)
-        assert sample.layout is prior.layout
+        assert sample.group_layout is prior.group_layout
         assert sample.loading_mask is prior.loading_mask
         assert sample.batch_shape == torch.Size(sample_shape)
         assert sample.params.loading.shape == (*sample_shape, 6, 3)
@@ -389,7 +389,7 @@ class TestBayesianGaussianObservationPriorSampling:
                     group_dim,
                     -1,
                 )
-                for group_index, group_dim in enumerate(prior.layout.dims)
+                for group_index, group_dim in enumerate(prior.group_layout.dims)
             ),
             dim=1,
         )
@@ -397,7 +397,7 @@ class TestBayesianGaussianObservationPriorSampling:
 
         # Check each group separately so a mistaken group-to-row mapping cannot
         # disappear through aggregation across the complete loading matrix.
-        for group_slice in prior.layout.slices:
+        for group_slice in prior.group_layout.slices:
             group_loading = standardized_loading[:, group_slice]
             # The smaller group supplies 20,000 values per latent. Its mean
             # standard error is about 0.007, so 0.03 allows over four standard
@@ -452,7 +452,7 @@ class TestBayesianGaussianObservationPriorSampling:
             [[True, False, True], [False, True, True]],
         )
         prior = BayesianGaussianObservationPrior.structured(
-            layout=GroupLayout((4, 2)),
+            group_layout=GroupLayout((4, 2)),
             ard_shape=ard_shape,
             ard_rate=ard_rate,
             offset_precision=offset_precision,
@@ -495,9 +495,9 @@ class TestBayesianGaussianObservationPriorStructure:
         """The prior must carry validated group metadata."""
         prior = _make_prior()
 
-        with pytest.raises(TypeError, match="layout must be a GroupLayout"):
+        with pytest.raises(TypeError, match="group_layout must be a GroupLayout"):
             BayesianGaussianObservationPrior(
-                layout=(4, 2),  # type: ignore[arg-type]
+                group_layout=(4, 2),  # type: ignore[arg-type]
                 ard_shape=prior.ard_shape,
                 ard_rate=prior.ard_rate,
                 offset_precision=prior.offset_precision,
@@ -528,7 +528,7 @@ class TestBayesianGaussianObservationPriorStructure:
         """Prior tensors must match their model dimensions."""
         prior = _make_prior()
         parameters = {
-            "layout": prior.layout,
+            "group_layout": prior.group_layout,
             "ard_shape": prior.ard_shape,
             "ard_rate": prior.ard_rate,
             "offset_precision": prior.offset_precision,
@@ -547,7 +547,7 @@ class TestBayesianGaussianObservationPriorStructure:
 
         with pytest.raises(ValueError, match="identical dtypes"):
             BayesianGaussianObservationPrior(
-                layout=prior.layout,
+                group_layout=prior.group_layout,
                 ard_shape=prior.ard_shape,
                 ard_rate=prior.ard_rate.to(torch.float64),
                 offset_precision=prior.offset_precision,
@@ -562,7 +562,7 @@ class TestBayesianGaussianObservationPriorStructure:
 
         with pytest.raises(ValueError, match="same device"):
             BayesianGaussianObservationPrior(
-                layout=prior.layout,
+                group_layout=prior.group_layout,
                 ard_shape=prior.ard_shape,
                 ard_rate=prior.ard_rate.to("meta"),
                 offset_precision=prior.offset_precision,

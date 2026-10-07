@@ -18,16 +18,16 @@ from latents.observation.gaussian import (
 
 def _make_prior(
     *,
-    layout: GroupLayout | None = None,
+    group_layout: GroupLayout | None = None,
     latent_dim: int = 2,
     dtype: torch.dtype = torch.float64,
     device: torch.device | str = "cpu",
 ) -> BayesianGaussianObservationPrior:
     """Construct a homogeneous observation prior for contract tests."""
-    if layout is None:
-        layout = GroupLayout((2, 1))
+    if group_layout is None:
+        group_layout = GroupLayout((2, 1))
     return BayesianGaussianObservationPrior.homogeneous(
-        layout,
+        group_layout,
         latent_dim,
         ard_shape=2.0,
         ard_rate=3.0,
@@ -43,7 +43,7 @@ def _make_differentiable_prior() -> BayesianGaussianObservationPrior:
     """Construct a prior whose floating-point tensors are autograd leaves."""
     prior = _make_prior()
     return BayesianGaussianObservationPrior(
-        layout=prior.layout,
+        group_layout=prior.group_layout,
         ard_shape=prior.ard_shape.requires_grad_(),
         ard_rate=prior.ard_rate.requires_grad_(),
         offset_precision=prior.offset_precision.requires_grad_(),
@@ -72,7 +72,7 @@ def _make_observation_parameters(
             **tensor_options,
         )
     return BayesianGaussianObservationSample(
-        layout=prior.layout,
+        group_layout=prior.group_layout,
         params=GaussianObservationParams(
             loading=loading,
             offset=torch.zeros(
@@ -88,7 +88,7 @@ def _make_observation_parameters(
         ),
         ard=torch.ones(
             *sample_shape,
-            prior.layout.n_groups,
+            prior.group_layout.n_groups,
             prior.latent_dim,
             **tensor_options,
         ),
@@ -146,7 +146,7 @@ def _groupwise_signal_to_noise_ratio(
     signal_energy = torch.stack(
         tuple(
             sample.params.loading[..., group_slice, :].square().sum(dim=(-2, -1))
-            for group_slice in sample.layout.slices
+            for group_slice in sample.group_layout.slices
         ),
         dim=-1,
     )
@@ -155,7 +155,7 @@ def _groupwise_signal_to_noise_ratio(
     noise_variance = torch.stack(
         tuple(
             sample.params.noise_precision[..., group_slice].reciprocal().sum(dim=-1)
-            for group_slice in sample.layout.slices
+            for group_slice in sample.group_layout.slices
         ),
         dim=-1,
     )
@@ -416,10 +416,10 @@ class TestGFASimulationResult:
     def test_rejects_incompatible_observation_parameter_layout(self) -> None:
         """Sampled parameters must follow the generating prior's group layout."""
         result = _make_result()
-        other_prior = _make_prior(layout=GroupLayout((1, 2)))
+        other_prior = _make_prior(group_layout=GroupLayout((1, 2)))
         observation_parameters = _make_observation_parameters(other_prior)
 
-        with pytest.raises(ValueError, match="same layout"):
+        with pytest.raises(ValueError, match="same group layout"):
             GFASimulationResult(
                 configuration=result.configuration,
                 prior=result.prior,
@@ -657,7 +657,7 @@ class TestSimulate:
         base_prior = _make_prior()
         loading_mask = torch.tensor([[True, False], [False, True]])
         prior = BayesianGaussianObservationPrior(
-            layout=base_prior.layout,
+            group_layout=base_prior.group_layout,
             ard_shape=base_prior.ard_shape,
             ard_rate=base_prior.ard_rate,
             offset_precision=base_prior.offset_precision,

@@ -39,7 +39,7 @@ def _make_prior(
 ) -> BayesianGaussianObservationPrior:
     """Construct a prior for focused initialization tests."""
     prior = BayesianGaussianObservationPrior.homogeneous(
-        layout=GroupLayout((3, 2)),
+        group_layout=GroupLayout((3, 2)),
         latent_dim=3,
         ard_shape=1.5,
         ard_rate=2.5,
@@ -115,7 +115,7 @@ class TestInitializeGFAVariationalState:
         group_variance = torch.stack(
             tuple(
                 feature_variance[group_slice].mean()
-                for group_slice in prior.layout.slices
+                for group_slice in prior.group_layout.slices
             )
         )
         group_loading_second_moment = group_variance / prior.latent_dim
@@ -124,7 +124,7 @@ class TestInitializeGFAVariationalState:
         observation_loading_second_moment = torch.cat(
             tuple(
                 group_loading_second_moment[group_index].expand(group_dim, 1)
-                for group_index, group_dim in enumerate(prior.layout.dims)
+                for group_index, group_dim in enumerate(prior.group_layout.dims)
             )
         )
 
@@ -193,13 +193,13 @@ class TestInitializeGFAVariationalState:
         expected_ard_shape = torch.stack(
             tuple(
                 prior.ard_shape[group_index] + 0.5 * group_dim
-                for group_index, group_dim in enumerate(prior.layout.dims)
+                for group_index, group_dim in enumerate(prior.group_layout.dims)
             )
         )
         expected_ard_rate = prior.ard_rate + 0.5 * torch.stack(
             tuple(
                 loading_energy[group_slice].sum(dim=0)
-                for group_slice in prior.layout.slices
+                for group_slice in prior.group_layout.slices
             )
         )
         torch.testing.assert_close(observation_posterior.ard.shape, expected_ard_shape)

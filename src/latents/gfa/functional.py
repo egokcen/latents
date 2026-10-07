@@ -267,7 +267,9 @@ def update_loading_posterior(
     observation_ard_mean = torch.cat(
         tuple(
             ard_mean[group_index].expand(group_dim, -1)
-            for group_index, group_dim in enumerate(observation_posterior.layout.dims)
+            for group_index, group_dim in enumerate(
+                observation_posterior.group_layout.dims
+            )
         ),
         dim=0,
     )
@@ -310,7 +312,7 @@ def update_loading_posterior(
     # both latent dimensions of each covariance factor, restoring exact
     # structural zeros and zero gradients.
     return GaussianLoadingPosterior(
-        layout=observation_posterior.layout,
+        group_layout=observation_posterior.group_layout,
         mean=mean,
         covariance_factor=covariance_factor,
         loading_mask=loading_posterior.loading_mask,
@@ -361,7 +363,7 @@ def update_ard_posterior(
     if not isinstance(observation_prior, BayesianGaussianObservationPrior):
         msg = "observation_prior must be a BayesianGaussianObservationPrior object."
         raise TypeError(msg)
-    if loading_posterior.layout != observation_prior.layout:
+    if loading_posterior.group_layout != observation_prior.group_layout:
         msg = "loading_posterior and observation_prior must have identical layouts."
         raise ValueError(msg)
     if loading_posterior.latent_dim != observation_prior.latent_dim:
@@ -384,7 +386,7 @@ def update_ard_posterior(
     group_loading_energy = torch.stack(
         tuple(
             loading_second_moment[group_slice].sum(dim=0)
-            for group_slice in loading_posterior.layout.slices
+            for group_slice in loading_posterior.group_layout.slices
         )
     )
 
@@ -393,7 +395,7 @@ def update_ard_posterior(
     shape = torch.stack(
         tuple(
             observation_prior.ard_shape[group_index] + 0.5 * group_dim
-            for group_index, group_dim in enumerate(loading_posterior.layout.dims)
+            for group_index, group_dim in enumerate(loading_posterior.group_layout.dims)
         )
     )
     rate = observation_prior.ard_rate + 0.5 * group_loading_energy
@@ -482,7 +484,7 @@ def update_offset_posterior(
     if observation_posterior.latent_dim != latent_posterior.latent_dim:
         msg = "observation and latent posteriors must have the same latent_dim."
         raise ValueError(msg)
-    if observation_posterior.layout != observation_prior.layout:
+    if observation_posterior.group_layout != observation_prior.group_layout:
         msg = "observation_posterior and observation_prior must have identical layouts."
         raise ValueError(msg)
     if observation_posterior.latent_dim != observation_prior.latent_dim:
@@ -642,7 +644,7 @@ def update_noise_precision_posterior(
     if observation_posterior.latent_dim != latent_posterior.latent_dim:
         msg = "observation and latent posteriors must have the same latent_dim."
         raise ValueError(msg)
-    if observation_posterior.layout != observation_prior.layout:
+    if observation_posterior.group_layout != observation_prior.group_layout:
         msg = "observation_posterior and observation_prior must have identical layouts."
         raise ValueError(msg)
     if observation_posterior.latent_dim != observation_prior.latent_dim:
@@ -955,7 +957,7 @@ def gfa_elbo(
     ):
         msg = "observations and variational_state must have the same dimensions."
         raise ValueError(msg)
-    if variational_state.layout != observation_prior.layout:
+    if variational_state.group_layout != observation_prior.group_layout:
         msg = "variational_state and observation_prior must have identical layouts."
         raise ValueError(msg)
     if variational_state.latent_dim != observation_prior.latent_dim:
@@ -1015,14 +1017,14 @@ def gfa_elbo(
     observation_ard_mean = torch.cat(
         tuple(
             observation_posterior.ard.mean[group_index].expand(group_dim, -1)
-            for group_index, group_dim in enumerate(variational_state.layout.dims)
+            for group_index, group_dim in enumerate(variational_state.group_layout.dims)
         ),
         dim=0,
     )
     observation_expected_log_ard = torch.cat(
         tuple(
             observation_posterior.ard.expected_log[group_index].expand(group_dim, -1)
-            for group_index, group_dim in enumerate(variational_state.layout.dims)
+            for group_index, group_dim in enumerate(variational_state.group_layout.dims)
         ),
         dim=0,
     )

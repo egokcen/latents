@@ -161,7 +161,7 @@ def initialize_gfa_variational_state(
     group_variance = torch.stack(
         tuple(
             feature_variance[group_slice].mean()
-            for group_slice in observation_prior.layout.slices
+            for group_slice in observation_prior.group_layout.slices
         )
     )
     active_latent_count = observation_prior.loading_mask.sum(dim=-1).clamp_min(1)
@@ -172,7 +172,7 @@ def initialize_gfa_variational_state(
     observation_loading_second_moment = torch.cat(
         tuple(
             group_loading_second_moment[group_index].expand(group_dim, 1)
-            for group_index, group_dim in enumerate(observation_prior.layout.dims)
+            for group_index, group_dim in enumerate(observation_prior.group_layout.dims)
         ),
         dim=0,
     )
@@ -194,7 +194,7 @@ def initialize_gfa_variational_state(
         loading_covariance_fraction * observation_loading_second_moment
     ).expand(-1, latent_dim)
     loading_posterior = GaussianLoadingPosterior(
-        layout=observation_prior.layout,
+        group_layout=observation_prior.group_layout,
         mean=loading_mean,
         covariance_factor=torch.diag_embed(loading_std),
         loading_mask=observation_prior.loading_mask,

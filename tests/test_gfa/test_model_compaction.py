@@ -20,14 +20,14 @@ def _make_fitted_model(
     disconnected_middle: bool = False,
 ) -> GFAModel:
     """Construct a fitted three-dimensional model with two relevant dimensions."""
-    layout = GroupLayout((2, 1))
+    group_layout = GroupLayout((2, 1))
     if disconnected_middle:
         loading_mask = torch.tensor([[True, False, True], [True, False, True]])
     else:
         loading_mask = torch.tensor([[True, True, True], [True, False, True]])
 
     prior = BayesianGaussianObservationPrior.structured(
-        layout,
+        group_layout,
         ard_shape=torch.full((2, 3), 1.5, dtype=dtype),
         ard_rate=torch.full((2, 3), 2.0, dtype=dtype),
         offset_precision=torch.tensor([2.0, 3.0, 4.0], dtype=dtype),
@@ -56,7 +56,7 @@ def _make_fitted_model(
 
     posterior = BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=layout,
+            group_layout=group_layout,
             mean=loading_mean,
             covariance_factor=loading_covariance_factor,
             loading_mask=loading_mask,

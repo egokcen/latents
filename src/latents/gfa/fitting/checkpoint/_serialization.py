@@ -139,8 +139,8 @@ def save_gfa_cavi_checkpoint(
     metadata = {
         "format": _CHECKPOINT_FORMAT,
         "schema_version": _CHECKPOINT_SCHEMA_VERSION,
-        "group_dims": json.dumps(prior.layout.dims),
-        "group_names": json.dumps(prior.layout.names),
+        "group_dims": json.dumps(prior.group_layout.dims),
+        "group_names": json.dumps(prior.group_layout.names),
         "completed_iterations": str(status.completed_iterations),
         "stop_reason": json.dumps(status.stop_reason),
         "elbo_decreased": "true" if status.elbo_decreased else "false",
@@ -235,7 +235,7 @@ def _validate_checkpoint_contents(
 ) -> None:
     """Validate relationships not enforced by the component constructors."""
     variational_state = solver_state.variational_state
-    if prior.layout != variational_state.layout:
+    if prior.group_layout != variational_state.group_layout:
         msg = "Checkpoint prior and variational state have different group layouts."
         raise ValueError(msg)
     if prior.ard_shape.shape[1] != variational_state.latent_dim:
@@ -316,14 +316,14 @@ def load_gfa_cavi_checkpoint(
         metadata = file.metadata() or {}
         tensor_keys = set(file.keys())
         _validate_checkpoint_schema(metadata, tensor_keys)
-        layout = parse_group_layout(metadata, artifact="GFA CAVI checkpoint")
+        group_layout = parse_group_layout(metadata, artifact="GFA CAVI checkpoint")
         status, convergence_baseline, configuration = _parse_checkpoint_metadata(
             metadata
         )
         tensors = {key: file.get_tensor(key) for key in tensor_keys}
 
     prior = BayesianGaussianObservationPrior(
-        layout=layout,
+        group_layout=group_layout,
         ard_shape=tensors["prior.ard_shape"],
         ard_rate=tensors["prior.ard_rate"],
         offset_precision=tensors["prior.offset_precision"],
@@ -333,7 +333,7 @@ def load_gfa_cavi_checkpoint(
     )
     observation_posterior = BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=layout,
+            group_layout=group_layout,
             mean=tensors["variational.observation.loading_mean"],
             covariance_factor=tensors[
                 "variational.observation.loading_covariance_factor"

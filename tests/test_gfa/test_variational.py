@@ -21,29 +21,29 @@ def _make_observation_posterior(
     device: torch.device | str = "cpu",
 ) -> BayesianGaussianObservationPosterior:
     """Construct an observation posterior for variational-state tests."""
-    layout = GroupLayout((3, 2))
+    group_layout = GroupLayout((3, 2))
     return BayesianGaussianObservationPosterior(
         loading=GaussianLoadingPosterior(
-            layout=layout,
-            mean=torch.ones(layout.dim, 3, dtype=dtype, device=device),
+            group_layout=group_layout,
+            mean=torch.ones(group_layout.dim, 3, dtype=dtype, device=device),
             covariance_factor=torch.eye(3, dtype=dtype, device=device).expand(
-                layout.dim, 3, 3
+                group_layout.dim, 3, 3
             ),
             loading_mask=torch.ones(
-                layout.n_groups, 3, dtype=torch.bool, device=device
+                group_layout.n_groups, 3, dtype=torch.bool, device=device
             ),
         ),
         ard=GammaPosterior(
-            shape=torch.ones(layout.n_groups, 3, dtype=dtype, device=device),
-            rate=torch.ones(layout.n_groups, 3, dtype=dtype, device=device),
+            shape=torch.ones(group_layout.n_groups, 3, dtype=dtype, device=device),
+            rate=torch.ones(group_layout.n_groups, 3, dtype=dtype, device=device),
         ),
         offset=DiagonalGaussianPosterior(
-            mean=torch.zeros(layout.dim, dtype=dtype, device=device),
-            std=torch.ones(layout.dim, dtype=dtype, device=device),
+            mean=torch.zeros(group_layout.dim, dtype=dtype, device=device),
+            std=torch.ones(group_layout.dim, dtype=dtype, device=device),
         ),
         noise_precision=GammaPosterior(
-            shape=torch.ones(layout.dim, dtype=dtype, device=device),
-            rate=torch.ones(layout.dim, dtype=dtype, device=device),
+            shape=torch.ones(group_layout.dim, dtype=dtype, device=device),
+            rate=torch.ones(group_layout.dim, dtype=dtype, device=device),
         ),
     )
 
@@ -87,7 +87,7 @@ class TestGFAVariationalState:
 
         assert variational_state.observation_posterior is observation_posterior
         assert variational_state.latent_posterior is latent_posterior
-        assert variational_state.layout is observation_posterior.layout
+        assert variational_state.group_layout is observation_posterior.group_layout
         assert variational_state.observation_dim == 5
         assert variational_state.latent_dim == 3
         assert variational_state.n_samples == 4
