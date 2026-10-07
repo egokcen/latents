@@ -5,7 +5,6 @@ from typing import Literal
 import pytest
 import torch
 
-from latents.data import GroupLayout
 from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
 from latents.gfa.fitting.initialization import initialize_gfa_variational_state
 from latents.gfa.fitting.solvers import CAVI
@@ -14,28 +13,6 @@ from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 StopReason = Literal["interrupted", "converged", "max_iterations"] | None
 CallbackEvent = tuple[str, str, int, StopReason]
-
-
-def _make_observations() -> torch.Tensor:
-    """Construct nonconstant feature-last observations."""
-    return torch.tensor(
-        [[1.0, 2.0, -1.0], [-1.0, 1.0, 2.0], [2.0, -2.0, 1.0], [0.0, 3.0, -2.0]],
-        dtype=torch.float64,
-    )
-
-
-def _make_prior() -> BayesianGaussianObservationPrior:
-    """Construct a homogeneous prior for a small overcomplete problem."""
-    return BayesianGaussianObservationPrior.homogeneous(
-        GroupLayout((2, 1)),
-        4,
-        ard_shape=1.0,
-        ard_rate=1.0,
-        offset_precision=2.0,
-        noise_precision_shape=1.0,
-        noise_precision_rate=1.0,
-        dtype=torch.float64,
-    )
 
 
 def _make_generator(seed: int = 7) -> torch.Generator:
@@ -125,17 +102,19 @@ class _InterruptingCallback(GFACAVICallback):
 class TestGFACAVICallbackLifecycle:
     """Tests for normal callback lifecycle behavior."""
 
-    def test_invokes_callbacks_in_order_with_completed_history(self) -> None:
+    def test_invokes_callbacks_in_order_with_completed_history(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Hooks follow callback order and expose only completed iterations."""
-        observations = _make_observations()
-        prior = _make_prior()
         events: list[CallbackEvent] = []
         first = _RecordingCallback("first", events)
         second = _RecordingCallback("second", events)
 
         CAVI(max_iterations=2, relative_tolerance=0.0).solve(
-            observations,
-            prior,
+            cavi_observations,
+            overcomplete_prior,
             generator=_make_generator(),
             callbacks=(first, second),
         )
@@ -154,21 +133,26 @@ class TestGFACAVICallbackLifecycle:
             completed = context.solver_state.status.completed_iterations
             # History contains the initialization plus one value per iteration.
             assert context.solver_state.history.elbo.shape == (completed + 1,)
-            assert context.observation_prior is prior
+            assert context.observation_prior is overcomplete_prior
             assert context.max_iterations == 2
 
-    def test_resume_starts_from_restored_iteration(self) -> None:
+    def test_resume_starts_from_restored_iteration(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Continuation starts with the restored progress marked active."""
-        observations = _make_observations()
-        prior = _make_prior()
         partial = CAVI(max_iterations=2, relative_tolerance=0.0).solve(
-            observations, prior, generator=_make_generator()
+            cavi_observations, overcomplete_prior, generator=_make_generator()
         )
         events: list[CallbackEvent] = []
         callback = _RecordingCallback("callback", events)
 
         CAVI(max_iterations=4, relative_tolerance=0.0).solve(
-            observations, prior, resume=partial, callbacks=(callback,)
+            cavi_observations,
+            overcomplete_prior,
+            resume=partial,
+            callbacks=(callback,),
         )
 
         assert events == [
@@ -178,15 +162,17 @@ class TestGFACAVICallbackLifecycle:
             ("callback", "end", 4, "max_iterations"),
         ]
 
-    def test_final_iteration_reports_convergence_before_fit_end(self) -> None:
+    def test_final_iteration_reports_convergence_before_fit_end(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """The iteration and fit-end hooks receive the converged status."""
-        observations = _make_observations()
-        prior = _make_prior()
         initial = initialize_gfa_variational_state(
-            observations, prior, generator=_make_generator()
+            cavi_observations, overcomplete_prior, generator=_make_generator()
         )
         reference = CAVI(max_iterations=3, relative_tolerance=0.0).solve(
-            observations, prior, initial=initial
+            cavi_observations, overcomplete_prior, initial=initial
         )
         # The third iteration is the first one eligible for convergence.
         third_iteration_change = abs(
@@ -199,38 +185,52 @@ class TestGFACAVICallbackLifecycle:
             max_iterations=4,
             relative_tolerance=0.0,
             absolute_tolerance=third_iteration_change,
-        ).solve(observations, prior, initial=initial, callbacks=(callback,))
+        ).solve(
+            cavi_observations,
+            overcomplete_prior,
+            initial=initial,
+            callbacks=(callback,),
+        )
 
         assert events[-2:] == [
             ("callback", "iteration", 3, "converged"),
             ("callback", "end", 3, "converged"),
         ]
 
-    def test_subclass_may_override_only_selected_hooks(self) -> None:
+    def test_subclass_may_override_only_selected_hooks(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Inherited no-op hooks require no boilerplate overrides."""
         callback = _StartOnlyCallback()
 
         CAVI(max_iterations=1).solve(
-            _make_observations(),
-            _make_prior(),
+            cavi_observations,
+            overcomplete_prior,
             generator=_make_generator(),
             callbacks=(callback,),
         )
 
         assert callback.start_count == 1
 
-    def test_no_op_callback_does_not_change_trajectory(self) -> None:
+    def test_no_op_callback_does_not_change_trajectory(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Observing the lifecycle leaves numerical results unchanged."""
-        observations = _make_observations()
-        prior = _make_prior()
         initial = initialize_gfa_variational_state(
-            observations, prior, generator=_make_generator()
+            cavi_observations, overcomplete_prior, generator=_make_generator()
         )
         solver = CAVI(max_iterations=3, relative_tolerance=0.0)
 
-        expected = solver.solve(observations, prior, initial=initial)
+        expected = solver.solve(cavi_observations, overcomplete_prior, initial=initial)
         actual = solver.solve(
-            observations, prior, initial=initial, callbacks=(GFACAVICallback(),)
+            cavi_observations,
+            overcomplete_prior,
+            initial=initial,
+            callbacks=(GFACAVICallback(),),
         )
 
         torch.testing.assert_close(
@@ -249,14 +249,18 @@ class TestGFACAVICallbackLifecycle:
 class TestGFACAVICallbackInterrupt:
     """Tests for interrupted callback lifecycle behavior."""
 
-    def test_reports_latest_completed_iteration_and_reraises(self) -> None:
+    def test_reports_latest_completed_iteration_and_reraises(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """An interrupt hook receives resumable progress before propagation."""
         callback = _InterruptingCallback()
 
         with pytest.raises(KeyboardInterrupt):
             CAVI(max_iterations=3).solve(
-                _make_observations(),
-                _make_prior(),
+                cavi_observations,
+                overcomplete_prior,
                 generator=_make_generator(),
                 callbacks=(callback,),
             )
@@ -271,22 +275,30 @@ class TestGFACAVICallbackInterrupt:
 class TestGFACAVICallbackValidation:
     """Tests for callback input validation."""
 
-    def test_rejects_non_sequence(self) -> None:
+    def test_rejects_non_sequence(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Callbacks must be supplied as a sequence."""
         with pytest.raises(TypeError, match="callbacks must be a sequence"):
             CAVI(max_iterations=1).solve(
-                _make_observations(),
-                _make_prior(),
+                cavi_observations,
+                overcomplete_prior,
                 generator=_make_generator(),
                 callbacks=None,  # type: ignore[arg-type]
             )
 
-    def test_rejects_incompatible_callback(self) -> None:
+    def test_rejects_incompatible_callback(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Every sequence element must implement the callback contract."""
         with pytest.raises(TypeError, match="only GFACAVICallback"):
             CAVI(max_iterations=1).solve(
-                _make_observations(),
-                _make_prior(),
+                cavi_observations,
+                overcomplete_prior,
                 generator=_make_generator(),
                 callbacks=(object(),),  # type: ignore[arg-type]
             )

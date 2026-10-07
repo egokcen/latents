@@ -12,7 +12,6 @@ import pytest
 import torch
 
 import latents.gfa.callbacks.progress as progress_module
-from latents.data import GroupLayout
 from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
 from latents.gfa.callbacks.progress import ProgressCallback
 from latents.gfa.fitting.initialization import initialize_gfa_variational_state
@@ -79,28 +78,6 @@ def progress_bar_factory(
     return factory
 
 
-def _make_observations() -> torch.Tensor:
-    """Construct nonconstant feature-last observations."""
-    return torch.tensor(
-        [[1.0, 2.0, -1.0], [-1.0, 1.0, 2.0], [2.0, -2.0, 1.0], [0.0, 3.0, -2.0]],
-        dtype=torch.float64,
-    )
-
-
-def _make_prior() -> BayesianGaussianObservationPrior:
-    """Construct a homogeneous prior for a small overcomplete problem."""
-    return BayesianGaussianObservationPrior.homogeneous(
-        GroupLayout((2, 1)),
-        4,
-        ard_shape=1.0,
-        ard_rate=1.0,
-        offset_precision=2.0,
-        noise_precision_shape=1.0,
-        noise_precision_rate=1.0,
-        dtype=torch.float64,
-    )
-
-
 def _make_generator(seed: int = 7) -> torch.Generator:
     """Construct an independently seeded generator."""
     return torch.Generator().manual_seed(seed)
@@ -119,14 +96,17 @@ class TestProgressCallbackLifecycle:
     """Tests for progress-bar lifecycle behavior."""
 
     def test_displays_fresh_progress_and_warmup(
-        self, progress_bar_factory: _ProgressBarFactory
+        self,
+        progress_bar_factory: _ProgressBarFactory,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """A fresh fit advances from zero and reports convergence warmup."""
         callback = ProgressCallback(description="Experiment")
 
         CAVI(max_iterations=2, relative_tolerance=0.0).solve(
-            _make_observations(),
-            _make_prior(),
+            cavi_observations,
+            overcomplete_prior,
             generator=_make_generator(),
             callbacks=(callback,),
         )
@@ -142,18 +122,19 @@ class TestProgressCallbackLifecycle:
         assert progress_bar.closed
 
     def test_continuation_starts_at_restored_iteration(
-        self, progress_bar_factory: _ProgressBarFactory
+        self,
+        progress_bar_factory: _ProgressBarFactory,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """A continued fit displays restored progress before new iterations."""
-        observations = _make_observations()
-        prior = _make_prior()
         partial = CAVI(max_iterations=2, relative_tolerance=0.0).solve(
-            observations, prior, generator=_make_generator()
+            cavi_observations, overcomplete_prior, generator=_make_generator()
         )
 
         CAVI(max_iterations=4, relative_tolerance=0.0).solve(
-            observations,
-            prior,
+            cavi_observations,
+            overcomplete_prior,
             resume=partial,
             callbacks=(ProgressCallback(),),
         )
@@ -166,18 +147,19 @@ class TestProgressCallbackLifecycle:
         assert progress_bar.closed
 
     def test_displays_effective_convergence_tolerance(
-        self, progress_bar_factory: _ProgressBarFactory
+        self,
+        progress_bar_factory: _ProgressBarFactory,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """Eligible iterations compare objective change with solver tolerance."""
-        observations = _make_observations()
-        prior = _make_prior()
         initial = initialize_gfa_variational_state(
-            observations, prior, generator=_make_generator()
+            cavi_observations, overcomplete_prior, generator=_make_generator()
         )
         # A reference trajectory provides the third-iteration change without
         # reproducing the callback's formatting or convergence calculation.
         reference = CAVI(max_iterations=3, relative_tolerance=0.0).solve(
-            observations, prior, initial=initial
+            cavi_observations, overcomplete_prior, initial=initial
         )
         third_change = abs(
             (reference.history.elbo[3] - reference.history.elbo[2]).item()
@@ -189,8 +171,8 @@ class TestProgressCallbackLifecycle:
             relative_tolerance=0.0,
             absolute_tolerance=absolute_tolerance,
         ).solve(
-            observations,
-            prior,
+            cavi_observations,
+            overcomplete_prior,
             initial=initial,
             callbacks=(ProgressCallback(),),
         )
@@ -204,18 +186,19 @@ class TestProgressCallbackLifecycle:
         assert progress_bar.closed
 
     def test_combines_absolute_and_relative_tolerances(
-        self, progress_bar_factory: _ProgressBarFactory
+        self,
+        progress_bar_factory: _ProgressBarFactory,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """The displayed tolerance matches both configured contributions."""
-        observations = _make_observations()
-        prior = _make_prior()
         initial = initialize_gfa_variational_state(
-            observations, prior, generator=_make_generator()
+            cavi_observations, overcomplete_prior, generator=_make_generator()
         )
         # At iteration four, the improvement from iterations two to three is
         # the scale multiplied by the relative tolerance.
         reference = CAVI(max_iterations=4, relative_tolerance=0.0).solve(
-            observations, prior, initial=initial
+            cavi_observations, overcomplete_prior, initial=initial
         )
         third_change = abs(
             (reference.history.elbo[3] - reference.history.elbo[2]).item()
@@ -228,8 +211,8 @@ class TestProgressCallbackLifecycle:
             relative_tolerance=relative_tolerance,
             absolute_tolerance=absolute_tolerance,
         ).solve(
-            observations,
-            prior,
+            cavi_observations,
+            overcomplete_prior,
             initial=initial,
             callbacks=(ProgressCallback(),),
         )
@@ -239,13 +222,16 @@ class TestProgressCallbackLifecycle:
         assert postfix["tol"] == f"{expected_tolerance:.2e}"
 
     def test_interrupt_advances_missed_iteration_and_closes(
-        self, progress_bar_factory: _ProgressBarFactory
+        self,
+        progress_bar_factory: _ProgressBarFactory,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """Interrupt cleanup reflects progress missed due to callback order."""
         with pytest.raises(KeyboardInterrupt):
             CAVI(max_iterations=3).solve(
-                _make_observations(),
-                _make_prior(),
+                cavi_observations,
+                overcomplete_prior,
                 generator=_make_generator(),
                 callbacks=(_InterruptAfterFirstIteration(), ProgressCallback()),
             )

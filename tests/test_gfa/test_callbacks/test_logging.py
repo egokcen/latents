@@ -6,7 +6,6 @@ from dataclasses import replace
 import pytest
 import torch
 
-from latents.data import GroupLayout
 from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
 from latents.gfa.callbacks.logging import LoggingCallback
 from latents.gfa.fitting.solvers import CAVI, GFACAVISolverState
@@ -15,44 +14,28 @@ from latents.observation.gaussian import BayesianGaussianObservationPrior
 _LOGGER_NAME = "latents.gfa.callbacks.logging"
 
 
-def _make_observations() -> torch.Tensor:
-    """Construct nonconstant feature-last observations."""
-    return torch.tensor(
-        [[1.0, 2.0, -1.0], [-1.0, 1.0, 2.0], [2.0, -2.0, 1.0], [0.0, 3.0, -2.0]],
-        dtype=torch.float64,
-    )
-
-
-def _make_prior() -> BayesianGaussianObservationPrior:
-    """Construct a homogeneous prior for a small overcomplete problem."""
-    return BayesianGaussianObservationPrior.homogeneous(
-        GroupLayout((2, 1)),
-        4,
-        ard_shape=1.0,
-        ard_rate=1.0,
-        offset_precision=2.0,
-        noise_precision_shape=1.0,
-        noise_precision_rate=1.0,
-        dtype=torch.float64,
-    )
-
-
 def _make_generator(seed: int = 7) -> torch.Generator:
     """Construct an independently seeded generator."""
     return torch.Generator().manual_seed(seed)
 
 
-def _make_solver_state() -> GFACAVISolverState:
+def _make_solver_state(
+    observations: torch.Tensor,
+    prior: BayesianGaussianObservationPrior,
+) -> GFACAVISolverState:
     """Construct a deterministic state after one solver iteration."""
     return CAVI(max_iterations=1).solve(
-        _make_observations(), _make_prior(), generator=_make_generator()
+        observations, prior, generator=_make_generator()
     )
 
 
-def _make_context(solver_state: GFACAVISolverState) -> GFACAVICallbackContext:
+def _make_context(
+    solver_state: GFACAVISolverState,
+    prior: BayesianGaussianObservationPrior,
+) -> GFACAVICallbackContext:
     """Construct a callback context around an existing solver state."""
     return GFACAVICallbackContext(
-        observation_prior=_make_prior(),
+        observation_prior=prior,
         solver_state=solver_state,
         max_iterations=10,
     )
@@ -82,15 +65,18 @@ class TestLoggingCallbackLifecycle:
     """Tests for fit lifecycle logging."""
 
     def test_logs_start_context_as_text_and_structured_fields(
-        self, caplog: pytest.LogCaptureFixture
+        self,
+        caplog: pytest.LogCaptureFixture,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """The start event includes dimensions, progress, dtype, and device."""
         callback = LoggingCallback()
 
         with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
             CAVI(max_iterations=1).solve(
-                _make_observations(),
-                _make_prior(),
+                cavi_observations,
+                overcomplete_prior,
                 generator=_make_generator(),
                 callbacks=(callback,),
             )
@@ -124,13 +110,16 @@ class TestLoggingCallbackLifecycle:
         assert isinstance(structured_context["elbo"], float)
 
     def test_logs_maximum_iteration_termination(
-        self, caplog: pytest.LogCaptureFixture
+        self,
+        caplog: pytest.LogCaptureFixture,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """An iteration-limited fit emits its specific terminal event."""
         with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
             CAVI(max_iterations=1).solve(
-                _make_observations(),
-                _make_prior(),
+                cavi_observations,
+                overcomplete_prior,
                 generator=_make_generator(),
                 callbacks=(LoggingCallback(),),
             )
@@ -139,22 +128,32 @@ class TestLoggingCallbackLifecycle:
         assert "completed_iterations=1" in record.getMessage()
         assert "elbo=" in record.getMessage()
 
-    def test_logs_converged_termination(self, caplog: pytest.LogCaptureFixture) -> None:
+    def test_logs_converged_termination(
+        self,
+        caplog: pytest.LogCaptureFixture,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """A converged status emits its specific terminal event."""
-        solver_state = _make_solver_state()
+        solver_state = _make_solver_state(cavi_observations, overcomplete_prior)
         solver_state = replace(
             solver_state,
             status=replace(solver_state.status, stop_reason="converged"),
         )
 
         with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
-            LoggingCallback().on_fit_end(_make_context(solver_state))
+            LoggingCallback().on_fit_end(
+                _make_context(solver_state, overcomplete_prior)
+            )
 
         record = _record_for_event(caplog.records, "gfa.cavi.converged")
         assert record.latents_context["completed_iterations"] == 1
 
     def test_logs_interruption_and_solver_reraises(
-        self, caplog: pytest.LogCaptureFixture
+        self,
+        caplog: pytest.LogCaptureFixture,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """An interrupted fit emits a warning for its completed progress."""
         with (
@@ -162,8 +161,8 @@ class TestLoggingCallbackLifecycle:
             pytest.raises(KeyboardInterrupt),
         ):
             CAVI(max_iterations=3).solve(
-                _make_observations(),
-                _make_prior(),
+                cavi_observations,
+                overcomplete_prior,
                 generator=_make_generator(),
                 callbacks=(_InterruptAfterFirstIteration(), LoggingCallback()),
             )
@@ -177,10 +176,13 @@ class TestLoggingCallbackDiagnostics:
     """Tests for numerical diagnostic logging."""
 
     def test_logs_each_new_diagnostic_once(
-        self, caplog: pytest.LogCaptureFixture
+        self,
+        caplog: pytest.LogCaptureFixture,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """Cumulative status fields produce one warning on their first change."""
-        solver_state = _make_solver_state()
+        solver_state = _make_solver_state(cavi_observations, overcomplete_prior)
         active_status = replace(
             solver_state.status,
             stop_reason=None,
@@ -202,18 +204,25 @@ class TestLoggingCallbackDiagnostics:
         callback = LoggingCallback()
 
         with caplog.at_level(logging.WARNING, logger=_LOGGER_NAME):
-            callback.on_fit_start(_make_context(active_state))
-            callback.on_iteration_end(_make_context(diagnostic_state))
-            callback.on_iteration_end(_make_context(diagnostic_state))
+            callback.on_fit_start(_make_context(active_state, overcomplete_prior))
+            callback.on_iteration_end(
+                _make_context(diagnostic_state, overcomplete_prior)
+            )
+            callback.on_iteration_end(
+                _make_context(diagnostic_state, overcomplete_prior)
+            )
 
         _record_for_event(caplog.records, "gfa.cavi.elbo_decreased")
         _record_for_event(caplog.records, "gfa.cavi.private_variance_floor_applied")
 
     def test_does_not_repeat_restored_diagnostics(
-        self, caplog: pytest.LogCaptureFixture
+        self,
+        caplog: pytest.LogCaptureFixture,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
     ) -> None:
         """Continuation does not re-report diagnostics from earlier iterations."""
-        solver_state = _make_solver_state()
+        solver_state = _make_solver_state(cavi_observations, overcomplete_prior)
         solver_state = replace(
             solver_state,
             status=replace(
@@ -223,7 +232,7 @@ class TestLoggingCallbackDiagnostics:
                 private_variance_floor_applied=True,
             ),
         )
-        context = _make_context(solver_state)
+        context = _make_context(solver_state, overcomplete_prior)
         callback = LoggingCallback()
 
         with caplog.at_level(logging.WARNING, logger=_LOGGER_NAME):

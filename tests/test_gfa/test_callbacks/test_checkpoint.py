@@ -5,35 +5,12 @@ from pathlib import Path
 import pytest
 import torch
 
-from latents.data import GroupLayout
 from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
 from latents.gfa.callbacks.checkpoint import CheckpointCallback
 from latents.gfa.fitting.checkpoint import GFACAVICheckpoint
 from latents.gfa.fitting.solvers import CAVI, GFACAVISolverState
 from latents.gfa.fitting.variational import GFAVariationalState
 from latents.observation.gaussian import BayesianGaussianObservationPrior
-
-
-def _make_observations() -> torch.Tensor:
-    """Construct nonconstant feature-last observations."""
-    return torch.tensor(
-        [[1.0, 2.0, -1.0], [-1.0, 1.0, 2.0], [2.0, -2.0, 1.0], [0.0, 3.0, -2.0]],
-        dtype=torch.float64,
-    )
-
-
-def _make_prior() -> BayesianGaussianObservationPrior:
-    """Construct a homogeneous prior for a small overcomplete problem."""
-    return BayesianGaussianObservationPrior.homogeneous(
-        GroupLayout((2, 1)),
-        4,
-        ard_shape=1.0,
-        ard_rate=1.0,
-        offset_precision=2.0,
-        noise_precision_shape=1.0,
-        noise_precision_rate=1.0,
-        dtype=torch.float64,
-    )
 
 
 def _make_generator(seed: int = 7) -> torch.Generator:
@@ -116,10 +93,13 @@ class TestCheckpointCallbackSaving:
 
         assert directory.is_dir()
 
-    def test_saves_start_context_with_fresh_filename(self, tmp_path: Path) -> None:
+    def test_saves_start_context_with_fresh_filename(
+        self,
+        tmp_path: Path,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """A fresh fit saves iteration zero and its complete solver state."""
-        observations = _make_observations()
-        prior = _make_prior()
         callback = CheckpointCallback(
             tmp_path,
             every_n_iterations=0,
@@ -129,8 +109,8 @@ class TestCheckpointCallbackSaving:
         recorder = _StartContextRecorder()
 
         CAVI(max_iterations=1).solve(
-            observations,
-            prior,
+            cavi_observations,
+            overcomplete_prior,
             generator=_make_generator(),
             callbacks=(callback, recorder),
         )
@@ -141,12 +121,15 @@ class TestCheckpointCallbackSaving:
         saved = GFACAVICheckpoint.load(path)
         _assert_solver_states_equal(saved.solver_state, recorder.context.solver_state)
 
-    def test_names_resumed_start_by_completed_iteration(self, tmp_path: Path) -> None:
+    def test_names_resumed_start_by_completed_iteration(
+        self,
+        tmp_path: Path,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """A continued fit identifies its restored iteration in the filename."""
-        observations = _make_observations()
-        prior = _make_prior()
         partial = CAVI(max_iterations=2, relative_tolerance=0.0).solve(
-            observations, prior, generator=_make_generator()
+            cavi_observations, overcomplete_prior, generator=_make_generator()
         )
         callback = CheckpointCallback(
             tmp_path,
@@ -156,7 +139,10 @@ class TestCheckpointCallbackSaving:
         )
 
         CAVI(max_iterations=3, relative_tolerance=0.0).solve(
-            observations, prior, resume=partial, callbacks=(callback,)
+            cavi_observations,
+            overcomplete_prior,
+            resume=partial,
+            callbacks=(callback,),
         )
 
         path = tmp_path / "checkpoint_start_iteration_00000002.safetensors"
@@ -164,7 +150,12 @@ class TestCheckpointCallbackSaving:
         assert saved.solver_state.status.completed_iterations == 2
         assert saved.solver_state.status.stop_reason is None
 
-    def test_saves_periodic_and_final_filenames(self, tmp_path: Path) -> None:
+    def test_saves_periodic_and_final_filenames(
+        self,
+        tmp_path: Path,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Periodic and final files identify their completed iterations."""
         callback = CheckpointCallback(
             tmp_path,
@@ -175,8 +166,8 @@ class TestCheckpointCallbackSaving:
         )
 
         CAVI(max_iterations=4, relative_tolerance=0.0).solve(
-            _make_observations(),
-            _make_prior(),
+            cavi_observations,
+            overcomplete_prior,
             generator=_make_generator(),
             callbacks=(callback,),
         )
@@ -188,7 +179,12 @@ class TestCheckpointCallbackSaving:
             "checkpoint_final_iteration_00000004.safetensors",
         }
 
-    def test_places_user_prefix_before_checkpoint(self, tmp_path: Path) -> None:
+    def test_places_user_prefix_before_checkpoint(
+        self,
+        tmp_path: Path,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """A user prefix leads the self-describing checkpoint filename."""
         callback = CheckpointCallback(
             tmp_path,
@@ -199,8 +195,8 @@ class TestCheckpointCallbackSaving:
         )
 
         CAVI(max_iterations=1).solve(
-            _make_observations(),
-            _make_prior(),
+            cavi_observations,
+            overcomplete_prior,
             generator=_make_generator(),
             callbacks=(callback,),
         )
@@ -213,7 +209,12 @@ class TestCheckpointCallbackSaving:
 class TestCheckpointCallbackRetention:
     """Tests for periodic-checkpoint retention."""
 
-    def test_retains_only_latest_periodic_files(self, tmp_path: Path) -> None:
+    def test_retains_only_latest_periodic_files(
+        self,
+        tmp_path: Path,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Retention removes older periodic files but preserves the final file."""
         callback = CheckpointCallback(
             tmp_path,
@@ -224,8 +225,8 @@ class TestCheckpointCallbackRetention:
         )
 
         CAVI(max_iterations=4, relative_tolerance=0.0).solve(
-            _make_observations(),
-            _make_prior(),
+            cavi_observations,
+            overcomplete_prior,
             generator=_make_generator(),
             callbacks=(callback,),
         )
@@ -242,10 +243,13 @@ class TestCheckpointCallbackRetention:
 class TestCheckpointCallbackInterrupt:
     """Tests for checkpointing interrupted fits."""
 
-    def test_saves_resumable_interrupted_checkpoint(self, tmp_path: Path) -> None:
+    def test_saves_resumable_interrupted_checkpoint(
+        self,
+        tmp_path: Path,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
         """Interrupt saving preserves the latest completed iteration."""
-        observations = _make_observations()
-        prior = _make_prior()
         callback = CheckpointCallback(
             tmp_path,
             every_n_iterations=0,
@@ -255,8 +259,8 @@ class TestCheckpointCallbackInterrupt:
 
         with pytest.raises(KeyboardInterrupt):
             CAVI(max_iterations=3, relative_tolerance=0.0).solve(
-                observations,
-                prior,
+                cavi_observations,
+                overcomplete_prior,
                 generator=_make_generator(),
                 callbacks=(_InterruptAfterFirstIteration(), callback),
             )
@@ -267,7 +271,7 @@ class TestCheckpointCallbackInterrupt:
         assert saved.solver_state.status.completed_iterations == 1
 
         resumed = CAVI(max_iterations=3, relative_tolerance=0.0).solve(
-            observations,
+            cavi_observations,
             saved.observation_prior,
             resume=saved.solver_state,
         )
