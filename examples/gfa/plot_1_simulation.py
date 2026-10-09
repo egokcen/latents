@@ -1,10 +1,11 @@
 """
-Simulating from the GFA model
-=============================
+Simulating structured multi-group data
+======================================
 
-This example walks through the Group Factor Analysis (GFA) generative model
-step-by-step, showing how hyperpriors, priors, and realizations work together
-to produce multi-group observations with shared and group-specific structure.
+Group Factor Analysis (GFA) models several groups of observations through a
+shared set of latent variables. This example simulates a dataset with known
+shared and group-specific structure, then examines how that structure and the
+observation noise appear in the generated data.
 """
 
 # %%
@@ -12,201 +13,269 @@ to produce multi-group observations with shared and group-specific structure.
 # -------
 
 import matplotlib.pyplot as plt
-import numpy as np
+import torch
 
-from latents.gfa.config import GFASimConfig
-from latents.gfa.simulation import sample_observations, simulate
-from latents.observation import (
-    ObsParamsHyperPriorStructured,
-    ObsParamsPrior,
-    adjust_snr,
+from latents.data import GroupLayout
+from latents.gfa.simulation import GFASimulationConfiguration, simulate
+from latents.observation.gaussian import (
+    BayesianGaussianObservationPrior,
+    adjust_signal_to_noise_ratio,
+    conditional_mean,
+    sample_observations,
 )
 from latents.plotting import hinton_diagram
-from latents.state import LatentsPriorStatic
 
 # %%
-# Configure the simulation
-# ------------------------
+# Design the simulation
+# ---------------------
 #
-# We define the dataset dimensions and a sparsity pattern that determines
-# which latent factors are present in which observation groups. This pattern
-# creates shared factors (present in multiple groups) and group-specific
-# factors (present in only one group).
-
-n_samples = 100
-y_dims = np.array([10, 10, 10])  # 3 groups, each with 10 observed dimensions
-n_groups = len(y_dims)
-x_dim = 7  # 7 latent factors
-
-# Sparsity pattern: (n_groups x x_dim)
-# - Finite values indicate a factor IS present in that group
-# - np.inf indicates a factor is NOT present (will be pruned to zero)
+# A group can represent a neural population, a measurement modality, or any
+# other related collection of observed features. Here, each of three groups
+# contains 10 observed dimensions.
 #
-# This pattern creates:
-#   - Factor 0: shared across all groups
-#   - Factors 1-3: shared between pairs of groups
-#   - Factors 4-6: group-specific
-sparsity_pattern = np.array(
+# The loading mask specifies which latent variables influence each group. The
+# seven columns below cover every nonempty sharing pattern among three groups:
+# one variable shared by all groups, three shared by pairs, and three specific
+# to individual groups.
+
+group_layout = GroupLayout(
+    (10, 10, 10),
+    names=("Group A", "Group B", "Group C"),
+)
+latent_dim = 7
+loading_mask = torch.tensor(
     [
-        [1, 1, 1, np.inf, 1, np.inf, np.inf],  # Group 0
-        [1, 1, np.inf, 1, np.inf, 1, np.inf],  # Group 1
-        [1, np.inf, 1, 1, np.inf, np.inf, 1],  # Group 2
+        [True, True, True, False, True, False, False],
+        [True, True, False, True, False, True, False],
+        [True, False, True, True, False, False, True],
     ],
 )
 
 # %%
-# Set up hyperpriors
-# ------------------
-#
-# The hyperprior controls how observation model parameters are sampled.
-# :class:`~latents.observation.ObsParamsHyperPriorStructured` uses the
-# sparsity pattern to set ARD (Automatic Relevance Determination) parameters.
-#
-# The key parameters ``a_alpha`` and ``b_alpha`` control the Gamma prior on
-# precision (inverse variance) of each loading column. Setting ``a_alpha=inf``
-# forces the corresponding precision to infinity, effectively zeroing out
-# that factor for that group.
+# GFA uses Automatic Relevance Determination (ARD) to control loading-column
+# scales within each group. Concentrated Gamma priors keep active ARD
+# precisions near one while the loading mask imposes exact structural zeros.
+# Noise precision is sampled before being adjusted to the requested
+# signal-to-noise ratio (SNR).
 
-MAG = 100  # Controls variance of alpha; larger = tighter concentration
-hyperprior = ObsParamsHyperPriorStructured(
-    a_alpha=MAG * sparsity_pattern,
-    b_alpha=MAG * np.ones_like(sparsity_pattern),
-    a_phi=1.0,  # Observation noise shape
-    b_phi=1.0,  # Observation noise rate
-    beta_d=1.0,  # Mean offset precision
+ard_concentration = 100.0
+prior = BayesianGaussianObservationPrior.structured(
+    group_layout,
+    ard_shape=torch.full(
+        loading_mask.shape,
+        ard_concentration,
+        dtype=torch.float64,
+    ),
+    ard_rate=torch.full(
+        loading_mask.shape,
+        ard_concentration,
+        dtype=torch.float64,
+    ),
+    offset_precision=torch.ones(group_layout.dim, dtype=torch.float64),
+    noise_precision_shape=torch.ones(group_layout.dim, dtype=torch.float64),
+    noise_precision_rate=torch.ones(group_layout.dim, dtype=torch.float64),
+    loading_mask=loading_mask,
 )
 
 # %%
-# Sample observation parameters
-# -----------------------------
+# Generate one dataset
+# --------------------
 #
-# The prior samples concrete parameter values (a "realization") given the
-# hyperprior. This produces loading matrices C, ARD precisions alpha,
-# noise precisions phi, and mean offsets d.
+# :func:`~latents.gfa.simulation.simulate` samples the observation parameters,
+# latent variables, and observations through one high-level interface. A local
+# seed makes this random stream reproducible without changing PyTorch's global
+# random-number generator.
 
-rng = np.random.default_rng(seed=0)
+configuration = GFASimulationConfiguration(
+    n_samples=100,
+    signal_to_noise_ratio=1.0,
+    seed=5,
+)
+result = simulate(configuration, prior)
 
-prior = ObsParamsPrior(hyperprior=hyperprior)
-obs_params = prior.sample(y_dims=y_dims, x_dim=x_dim, rng=rng)
-
-print(f"Loading matrix C shape: {obs_params.C.shape}")
-print(f"ARD precisions alpha shape: {obs_params.alpha.shape}")
+print(f"Observations: {tuple(result.observations.shape)}")
+print(f"Latent variables: {tuple(result.latent_variables.shape)}")
+print(f"Loading matrix: {tuple(result.observation_parameters.params.loading.shape)}")
 
 # %%
-# Sample latent variables
-# -----------------------
+# The tensors use a feature-last convention. The observations therefore have
+# shape ``(n_samples, observation_dim)``, while the latent variables have shape
+# ``(n_samples, latent_dim)``. A ``sample_shape`` can add leading dimensions for
+# independent simulated datasets; that advanced workflow is not needed here.
 #
-# The latent prior generates factor scores for each sample. For static
-# (non-time-series) data, we use :class:`~latents.state.LatentsPriorStatic`,
-# which samples i.i.d. standard normal latents.
-
-latents_prior = LatentsPriorStatic()
-latents = latents_prior.sample(x_dim=x_dim, n_samples=n_samples, rng=rng)
-
-print(f"Latents shape: {latents.data.shape}")  # (x_dim, n_samples)
-
-# %%
-# Generate observations
-# ---------------------
-#
-# Given latents X and observation parameters, the generative model produces
-# observations Y for each group:
+# The returned object retains every component of the generative model:
 #
 # .. math::
 #
-#    \mathbf{y}^{(m)} = \mathbf{C}^{(m)} \mathbf{x}
-#                       + \mathbf{d}^{(m)} + \boldsymbol{\epsilon}^{(m)}
+#    \mathbf{y}_n = \mathbf{C}\mathbf{x}_n + \mathbf{d}
+#                    + \boldsymbol{\epsilon}_n,
 #
-# where :math:`\boldsymbol{\epsilon}^{(m)} \sim \mathcal{N}(\mathbf{0},
-# \text{diag}(\boldsymbol{\phi}^{(m)})^{-1})`.
+# where :math:`\mathbf{C}` is the loading matrix, :math:`\mathbf{x}_n` is one
+# latent-variable sample, :math:`\mathbf{d}` is the observation offset, and
+# :math:`\boldsymbol{\epsilon}_n` is independent Gaussian observation noise.
 
-Y = sample_observations(latents, obs_params, rng=rng)
-
-print(f"Observations Y shape: {Y.data.shape}")  # (sum(y_dims), n_samples)
-print(f"Group dimensions: {Y.dims}")
+parameters = result.observation_parameters
+latent_variables = result.latent_variables
+observations = result.observations
 
 # %%
-# All-in-one alternative
-# ----------------------
+# Inspect the generating structure
+# --------------------------------
 #
-# The steps above (hyperprior → prior → sample parameters → sample latents →
-# sample observations) are wrapped in a single convenience function
-# :func:`~latents.gfa.simulation.simulate`:
+# The structural mask records exact groupwise constraints, with black cells
+# indicating permitted nonzero loadings. The sampled loading matrix gives one
+# concrete realization of the active entries. To quantify the resulting
+# signal, we also calculate the fraction of each group's shared variance
+# contributed by each latent variable.
 
-sim_config = GFASimConfig(
-    n_samples=n_samples,
-    y_dims=y_dims,
-    x_dim=x_dim,
-    snr=1.0,
-    random_seed=42,
+loading = parameters.params.loading
+# Transpose so GroupLayout can split the observation dimension in the final
+# position: (observation_dim, latent_dim) -> (latent_dim, observation_dim).
+loading_by_group = group_layout.split(loading.mT)
+shared_variance = torch.stack(
+    tuple(group_loading.square().sum(dim=-1) for group_loading in loading_by_group)
+)
+shared_variance_fraction = shared_variance / shared_variance.sum(
+    dim=-1,
+    keepdim=True,
 )
 
-sim_result = simulate(sim_config, hyperprior)
-# sim_result contains: observations, obs_params, latents
+figure = plt.figure(figsize=(9, 6), layout="constrained")
+grid = figure.add_gridspec(2, 2, width_ratios=(1.0, 1.4))
+loading_axis = figure.add_subplot(grid[:, 0])
+mask_axis = figure.add_subplot(grid[0, 1])
+variance_axis = figure.add_subplot(grid[1, 1])
+
+hinton_diagram(loading, ax=loading_axis)
+loading_axis.set_title("Sampled loading matrix")
+loading_axis.set_xlabel("Latent variable")
+loading_axis.set_ylabel("Observation group")
+loading_axis.set_xticks(range(latent_dim), range(1, latent_dim + 1))
+group_centers = [
+    group_slice.start + (group_dim - 1) / 2
+    for group_slice, group_dim in zip(
+        group_layout.slices,
+        group_layout.dims,
+        strict=True,
+    )
+]
+loading_axis.set_yticks(group_centers, group_layout.names)
+for boundary in group_layout.boundaries:
+    loading_axis.axhline(boundary - 0.5, color="0.75", linewidth=0.8)
+
+mask_axis.imshow(
+    loading_mask,
+    cmap="Greys",
+    vmin=0,
+    vmax=1,
+    aspect="auto",
+    interpolation="none",
+)
+mask_axis.set_title("Structural loading mask")
+mask_axis.set_ylabel("Group")
+mask_axis.set_xticks(range(latent_dim), range(1, latent_dim + 1))
+mask_axis.set_yticks(range(group_layout.n_groups), group_layout.names)
+
+variance_image = variance_axis.imshow(
+    shared_variance_fraction,
+    cmap="viridis",
+    aspect="auto",
+    interpolation="none",
+)
+variance_axis.set_title("Shared-variance fraction")
+variance_axis.set_xlabel("Latent variable")
+variance_axis.set_ylabel("Group")
+variance_axis.set_xticks(range(latent_dim), range(1, latent_dim + 1))
+variance_axis.set_yticks(range(group_layout.n_groups), group_layout.names)
+figure.colorbar(
+    variance_image,
+    ax=variance_axis,
+    label="Fraction within group",
+    shrink=0.85,
+)
+
+plt.show()
 
 # %%
-# Visualize ground truth
-# ----------------------
+# Control the observation noise
+# -----------------------------
 #
-# Hinton diagrams show the loading matrix structure. Square size indicates
-# magnitude; color indicates sign (red = positive, blue = negative).
-# The sparsity pattern is visible: columns with ``inf`` in the sparsity
-# pattern have near-zero values for those groups.
+# A target SNR changes the observation-noise precision while preserving the
+# sampled loading matrix, offsets, and latent variables. To isolate that effect,
+# we reuse the same Gaussian noise realization at SNRs of 0.1 and 10. The first
+# observed dimension is shown below. Each point is an independent static sample,
+# so the visualization does not imply a temporal ordering.
 
-# Stack loading matrices for all groups
-C = obs_params.C  # (sum(y_dims), x_dim)
+conditional_signal = conditional_mean(latent_variables, parameters.params)[:, 0]
+signal_to_noise_ratios = (0.1, 10.0)
+noise_seed = 86
+noisy_observations = []
 
-plt.figure(figsize=(4, 6))
-hinton_diagram(C)
-plt.title("Loading matrix C (ground truth)")
-plt.xlabel("Latent factor")
-plt.ylabel("Observed dimension")
-plt.tight_layout()
+for signal_to_noise_ratio in signal_to_noise_ratios:
+    adjusted_parameters = adjust_signal_to_noise_ratio(
+        parameters,
+        signal_to_noise_ratio,
+    )
+    noise_generator = torch.Generator(
+        device=observations.device,
+    ).manual_seed(noise_seed)
+    adjusted_observations = sample_observations(
+        latent_variables,
+        adjusted_parameters.params,
+        generator=noise_generator,
+    )
+    noisy_observations.append(adjusted_observations[:, 0])
+
+figure, axes = plt.subplots(
+    1,
+    2,
+    figsize=(9, 4),
+    sharex=True,
+    sharey=True,
+    layout="constrained",
+)
+
+all_values = torch.cat((conditional_signal, *noisy_observations))
+value_min = all_values.min().item()
+value_max = all_values.max().item()
+value_margin = 0.05 * (value_max - value_min)
+value_limits = (
+    value_min - value_margin,
+    value_max + value_margin,
+)
+
+for axis, signal_to_noise_ratio, noisy_observation in zip(
+    axes,
+    signal_to_noise_ratios,
+    noisy_observations,
+    strict=True,
+):
+    axis.plot(
+        value_limits,
+        value_limits,
+        color="black",
+        linestyle="--",
+        linewidth=1.2,
+        zorder=1,
+    )
+    axis.scatter(
+        conditional_signal,
+        noisy_observation,
+        s=18,
+        alpha=0.65,
+        zorder=2,
+    )
+    axis.set_title(f"SNR = {signal_to_noise_ratio:g}")
+    axis.set_xlabel("Conditional mean")
+    axis.set_xlim(value_limits)
+    axis.set_ylim(value_limits)
+    axis.set_aspect("equal", adjustable="box")
+    axis.spines[["top", "right"]].set_visible(False)
+
+axes[0].set_ylabel("Sampled observation")
+figure.suptitle("Effect of signal-to-noise ratio")
 plt.show()
 
 # %%
-# We can also visualize the ARD parameters, which control how much variance
-# each factor explains in each group. Factors with ``inf`` in the sparsity
-# pattern have very high precision (near-zero variance contribution).
-
-alpha_inv = 1 / obs_params.alpha  # (n_groups, x_dim)
-alpha_inv_rel = alpha_inv / np.sum(alpha_inv, axis=1, keepdims=True)
-
-plt.figure(figsize=(5, 2))
-hinton_diagram(alpha_inv_rel)
-plt.title("Relative shared variance by factor")
-plt.xlabel("Latent factor")
-plt.ylabel("Group")
-plt.tight_layout()
-plt.show()
-
-# %%
-# Effect of SNR
-# -------------
-#
-# The signal-to-noise ratio (SNR) controls how much observation noise
-# obscures the latent structure. Here we show the noise-free signal
-# alongside noisy observations at different SNR levels.
-
-# Compute noise-free signal for dimension 0 of group 0
-# Signal = C @ X + d (no noise term)
-y_signal = obs_params.C[0, :] @ latents.data + obs_params.d[0]  # (n_samples,)
-
-samples = np.arange(n_samples)
-
-plt.figure(figsize=(8, 4))
-
-for snr, color in zip([0.1, 10.0], ["C0", "C1"], strict=True):
-    obs_params_snr = adjust_snr(obs_params, snr)
-    Y_noisy = sample_observations(latents, obs_params_snr, rng)
-    y_obs = Y_noisy.data[0, :]  # dim 0 of group 0
-    plt.plot(samples, y_obs, alpha=0.6, linewidth=5, label=f"SNR = {snr}", color=color)
-plt.plot(samples, y_signal, "k-", linewidth=2, label="Signal (noise-free)")
-
-plt.xlabel("Sample index")
-plt.ylabel("Observed value ($y_0$ of group 0)")
-plt.gca().spines["top"].set_visible(False)
-plt.gca().spines["right"].set_visible(False)
-plt.legend()
-plt.tight_layout()
-plt.show()
+# At high SNR, observations remain close to their conditional means. At low
+# SNR, the same underlying signal is obscured by much larger observation noise.
