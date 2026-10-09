@@ -12,11 +12,21 @@ observation noise appear in the generated data.
 # Imports
 # -------
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import matplotlib.pyplot as plt
 import torch
 
 from latents.data import GroupLayout
-from latents.gfa.simulation import GFASimulationConfiguration, simulate
+from latents.gfa.simulation import (
+    GFASimulationConfiguration,
+    load_simulation_recipe,
+    load_simulation_result,
+    save_simulation_recipe,
+    save_simulation_result,
+    simulate,
+)
 from latents.observation.gaussian import (
     BayesianGaussianObservationPrior,
     adjust_signal_to_noise_ratio,
@@ -279,3 +289,41 @@ plt.show()
 # %%
 # At high SNR, observations remain close to their conditional means. At low
 # SNR, the same underlying signal is obscured by much larger observation noise.
+
+# %%
+# Preserve the simulation
+# -----------------------
+#
+# Latents supports two complementary persistence strategies. A *recipe* stores
+# the configuration, prior, and seed needed to replay the random draws. A
+# complete *result* also stores the realized parameters, latent variables, and
+# observations. The result is larger, but restoring it does not depend on
+# replaying the random-number stream.
+
+with TemporaryDirectory() as temporary_directory:
+    directory = Path(temporary_directory)
+    recipe_path = directory / "simulation_recipe.safetensors"
+    result_path = directory / "simulation_result.safetensors"
+
+    save_simulation_recipe(recipe_path, configuration, prior)
+    loaded_configuration, loaded_prior = load_simulation_recipe(recipe_path)
+    regenerated_result = simulate(loaded_configuration, loaded_prior)
+
+    save_simulation_result(result_path, result)
+    loaded_result = load_simulation_result(result_path)
+
+    print(
+        "Recipe replay matches observations:",
+        torch.equal(regenerated_result.observations, result.observations),
+    )
+    print(
+        "Loaded result matches observations:",
+        torch.equal(loaded_result.observations, result.observations),
+    )
+    print(f"Recipe size: {recipe_path.stat().st_size / 1024:.1f} KiB")
+    print(f"Complete result size: {result_path.stat().st_size / 1024:.1f} KiB")
+
+# %%
+# Recipe replay reproduces this simulation within the same software and
+# hardware environment. Save the complete result when exact realized tensors
+# must remain available across environments or software updates.
