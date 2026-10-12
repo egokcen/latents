@@ -1,5 +1,7 @@
 """Test Group Factor Analysis model compaction."""
 
+from dataclasses import replace
+
 import pytest
 import torch
 
@@ -244,6 +246,18 @@ class TestGFAModelCompaction:
         float32_dimensionality = _analyze_model(_make_fitted_model(dtype=torch.float32))
         with pytest.raises(ValueError, match="identical dtypes"):
             model.compact(dimensionality=float32_dimensionality)
+
+    def test_rejects_analysis_from_different_group_layout(self) -> None:
+        """Equal group counts do not make different group boundaries compatible."""
+        model = _make_fitted_model()
+        dimensionality = _analyze_model(model)
+        dimensionality = replace(
+            dimensionality,
+            group_layout=GroupLayout((1, 2)),
+        )
+
+        with pytest.raises(ValueError, match="identical group layouts"):
+            model.compact(dimensionality=dimensionality)
 
     def test_rejects_zero_dimensional_result(self) -> None:
         """Noise-only model construction remains outside compaction's contract."""

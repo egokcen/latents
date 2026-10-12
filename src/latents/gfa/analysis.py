@@ -6,6 +6,7 @@ from typing import Literal
 
 import torch
 
+from latents.data import GroupLayout
 from latents.observation.gaussian import BayesianGaussianObservationPosterior
 
 
@@ -15,6 +16,8 @@ class DimensionalityResult:
 
     Parameters
     ----------
+    group_layout : GroupLayout
+        Layout of the observation groups represented by the analysis.
     method : {"posterior_predictive", "posterior_mean"}
         Method used to calculate loading and noise variance.
     shared_variance_threshold : float
@@ -48,6 +51,7 @@ class DimensionalityResult:
         incompatible.
     """
 
+    group_layout: GroupLayout
     method: Literal["posterior_predictive", "posterior_mean"]
     shared_variance_threshold: float
     signal_to_noise_ratio_threshold: float
@@ -60,6 +64,9 @@ class DimensionalityResult:
     shared_variance_fraction_by_type: torch.Tensor
 
     def __post_init__(self) -> None:
+        if not isinstance(self.group_layout, GroupLayout):
+            msg = "group_layout must be a GroupLayout object."
+            raise TypeError(msg)
         if not isinstance(self.method, str):
             msg = "method must be a string."
             raise TypeError(msg)
@@ -126,6 +133,9 @@ class DimensionalityResult:
             raise ValueError(msg)
         group_latent_shape = self.shared_variance.shape
         n_groups = group_latent_shape[0]
+        if self.group_layout.n_groups != n_groups:
+            msg = "group_layout must match the group dimension of the result tensors."
+            raise ValueError(msg)
         if self.shared_variance_fraction.shape != group_latent_shape:
             msg = "shared_variance_fraction must match shared_variance in shape."
             raise ValueError(msg)
@@ -466,6 +476,7 @@ def analyze_dimensionality(
     ).index_add(0, type_indices, fraction.T)
 
     return DimensionalityResult(
+        group_layout=posterior.group_layout,
         method=method,
         shared_variance_threshold=shared_variance_threshold,
         signal_to_noise_ratio_threshold=signal_to_noise_ratio_threshold,

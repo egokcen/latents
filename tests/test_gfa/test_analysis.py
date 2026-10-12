@@ -1,6 +1,7 @@
 """Test Group Factor Analysis (GFA) analysis utilities."""
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 import torch
@@ -478,6 +479,14 @@ class TestAnalyzeDimensionality:
 class TestDimensionalityResult:
     """Tests for the typed dimensionality-analysis result."""
 
+    def test_records_group_layout(self) -> None:
+        """Results retain the observation-group layout used by the analysis."""
+        posterior = _make_observation_posterior()
+
+        result = analyze_dimensionality(posterior)
+
+        assert result.group_layout == posterior.group_layout
+
     def test_records_analysis_provenance(self) -> None:
         """Results retain the method and thresholds that produced them."""
         result = analyze_dimensionality(
@@ -506,6 +515,20 @@ class TestDimensionalityResult:
             result.dimension_types.shape[0],
             2,
         )
+
+    def test_rejects_invalid_group_layout_type(self) -> None:
+        """The result requires typed observation-group metadata."""
+        result = analyze_dimensionality(_make_observation_posterior())
+
+        with pytest.raises(TypeError, match="GroupLayout"):
+            replace(result, group_layout=object())
+
+    def test_rejects_group_layout_with_incompatible_group_count(self) -> None:
+        """The layout and group-indexed tensors describe the same groups."""
+        result = analyze_dimensionality(_make_observation_posterior())
+
+        with pytest.raises(ValueError, match="group dimension"):
+            replace(result, group_layout=GroupLayout((1, 1, 1)))
 
 
 class TestSignificantLatentMask:

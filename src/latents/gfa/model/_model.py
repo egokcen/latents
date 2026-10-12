@@ -535,6 +535,9 @@ class GFAModel(nn.Module):
         if not isinstance(dimensionality, DimensionalityResult):
             msg = "dimensionality must be a DimensionalityResult."
             raise TypeError(msg)
+        if dimensionality.group_layout != self.group_layout:
+            msg = "dimensionality and model must have identical group layouts."
+            raise ValueError(msg)
 
         expected_shape = (self.group_layout.n_groups, self.latent_dim)
         if dimensionality.significant_latent_mask.shape != expected_shape:
