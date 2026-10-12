@@ -116,3 +116,90 @@ def plot_pairwise_dimensionality(
     ax.spines["right"].set_visible(False)
 
     return ax
+
+
+def plot_pairwise_shared_variance_fraction(
+    result: PairwiseDimensionalityResult,
+    *,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Plot the shared-variance fraction associated with every group pair.
+
+    Cell ``(i, j)`` reports the fraction of group ``i``'s shared variance
+    attributed to latent variables that are significant in both group ``i``
+    and group ``j``. The matrix is generally asymmetric because shared-variance
+    fractions are normalized separately within each group.
+
+    Parameters
+    ----------
+    result : PairwiseDimensionalityResult
+        Pairwise dimensionality analysis to visualize.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the annotated matrix.
+
+    Raises
+    ------
+    TypeError
+        If `result` is not a `PairwiseDimensionalityResult`, or if a group name
+        is not a string.
+    ValueError
+        If the number of group names does not match the analysis.
+
+    Examples
+    --------
+    >>> from latents.gfa.analysis import analyze_pairwise_dimensionality
+    >>> pairwise = analyze_pairwise_dimensionality(dimensionality)
+    >>> ax = plot_pairwise_shared_variance_fraction(pairwise)
+    """
+    if not isinstance(result, PairwiseDimensionalityResult):
+        msg = "result must be a PairwiseDimensionalityResult."
+        raise TypeError(msg)
+
+    n_groups = result.group_layout.n_groups
+    labels = _resolve_group_names(result.group_layout, group_names)
+
+    # The two columns hold fractions normalized within the first and second
+    # groups of each pair, respectively.
+    pairs = result.pairs.detach().cpu().numpy()
+    fractions = result.shared_variance_fraction.detach().cpu().numpy()
+    matrix = np.full((n_groups, n_groups), np.nan)
+    matrix[pairs[:, 0], pairs[:, 1]] = fractions[:, 0]
+    matrix[pairs[:, 1], pairs[:, 0]] = fractions[:, 1]
+
+    ax = ax if ax is not None else plt.gca()
+    ax.imshow(matrix, cmap="Blues", vmin=0, vmax=1, interpolation="none")
+
+    for row, column in np.ndindex(matrix.shape):
+        if row == column:
+            continue
+        value = matrix[row, column]
+        color = "white" if value > 0.5 else "black"
+        ax.text(
+            column,
+            row,
+            f"{value:.0%}",
+            ha="center",
+            va="center",
+            color=color,
+        )
+
+    positions = np.arange(n_groups)
+    ax.set_xticks(positions, labels=labels)
+    ax.set_yticks(positions, labels=labels)
+    ax.set_xlabel("Partner group")
+    ax.set_ylabel("Reference group")
+    ax.set_aspect("equal", "box")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax

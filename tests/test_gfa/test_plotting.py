@@ -10,7 +10,10 @@ import torch
 
 from latents.data import GroupLayout
 from latents.gfa.analysis import PairwiseDimensionalityResult
-from latents.gfa.plotting import plot_pairwise_dimensionality
+from latents.gfa.plotting import (
+    plot_pairwise_dimensionality,
+    plot_pairwise_shared_variance_fraction,
+)
 
 matplotlib.use("Agg")
 
@@ -149,3 +152,73 @@ class TestPlotPairwiseDimensionality:
                 pairwise_result,
                 group_names=["A", "B", 3],  # type: ignore[list-item]
             )
+
+
+class TestPlotPairwiseSharedVarianceFraction:
+    """Tests for the all-pairs shared-variance-fraction matrix."""
+
+    def test_places_asymmetric_fractions_and_leaves_diagonal_blank(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """Each directed cell uses the fraction normalized within its row group."""
+        _figure, ax = plt.subplots()
+
+        plot_pairwise_shared_variance_fraction(pairwise_result, ax=ax)
+
+        expected = np.array(
+            [[np.nan, 0.4, 0.2], [0.5, np.nan, 0.6], [0.3, 0.7, np.nan]],
+        )
+        plotted = ax.images[0].get_array()
+        np.testing.assert_allclose(plotted.data, expected, equal_nan=True)
+        assert np.array_equal(np.ma.getmaskarray(plotted), np.eye(3, dtype=bool))
+        assert [text.get_text() for text in ax.texts] == [
+            "40%",
+            "20%",
+            "50%",
+            "60%",
+            "30%",
+            "70%",
+        ]
+
+    def test_uses_fixed_fraction_scale_and_directional_axis_labels(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """Color scaling is comparable across plots and axes explain direction."""
+        _figure, ax = plt.subplots()
+
+        plot_pairwise_shared_variance_fraction(pairwise_result, ax=ax)
+
+        assert ax.images[0].get_clim() == (0.0, 1.0)
+        assert ax.get_xlabel() == "Partner group"
+        assert ax.get_ylabel() == "Reference group"
+
+    def test_uses_group_layout_names(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """Default labels come from the result's group layout."""
+        _figure, ax = plt.subplots()
+
+        plot_pairwise_shared_variance_fraction(pairwise_result, ax=ax)
+
+        expected = ["Group A", "Group B", "Group C"]
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == expected
+        assert [tick.get_text() for tick in ax.get_yticklabels()] == expected
+
+    def test_returns_supplied_axes(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """The returned axes are the caller-provided axes."""
+        _figure, ax = plt.subplots()
+
+        returned = plot_pairwise_shared_variance_fraction(pairwise_result, ax=ax)
+
+        assert returned is ax
+
+    def test_rejects_non_pairwise_result(self) -> None:
+        """The plot requires the typed pairwise analysis result."""
+        with pytest.raises(TypeError, match="PairwiseDimensionalityResult"):
+            plot_pairwise_shared_variance_fraction(object())  # type: ignore[arg-type]
