@@ -21,7 +21,7 @@ from latents.gfa.analysis import analyze_dimensionality
 from latents.gfa.prediction import predict_leave_group_out, prediction_metrics
 from latents.gfa.simulation import GFASimulationConfiguration, simulate
 from latents.observation.gaussian import BayesianGaussianObservationPrior
-from latents.plotting import plot_loading_matrix
+from latents.plotting import plot_loading_mask, plot_loading_matrix
 
 # %%
 # Simulate data with known structure
@@ -275,23 +275,12 @@ for mask_axis, mask, title in zip(
     ("Generating structure", "Inferred structure"),
     strict=True,
 ):
-    mask_axis.imshow(
-        mask.detach().cpu(),
-        cmap="Greys",
-        vmin=0,
-        vmax=1,
-        interpolation="none",
-        aspect="equal",
-    )
+    plot_loading_mask(mask, group_layout, ax=mask_axis)
+    mask_axis.set_aspect("equal")
     mask_axis.set_title(title)
-    mask_axis.set_xlabel("Latent variable")
-    mask_axis.set_yticks(range(group_layout.n_groups))
 
-axes[0].set_xticks(range(true_latent_dim), range(1, true_latent_dim + 1))
-axes[1].set_xticks(range(model.latent_dim), range(1, model.latent_dim + 1))
-axes[0].set_yticklabels(group_layout.names)
-axes[0].set_ylabel("Observation group")
-axes[1].set_yticklabels([])
+axes[1].set_yticks([])
+axes[1].set_ylabel("")
 axes[1].axvline(true_latent_dim - 0.5, color="0.6", linewidth=0.8)
 
 plt.show()

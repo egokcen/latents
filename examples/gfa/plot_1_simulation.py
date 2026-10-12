@@ -33,7 +33,7 @@ from latents.observation.gaussian import (
     conditional_mean,
     sample_observations,
 )
-from latents.plotting import plot_loading_matrix
+from latents.plotting import plot_loading_mask, plot_loading_matrix
 
 # %%
 # Design the simulation
@@ -159,18 +159,8 @@ variance_axis = figure.add_subplot(grid[1, 1])
 plot_loading_matrix(loading, group_layout, ax=loading_axis)
 loading_axis.set_title("Sampled loading matrix")
 
-mask_axis.imshow(
-    loading_mask,
-    cmap="Greys",
-    vmin=0,
-    vmax=1,
-    aspect="auto",
-    interpolation="none",
-)
+plot_loading_mask(loading_mask, group_layout, ax=mask_axis)
 mask_axis.set_title("Structural loading mask")
-mask_axis.set_ylabel("Group")
-mask_axis.set_xticks(range(latent_dim), range(1, latent_dim + 1))
-mask_axis.set_yticks(range(group_layout.n_groups), group_layout.names)
 
 variance_image = variance_axis.imshow(
     shared_variance_fraction,

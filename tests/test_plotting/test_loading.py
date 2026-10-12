@@ -6,7 +6,7 @@ import pytest
 import torch
 
 from latents.data import GroupLayout
-from latents.plotting import plot_loading_matrix
+from latents.plotting import plot_loading_mask, plot_loading_matrix
 
 
 class TestPlotLoadingMatrix:
@@ -125,5 +125,98 @@ class TestPlotLoadingMatrix:
         with pytest.raises(TypeError, match="must be a GroupLayout"):
             plot_loading_matrix(
                 np.eye(2),
+                (2,),  # type: ignore[arg-type]
+            )
+
+
+class TestPlotLoadingMask:
+    """Tests for groupwise loading-mask plots."""
+
+    def test_draws_tensor_mask_with_semantic_labels(self) -> None:
+        """Image rows and columns represent groups and latent variables."""
+        loading_mask = torch.tensor(
+            [[True, False, True], [False, True, True]],
+        )
+        group_layout = GroupLayout((3, 4), names=("Group A", "Group B"))
+        _figure, ax = plt.subplots()
+
+        plot_loading_mask(loading_mask, group_layout, ax=ax)
+
+        np.testing.assert_array_equal(
+            ax.images[0].get_array(),
+            loading_mask.numpy(),
+        )
+        assert ax.images[0].get_cmap().name == "Greys"
+        assert ax.images[0].get_clim() == (0.0, 1.0)
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == ["1", "2", "3"]
+        assert [tick.get_text() for tick in ax.get_yticklabels()] == [
+            "Group A",
+            "Group B",
+        ]
+        assert ax.get_xlabel() == "Latent variable"
+        assert ax.get_ylabel() == "Observation group"
+
+    def test_uses_numeric_labels_for_unnamed_groups(self) -> None:
+        """An unnamed layout receives stable one-based group labels."""
+        _figure, ax = plt.subplots()
+
+        plot_loading_mask(
+            np.ones((2, 3), dtype=bool),
+            GroupLayout((1, 2)),
+            ax=ax,
+        )
+
+        assert [tick.get_text() for tick in ax.get_yticklabels()] == ["1", "2"]
+
+    def test_returns_supplied_axes(self) -> None:
+        """The returned axes are the caller-provided axes."""
+        _figure, ax = plt.subplots()
+
+        returned = plot_loading_mask(
+            np.ones((1, 2), dtype=bool),
+            GroupLayout((3,)),
+            ax=ax,
+        )
+
+        assert returned is ax
+
+    @pytest.mark.parametrize(
+        "loading_mask",
+        [np.ones((2, 3), dtype=np.int64), torch.ones(2, 3)],
+    )
+    def test_rejects_non_boolean_mask(
+        self,
+        loading_mask: np.ndarray | torch.Tensor,
+    ) -> None:
+        """Structural masks require an unambiguous Boolean representation."""
+        with pytest.raises(TypeError, match="Boolean dtype"):
+            plot_loading_mask(loading_mask, GroupLayout((2, 2)))
+
+    def test_rejects_non_matrix_mask(self) -> None:
+        """A loading mask must have group and latent dimensions."""
+        with pytest.raises(ValueError, match="n_groups, latent_dim"):
+            plot_loading_mask(torch.ones(3, dtype=torch.bool), GroupLayout((2,)))
+
+    def test_rejects_incompatible_group_count(self) -> None:
+        """Mask rows must correspond one-to-one with observation groups."""
+        with pytest.raises(ValueError, match="contain 2 group rows, got 3"):
+            plot_loading_mask(
+                torch.ones(3, 2, dtype=torch.bool),
+                GroupLayout((2, 2)),
+            )
+
+    def test_rejects_non_array_mask(self) -> None:
+        """Mask values must use a supported numerical array type."""
+        with pytest.raises(TypeError, match="NumPy array or PyTorch tensor"):
+            plot_loading_mask(  # type: ignore[arg-type]
+                [[True, False], [False, True]],
+                GroupLayout((2, 2)),
+            )
+
+    def test_rejects_non_group_layout(self) -> None:
+        """Group structure is supplied through the shared layout object."""
+        with pytest.raises(TypeError, match="must be a GroupLayout"):
+            plot_loading_mask(
+                np.ones((1, 2), dtype=bool),
                 (2,),  # type: ignore[arg-type]
             )
