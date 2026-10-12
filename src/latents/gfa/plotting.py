@@ -229,6 +229,79 @@ def plot_pair_dimensionality(
     return ax
 
 
+def plot_pair_shared_variance_fraction(
+    result: PairwiseDimensionalityResult,
+    pair: tuple[int, int],
+    *,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Compare pairwise shared-variance fractions between two groups.
+
+    Each bar reports the fraction of one group's shared variance attributed to
+    latent variables that are significant in both selected groups. The values
+    can differ because they are normalized separately within each group.
+
+    Parameters
+    ----------
+    result : PairwiseDimensionalityResult
+        Pairwise dimensionality analysis to visualize.
+    pair : tuple of int
+        Two distinct group indices. Their order determines the order of the
+        bars.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the bar plot.
+
+    Raises
+    ------
+    TypeError
+        If `result`, `pair`, or a group name has an incompatible type.
+    ValueError
+        If the pair or number of group names is invalid.
+
+    Examples
+    --------
+    >>> from latents.gfa.analysis import analyze_pairwise_dimensionality
+    >>> pairwise = analyze_pairwise_dimensionality(dimensionality)
+    >>> ax = plot_pair_shared_variance_fraction(pairwise, pair=(0, 1))
+    """
+    if not isinstance(result, PairwiseDimensionalityResult):
+        msg = "result must be a PairwiseDimensionalityResult."
+        raise TypeError(msg)
+
+    n_groups = result.group_layout.n_groups
+    labels = _resolve_group_names(result.group_layout, group_names)
+    first_group, second_group, pair_index = _resolve_pair(pair, n_groups)
+
+    pair_fraction = result.shared_variance_fraction[pair_index].detach().cpu().numpy()
+    # Fractions follow the ascending group order stored by the pairwise result.
+    # Reverse them when the requested display order is descending.
+    values = pair_fraction if first_group < second_group else pair_fraction[::-1]
+
+    ax = ax if ax is not None else plt.gca()
+    bars = ax.bar(
+        [labels[first_group], labels[second_group]],
+        values,
+        color="C0",
+    )
+    ax.bar_label(bars, labels=[f"{value:.2f}" for value in values], padding=3)
+    ax.set_ylabel("Fraction of shared variance")
+    ax.set_ylim(0, 1)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax
+
+
 def plot_pairwise_shared_variance_fraction(
     result: PairwiseDimensionalityResult,
     *,
@@ -298,7 +371,7 @@ def plot_pairwise_shared_variance_fraction(
         ax.text(
             column,
             row,
-            f"{value:.0%}",
+            f"{value:.2f}",
             ha="center",
             va="center",
             color=color,

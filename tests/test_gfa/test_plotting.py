@@ -12,6 +12,7 @@ from latents.data import GroupLayout
 from latents.gfa.analysis import PairwiseDimensionalityResult
 from latents.gfa.plotting import (
     plot_pair_dimensionality,
+    plot_pair_shared_variance_fraction,
     plot_pairwise_dimensionality,
     plot_pairwise_shared_variance_fraction,
 )
@@ -256,6 +257,93 @@ class TestPlotPairDimensionality:
             )
 
 
+class TestPlotPairSharedVarianceFraction:
+    """Tests for the focused shared-variance comparison of one group pair."""
+
+    def test_plots_group_normalized_fractions(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """The two bars retain the distinct normalizations of their groups."""
+        _figure, ax = plt.subplots()
+
+        plot_pair_shared_variance_fraction(pairwise_result, pair=(0, 2), ax=ax)
+
+        np.testing.assert_allclose(
+            [bar.get_height() for bar in ax.patches],
+            [0.2, 0.3],
+        )
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+            "Group A",
+            "Group C",
+        ]
+        assert [text.get_text() for text in ax.texts] == ["0.20", "0.30"]
+
+    def test_preserves_requested_pair_order(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """Reversing a pair reverses both its bars and group labels."""
+        _figure, ax = plt.subplots()
+
+        plot_pair_shared_variance_fraction(pairwise_result, pair=(2, 0), ax=ax)
+
+        np.testing.assert_allclose(
+            [bar.get_height() for bar in ax.patches],
+            [0.3, 0.2],
+        )
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+            "Group C",
+            "Group A",
+        ]
+
+    def test_uses_fixed_fraction_scale(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """The full fraction range remains comparable across group pairs."""
+        _figure, ax = plt.subplots()
+
+        plot_pair_shared_variance_fraction(pairwise_result, pair=(0, 1), ax=ax)
+
+        assert ax.get_ylim() == (0.0, 1.0)
+        assert ax.get_ylabel() == "Fraction of shared variance"
+
+    def test_returns_supplied_axes(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """The returned axes are the caller-provided axes."""
+        _figure, ax = plt.subplots()
+
+        returned = plot_pair_shared_variance_fraction(
+            pairwise_result,
+            pair=(0, 1),
+            ax=ax,
+        )
+
+        assert returned is ax
+
+    def test_reuses_pair_validation(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """The focused plots reject the same invalid group selections."""
+        with pytest.raises(ValueError, match="distinct"):
+            plot_pair_shared_variance_fraction(
+                pairwise_result,
+                pair=(1, 1),
+            )
+
+    def test_rejects_non_pairwise_result(self) -> None:
+        """The plot requires the typed pairwise analysis result."""
+        with pytest.raises(TypeError, match="PairwiseDimensionalityResult"):
+            plot_pair_shared_variance_fraction(  # type: ignore[arg-type]
+                object(),
+                pair=(0, 1),
+            )
+
+
 class TestPlotPairwiseSharedVarianceFraction:
     """Tests for the all-pairs shared-variance-fraction matrix."""
 
@@ -275,12 +363,12 @@ class TestPlotPairwiseSharedVarianceFraction:
         np.testing.assert_allclose(plotted.data, expected, equal_nan=True)
         assert np.array_equal(np.ma.getmaskarray(plotted), np.eye(3, dtype=bool))
         assert [text.get_text() for text in ax.texts] == [
-            "40%",
-            "20%",
-            "50%",
-            "60%",
-            "30%",
-            "70%",
+            "0.40",
+            "0.20",
+            "0.50",
+            "0.60",
+            "0.30",
+            "0.70",
         ]
 
     def test_uses_fixed_fraction_scale_and_directional_axis_labels(
