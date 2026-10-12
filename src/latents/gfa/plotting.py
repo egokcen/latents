@@ -1,0 +1,118 @@
+"""Visualization utilities for Group Factor Analysis (GFA) results."""
+
+from collections.abc import Sequence
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.axes import Axes
+
+from latents.data import GroupLayout
+from latents.gfa.analysis import PairwiseDimensionalityResult
+
+
+def _resolve_group_names(
+    group_layout: GroupLayout,
+    group_names: Sequence[str] | None,
+) -> list[str]:
+    """Resolve plot-specific, layout-provided, or numeric group labels."""
+    if group_names is None:
+        if group_layout.names is not None:
+            return list(group_layout.names)
+        return [str(index + 1) for index in range(group_layout.n_groups)]
+
+    labels = list(group_names)
+    if len(labels) != group_layout.n_groups:
+        msg = "group_names must contain one label per observation group."
+        raise ValueError(msg)
+    if not all(isinstance(label, str) for label in labels):
+        msg = "Each group name must be a string."
+        raise TypeError(msg)
+    return labels
+
+
+def plot_pairwise_dimensionality(
+    result: PairwiseDimensionalityResult,
+    *,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Plot dimensionality shared by every pair of observation groups.
+
+    The diagonal reports the total significant dimensionality of each group.
+    Each off-diagonal entry reports the number of latent variables significant
+    in both corresponding groups.
+
+    Parameters
+    ----------
+    result : PairwiseDimensionalityResult
+        Pairwise dimensionality analysis to visualize.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the annotated matrix.
+
+    Raises
+    ------
+    TypeError
+        If `result` is not a `PairwiseDimensionalityResult`, or if a group name
+        is not a string.
+    ValueError
+        If the number of group names does not match the analysis.
+
+    Examples
+    --------
+    >>> from latents.gfa.analysis import analyze_pairwise_dimensionality
+    >>> pairwise = analyze_pairwise_dimensionality(dimensionality)
+    >>> ax = plot_pairwise_dimensionality(pairwise)
+    """
+    if not isinstance(result, PairwiseDimensionalityResult):
+        msg = "result must be a PairwiseDimensionalityResult."
+        raise TypeError(msg)
+
+    n_groups = result.group_layout.n_groups
+    labels = _resolve_group_names(result.group_layout, group_names)
+
+    # Keep device transfer and NumPy conversion at the plotting boundary so
+    # callers can retain the original tensor-valued analysis result.
+    pairs = result.pairs.detach().cpu().numpy()
+    group_dimensionality = result.group_dimensionality.detach().cpu().numpy()
+    shared_dimensionality = result.shared_dimensionality.detach().cpu().numpy()
+
+    matrix = np.zeros((n_groups, n_groups), dtype=np.int64)
+    np.fill_diagonal(matrix, group_dimensionality)
+    matrix[pairs[:, 0], pairs[:, 1]] = shared_dimensionality
+    matrix[pairs[:, 1], pairs[:, 0]] = shared_dimensionality
+
+    ax = ax if ax is not None else plt.gca()
+    ax.imshow(matrix, cmap="Blues", vmin=0, interpolation="none")
+
+    # Dark cells receive light labels so every integer remains legible.
+    contrast_threshold = matrix.max() / 2
+    for row, column in np.ndindex(matrix.shape):
+        color = "white" if matrix[row, column] > contrast_threshold else "black"
+        ax.text(
+            column,
+            row,
+            str(matrix[row, column]),
+            ha="center",
+            va="center",
+            color=color,
+        )
+
+    positions = np.arange(n_groups)
+    ax.set_xticks(positions, labels=labels)
+    ax.set_yticks(positions, labels=labels)
+    ax.set_xlabel("Group")
+    ax.set_ylabel("Group")
+    ax.set_aspect("equal", "box")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax
