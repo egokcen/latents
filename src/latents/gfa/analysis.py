@@ -178,6 +178,127 @@ class DimensionalityResult:
                 raise ValueError(msg)
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class PairwiseDimensionalityResult:
+    """Store dimensionality overlap between every pair of observation groups.
+
+    Parameters
+    ----------
+    group_layout : GroupLayout
+        Layout of the observation groups represented by the analysis.
+    method : {"posterior_predictive", "posterior_mean"}
+        Method used by the source dimensionality analysis.
+    shared_variance_threshold : float
+        Inclusive shared-variance fraction threshold used for significance.
+    signal_to_noise_ratio_threshold : float
+        Inclusive groupwise signal-to-noise ratio threshold used for significance.
+    pairs : Tensor of int64, shape (n_pairs, 2)
+        Unique group-index pairs in lexicographic order.
+    group_dimensionality : Tensor of int64, shape (n_groups,)
+        Number of significant latent variables in each group.
+    shared_dimensionality : Tensor of int64, shape (n_pairs,)
+        Number of latent variables significant in both groups of each pair.
+    shared_variance_fraction : Tensor of float, shape (n_pairs, 2)
+        Fraction of each paired group's shared variance attributed to latent
+        variables significant in both groups.
+
+    Notes
+    -----
+    Pairwise overlap is nonexclusive. A latent variable significant in three or
+    more groups contributes to every applicable pair.
+
+    Raises
+    ------
+    TypeError
+        If a field has an incompatible type or tensor dtype.
+    ValueError
+        If provenance values, field shapes, or devices are incompatible.
+    """
+
+    group_layout: GroupLayout
+    method: Literal["posterior_predictive", "posterior_mean"]
+    shared_variance_threshold: float
+    signal_to_noise_ratio_threshold: float
+    pairs: torch.Tensor
+    group_dimensionality: torch.Tensor
+    shared_dimensionality: torch.Tensor
+    shared_variance_fraction: torch.Tensor
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.group_layout, GroupLayout):
+            msg = "group_layout must be a GroupLayout object."
+            raise TypeError(msg)
+        if self.group_layout.n_groups < 2:
+            msg = "Pairwise dimensionality requires at least two groups."
+            raise ValueError(msg)
+        if not isinstance(self.method, str):
+            msg = "method must be a string."
+            raise TypeError(msg)
+        if self.method not in ("posterior_predictive", "posterior_mean"):
+            msg = "method must be either 'posterior_predictive' or 'posterior_mean'."
+            raise ValueError(msg)
+        if type(self.shared_variance_threshold) is not float:
+            msg = "shared_variance_threshold must be a float."
+            raise TypeError(msg)
+        if (
+            not math.isfinite(self.shared_variance_threshold)
+            or not 0 < self.shared_variance_threshold <= 1
+        ):
+            msg = "shared_variance_threshold must be finite and in (0, 1]."
+            raise ValueError(msg)
+        if type(self.signal_to_noise_ratio_threshold) is not float:
+            msg = "signal_to_noise_ratio_threshold must be a float."
+            raise TypeError(msg)
+        if (
+            not math.isfinite(self.signal_to_noise_ratio_threshold)
+            or self.signal_to_noise_ratio_threshold < 0
+        ):
+            msg = "signal_to_noise_ratio_threshold must be finite and nonnegative."
+            raise ValueError(msg)
+
+        integer_fields = (
+            ("pairs", self.pairs),
+            ("group_dimensionality", self.group_dimensionality),
+            ("shared_dimensionality", self.shared_dimensionality),
+        )
+        for name, tensor in integer_fields:
+            if not isinstance(tensor, torch.Tensor):
+                msg = f"{name} must be a torch.Tensor."
+                raise TypeError(msg)
+            if tensor.dtype != torch.int64:
+                msg = f"{name} must have torch.int64 dtype."
+                raise TypeError(msg)
+        if not isinstance(self.shared_variance_fraction, torch.Tensor):
+            msg = "shared_variance_fraction must be a torch.Tensor."
+            raise TypeError(msg)
+        if not torch.is_floating_point(self.shared_variance_fraction):
+            msg = "shared_variance_fraction must be a floating-point tensor."
+            raise TypeError(msg)
+
+        n_groups = self.group_layout.n_groups
+        n_pairs = n_groups * (n_groups - 1) // 2
+        if self.pairs.shape != (n_pairs, 2):
+            msg = "pairs must have shape (n_pairs, 2)."
+            raise ValueError(msg)
+        if self.group_dimensionality.shape != (n_groups,):
+            msg = "group_dimensionality must have shape (n_groups,)."
+            raise ValueError(msg)
+        if self.shared_dimensionality.shape != (n_pairs,):
+            msg = "shared_dimensionality must have shape (n_pairs,)."
+            raise ValueError(msg)
+        if self.shared_variance_fraction.shape != (n_pairs, 2):
+            msg = "shared_variance_fraction must have shape (n_pairs, 2)."
+            raise ValueError(msg)
+
+        for name, tensor in integer_fields[1:]:
+            if tensor.device != self.pairs.device:
+                msg = f"{name} and pairs must be on the same device."
+                raise ValueError(msg)
+        if self.shared_variance_fraction.device != self.pairs.device:
+            msg = "shared_variance_fraction and pairs must be on the same device."
+            raise ValueError(msg)
+
+
 def group_noise_variance(
     posterior: BayesianGaussianObservationPosterior,
     *,
@@ -487,6 +608,79 @@ def analyze_dimensionality(
         dimension_types=dimension_types,
         counts=counts,
         shared_variance_fraction_by_type=fraction_by_type,
+    )
+
+
+def analyze_pairwise_dimensionality(
+    dimensionality: DimensionalityResult,
+) -> PairwiseDimensionalityResult:
+    """Analyze nonexclusive dimensionality overlap between every group pair.
+
+    Parameters
+    ----------
+    dimensionality : DimensionalityResult
+        Completed groupwise dimensionality analysis.
+
+    Returns
+    -------
+    PairwiseDimensionalityResult
+        Group totals, pairwise overlaps, and pair-specific shared-variance
+        fractions for all unique group pairs.
+
+    Raises
+    ------
+    TypeError
+        If `dimensionality` is not a `DimensionalityResult`.
+    ValueError
+        If the analysis contains fewer than two groups.
+
+    Notes
+    -----
+    A latent variable contributes to a pair whenever it is significant in both
+    groups. Significance in additional groups does not exclude it from the pair.
+    """
+    if not isinstance(dimensionality, DimensionalityResult):
+        msg = "dimensionality must be a DimensionalityResult."
+        raise TypeError(msg)
+    if dimensionality.group_layout.n_groups < 2:
+        msg = "Pairwise dimensionality requires at least two groups."
+        raise ValueError(msg)
+
+    significant_mask = dimensionality.significant_latent_mask
+    n_groups = dimensionality.group_layout.n_groups
+    pairs = torch.combinations(
+        torch.arange(n_groups, device=significant_mask.device),
+        r=2,
+    )
+    group_dimensionality = significant_mask.sum(dim=-1)
+
+    # pairs: (n_pairs, 2) indexes group rows. Pair masks retain latents that are
+    # significant in both groups, including latents shared with further groups.
+    pair_mask = significant_mask[pairs[:, 0]] & significant_mask[pairs[:, 1]]
+    shared_dimensionality = pair_mask.sum(dim=-1)
+
+    fraction = dimensionality.shared_variance_fraction
+    # (n_pairs, latent_dim) * (n_pairs, latent_dim) -> (n_pairs,). The two
+    # columns preserve each group's normalization of the same shared latents.
+    shared_variance_fraction = torch.stack(
+        (
+            (fraction[pairs[:, 0]] * pair_mask).sum(dim=-1),
+            (fraction[pairs[:, 1]] * pair_mask).sum(dim=-1),
+        ),
+        dim=-1,
+    )
+
+    return PairwiseDimensionalityResult(
+        group_layout=dimensionality.group_layout,
+        method=dimensionality.method,
+        shared_variance_threshold=dimensionality.shared_variance_threshold,
+        signal_to_noise_ratio_threshold=(
+            dimensionality.signal_to_noise_ratio_threshold
+        ),
+        pairs=pairs,
+        group_dimensionality=group_dimensionality,
+        shared_dimensionality=shared_dimensionality,
+        shared_variance_fraction=shared_variance_fraction,
     )
 
 

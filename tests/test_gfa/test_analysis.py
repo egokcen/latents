@@ -10,7 +10,9 @@ from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.gfa.analysis import (
     DimensionalityResult,
+    PairwiseDimensionalityResult,
     analyze_dimensionality,
+    analyze_pairwise_dimensionality,
     group_noise_variance,
     shared_variance_fraction,
     signal_to_noise_ratio,
@@ -58,6 +60,62 @@ def _make_observation_posterior(
             shape=torch.tensor([3.0, 5.0, 2.0], dtype=dtype),
             rate=torch.tensor([2.0, 4.0, 3.0], dtype=dtype),
         ),
+    )
+
+
+def _make_dimensionality_result(
+    *,
+    shared_variance_fraction: torch.Tensor | None = None,
+) -> DimensionalityResult:
+    """Construct a three-group result with known dimensionality overlaps."""
+    significant_latent_mask = torch.tensor(
+        [
+            [True, True, True, False, True],
+            [True, True, False, True, False],
+            [True, False, True, True, False],
+        ],
+    )
+    if shared_variance_fraction is None:
+        shared_variance_fraction = torch.tensor(
+            [
+                [0.1, 0.2, 0.3, 0.0, 0.4],
+                [0.2, 0.3, 0.0, 0.5, 0.0],
+                [0.25, 0.0, 0.35, 0.4, 0.0],
+            ],
+            dtype=torch.float64,
+        )
+
+    # Group latent-membership patterns are transposed so each latent variable
+    # can be assigned to one distinct dimensionality type.
+    dimension_types, type_indices, counts = torch.unique(
+        significant_latent_mask.T,
+        dim=0,
+        return_inverse=True,
+        return_counts=True,
+    )
+    shared_variance_fraction_by_type = shared_variance_fraction.new_zeros(
+        dimension_types.shape[0],
+        significant_latent_mask.shape[0],
+    ).index_add(0, type_indices, shared_variance_fraction.T)
+
+    return DimensionalityResult(
+        group_layout=GroupLayout((2, 3, 4)),
+        method="posterior_mean",
+        shared_variance_threshold=0.02,
+        signal_to_noise_ratio_threshold=0.001,
+        shared_variance=shared_variance_fraction,
+        shared_variance_fraction=shared_variance_fraction,
+        signal_to_noise_ratio=torch.ones(
+            3,
+            dtype=shared_variance_fraction.dtype,
+            device=shared_variance_fraction.device,
+        ),
+        significant_latent_mask=significant_latent_mask.to(
+            device=shared_variance_fraction.device,
+        ),
+        dimension_types=dimension_types.to(device=shared_variance_fraction.device),
+        counts=counts.to(device=shared_variance_fraction.device),
+        shared_variance_fraction_by_type=shared_variance_fraction_by_type,
     )
 
 
@@ -529,6 +587,133 @@ class TestDimensionalityResult:
 
         with pytest.raises(ValueError, match="group dimension"):
             replace(result, group_layout=GroupLayout((1, 1, 1)))
+
+
+class TestAnalyzePairwiseDimensionality:
+    """Tests for pairwise summaries of groupwise dimensionality analyses."""
+
+    def test_returns_all_pairs_in_lexicographic_order(self) -> None:
+        """The result covers each unique pair in a predictable order."""
+        dimensionality = _make_dimensionality_result()
+
+        result = analyze_pairwise_dimensionality(dimensionality)
+
+        assert isinstance(result, PairwiseDimensionalityResult)
+        expected_pairs = torch.tensor([[0, 1], [0, 2], [1, 2]])
+        assert torch.equal(result.pairs, expected_pairs)
+
+    def test_counts_nonexclusive_overlap(self) -> None:
+        """Latents shared by three groups contribute to all three pairs."""
+        result = analyze_pairwise_dimensionality(_make_dimensionality_result())
+
+        # The first latent is shared by every group. Each pair also has one
+        # additional pair-specific latent, giving two dimensions per pair.
+        assert torch.equal(result.group_dimensionality, torch.tensor([4, 3, 3]))
+        assert torch.equal(result.shared_dimensionality, torch.tensor([2, 2, 2]))
+
+    def test_sums_each_groups_fraction_over_shared_latents(self) -> None:
+        """Pair summaries retain each group's variance normalization."""
+        result = analyze_pairwise_dimensionality(_make_dimensionality_result())
+
+        expected = torch.tensor(
+            [[0.3, 0.5], [0.4, 0.6], [0.7, 0.65]],
+            dtype=torch.float64,
+        )
+        torch.testing.assert_close(result.shared_variance_fraction, expected)
+
+    def test_preserves_analysis_provenance(self) -> None:
+        """Pairwise results identify the source layout and analysis choices."""
+        dimensionality = _make_dimensionality_result()
+
+        result = analyze_pairwise_dimensionality(dimensionality)
+
+        assert result.group_layout == dimensionality.group_layout
+        assert result.method == dimensionality.method
+        assert (
+            result.shared_variance_threshold == dimensionality.shared_variance_threshold
+        )
+        assert (
+            result.signal_to_noise_ratio_threshold
+            == dimensionality.signal_to_noise_ratio_threshold
+        )
+
+    def test_continuous_statistics_preserve_autograd(self) -> None:
+        """Pairwise variance fractions remain connected to their inputs."""
+        fraction = torch.tensor(
+            [
+                [0.1, 0.2, 0.3, 0.0, 0.4],
+                [0.2, 0.3, 0.0, 0.5, 0.0],
+                [0.25, 0.0, 0.35, 0.4, 0.0],
+            ],
+            dtype=torch.float64,
+            requires_grad=True,
+        )
+        dimensionality = _make_dimensionality_result(
+            shared_variance_fraction=fraction,
+        )
+
+        result = analyze_pairwise_dimensionality(dimensionality)
+        gradient = torch.autograd.grad(
+            result.shared_variance_fraction.square().sum(),
+            fraction,
+        )[0]
+
+        assert torch.isfinite(gradient).all()
+        assert torch.count_nonzero(gradient) > 0
+
+    def test_rejects_non_result_input(self) -> None:
+        """Pairwise analysis requires a completed dimensionality result."""
+        with pytest.raises(TypeError, match="DimensionalityResult"):
+            analyze_pairwise_dimensionality(object())  # type: ignore[arg-type]
+
+    def test_rejects_single_group_analysis(self) -> None:
+        """Pairwise analysis requires at least two observation groups."""
+        dimensionality = analyze_dimensionality(
+            _make_observation_posterior(),
+        )
+        dimensionality = replace(
+            dimensionality,
+            group_layout=GroupLayout((3,)),
+            shared_variance=dimensionality.shared_variance[:1],
+            shared_variance_fraction=dimensionality.shared_variance_fraction[:1],
+            signal_to_noise_ratio=dimensionality.signal_to_noise_ratio[:1],
+            significant_latent_mask=dimensionality.significant_latent_mask[:1],
+            dimension_types=dimensionality.dimension_types[:, :1],
+            shared_variance_fraction_by_type=(
+                dimensionality.shared_variance_fraction_by_type[:, :1]
+            ),
+        )
+
+        with pytest.raises(ValueError, match="at least two groups"):
+            analyze_pairwise_dimensionality(dimensionality)
+
+
+class TestPairwiseDimensionalityResult:
+    """Tests for the typed pairwise-dimensionality result."""
+
+    @pytest.mark.parametrize(
+        ("field", "value", "message"),
+        [
+            ("pairs", torch.ones(3, 2, dtype=torch.int32), "torch.int64"),
+            ("shared_dimensionality", torch.ones(2, dtype=torch.int64), "n_pairs"),
+            (
+                "shared_variance_fraction",
+                torch.ones(3, 3),
+                "n_pairs, 2",
+            ),
+        ],
+    )
+    def test_rejects_incompatible_schema(
+        self,
+        field: str,
+        value: torch.Tensor,
+        message: str,
+    ) -> None:
+        """Result tensors must follow their documented dtypes and shapes."""
+        result = analyze_pairwise_dimensionality(_make_dimensionality_result())
+
+        with pytest.raises((TypeError, ValueError), match=message):
+            replace(result, **{field: value})
 
 
 class TestSignificantLatentMask:
