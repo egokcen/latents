@@ -5,6 +5,7 @@ from collections.abc import Sequence
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.ticker import MaxNLocator
 
 from latents.data import GroupLayout
 from latents.gfa.analysis import PairwiseDimensionalityResult
@@ -28,6 +29,40 @@ def _resolve_group_names(
         msg = "Each group name must be a string."
         raise TypeError(msg)
     return labels
+
+
+def _resolve_pair(
+    pair: tuple[int, int],
+    n_groups: int,
+) -> tuple[int, int, int]:
+    """Validate a group pair and locate it in lexicographic pair order."""
+    if not isinstance(pair, tuple):
+        msg = "pair must be a tuple of two group indices."
+        raise TypeError(msg)
+    if len(pair) != 2:
+        msg = "pair must contain exactly two group indices."
+        raise ValueError(msg)
+    if any(type(index) is not int for index in pair):
+        msg = "pair must contain only integer group indices."
+        raise TypeError(msg)
+
+    first_group, second_group = pair
+    if first_group == second_group:
+        msg = "pair must select two distinct groups."
+        raise ValueError(msg)
+    if any(index < 0 or index >= n_groups for index in pair):
+        msg = f"pair indices must be in the interval [0, {n_groups})."
+        raise ValueError(msg)
+
+    lower_group, upper_group = sorted(pair)
+    # PairwiseDimensionalityResult stores combinations in lexicographic order.
+    pair_index = (
+        lower_group * (2 * n_groups - lower_group - 1) // 2
+        + upper_group
+        - lower_group
+        - 1
+    )
+    return first_group, second_group, pair_index
 
 
 def plot_pairwise_dimensionality(
@@ -112,6 +147,82 @@ def plot_pairwise_dimensionality(
     ax.set_xlabel("Group")
     ax.set_ylabel("Group")
     ax.set_aspect("equal", "box")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax
+
+
+def plot_pair_dimensionality(
+    result: PairwiseDimensionalityResult,
+    pair: tuple[int, int],
+    *,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Compare total and shared dimensionality for one group pair.
+
+    Parameters
+    ----------
+    result : PairwiseDimensionalityResult
+        Pairwise dimensionality analysis to visualize.
+    pair : tuple of int
+        Two distinct group indices. Their order determines the order of the
+        group-total bars.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the bar plot.
+
+    Raises
+    ------
+    TypeError
+        If `result`, `pair`, or a group name has an incompatible type.
+    ValueError
+        If the pair or number of group names is invalid.
+
+    Examples
+    --------
+    >>> from latents.gfa.analysis import analyze_pairwise_dimensionality
+    >>> pairwise = analyze_pairwise_dimensionality(dimensionality)
+    >>> ax = plot_pair_dimensionality(pairwise, pair=(0, 1))
+    """
+    if not isinstance(result, PairwiseDimensionalityResult):
+        msg = "result must be a PairwiseDimensionalityResult."
+        raise TypeError(msg)
+
+    n_groups = result.group_layout.n_groups
+    labels = _resolve_group_names(result.group_layout, group_names)
+    first_group, second_group, pair_index = _resolve_pair(pair, n_groups)
+
+    group_dimensionality = result.group_dimensionality.detach().cpu().numpy()
+    shared_dimensionality = result.shared_dimensionality.detach().cpu().numpy()
+    values = np.array(
+        [
+            group_dimensionality[first_group],
+            shared_dimensionality[pair_index],
+            group_dimensionality[second_group],
+        ],
+    )
+    tick_labels = [
+        f"{labels[first_group]} total",
+        "Shared",
+        f"{labels[second_group]} total",
+    ]
+
+    ax = ax if ax is not None else plt.gca()
+    bars = ax.bar(tick_labels, values, color=["C0", "C1", "C0"])
+    ax.bar_label(bars, padding=3)
+    ax.set_ylabel("Dimensionality")
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.margins(y=0.15)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
 

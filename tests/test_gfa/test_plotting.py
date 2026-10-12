@@ -11,6 +11,7 @@ import torch
 from latents.data import GroupLayout
 from latents.gfa.analysis import PairwiseDimensionalityResult
 from latents.gfa.plotting import (
+    plot_pair_dimensionality,
     plot_pairwise_dimensionality,
     plot_pairwise_shared_variance_fraction,
 )
@@ -151,6 +152,107 @@ class TestPlotPairwiseDimensionality:
             plot_pairwise_dimensionality(
                 pairwise_result,
                 group_names=["A", "B", 3],  # type: ignore[list-item]
+            )
+
+
+class TestPlotPairDimensionality:
+    """Tests for the focused dimensionality comparison of one group pair."""
+
+    def test_plots_group_totals_and_shared_dimensionality(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """The three bars compare both group totals with their overlap."""
+        _figure, ax = plt.subplots()
+
+        plot_pair_dimensionality(pairwise_result, pair=(0, 2), ax=ax)
+
+        assert [bar.get_height() for bar in ax.patches] == [5, 1, 3]
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+            "Group A total",
+            "Shared",
+            "Group C total",
+        ]
+        assert [text.get_text() for text in ax.texts] == ["5", "1", "3"]
+
+    def test_preserves_requested_pair_order(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """Reversing a pair reverses its group totals but not their overlap."""
+        _figure, ax = plt.subplots()
+
+        plot_pair_dimensionality(pairwise_result, pair=(2, 0), ax=ax)
+
+        assert [bar.get_height() for bar in ax.patches] == [3, 1, 5]
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+            "Group C total",
+            "Shared",
+            "Group A total",
+        ]
+
+    def test_uses_plot_specific_group_names(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """Explicit group names override labels stored by the layout."""
+        _figure, ax = plt.subplots()
+
+        plot_pair_dimensionality(
+            pairwise_result,
+            pair=(0, 1),
+            group_names=["A", "B", "C"],
+            ax=ax,
+        )
+
+        assert [tick.get_text() for tick in ax.get_xticklabels()] == [
+            "A total",
+            "Shared",
+            "B total",
+        ]
+
+    def test_returns_supplied_axes(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+    ) -> None:
+        """The returned axes are the caller-provided axes."""
+        _figure, ax = plt.subplots()
+
+        returned = plot_pair_dimensionality(pairwise_result, pair=(0, 1), ax=ax)
+
+        assert returned is ax
+
+    @pytest.mark.parametrize(
+        ("pair", "error", "message"),
+        [
+            ([0, 1], TypeError, "tuple"),
+            ((0,), ValueError, "exactly two"),
+            ((0, 1.0), TypeError, "integer"),
+            ((1, 1), ValueError, "distinct"),
+            ((-1, 1), ValueError, "interval"),
+            ((0, 3), ValueError, "interval"),
+        ],
+    )
+    def test_rejects_invalid_pair(
+        self,
+        pairwise_result: PairwiseDimensionalityResult,
+        pair: object,
+        error: type[Exception],
+        message: str,
+    ) -> None:
+        """A pair contains two distinct, in-range integer group indices."""
+        with pytest.raises(error, match=message):
+            plot_pair_dimensionality(
+                pairwise_result,
+                pair=pair,  # type: ignore[arg-type]
+            )
+
+    def test_rejects_non_pairwise_result(self) -> None:
+        """The plot requires the typed pairwise analysis result."""
+        with pytest.raises(TypeError, match="PairwiseDimensionalityResult"):
+            plot_pair_dimensionality(  # type: ignore[arg-type]
+                object(),
+                pair=(0, 1),
             )
 
 
