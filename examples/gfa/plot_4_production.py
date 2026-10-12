@@ -1,9 +1,10 @@
 """
-Production workflows
-====================
+Reliable fitting workflows
+==========================
 
-This example demonstrates callbacks, checkpointing, and serialization
-features for production use with long-running analyses.
+Long-running Group Factor Analysis (GFA) fits benefit from visible progress,
+recoverable solver state, and portable fitted models. This example builds one
+workflow from callbacks, checkpoints, continuation, and model persistence.
 """
 
 # %%
@@ -12,246 +13,280 @@ features for production use with long-running analyses.
 
 import logging
 import sys
-import tempfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-import numpy as np
+import torch
 
-from latents.callbacks import CheckpointCallback, LoggingCallback, ProgressCallback
-from latents.gfa import GFAFitConfig, GFAModel
-from latents.gfa.config import GFASimConfig
-from latents.gfa.simulation import load_simulation, save_simulation, simulate
-from latents.observation import ObsParamsHyperPrior
+from latents.data import GroupLayout
+from latents.gfa import GFAModel
+from latents.gfa.analysis import analyze_dimensionality
+from latents.gfa.callbacks import (
+    CheckpointCallback,
+    LoggingCallback,
+)
+from latents.gfa.fitting.checkpoint import GFACAVICheckpoint
+from latents.gfa.fitting.solvers import CAVI
+from latents.gfa.simulation import GFASimulationConfiguration, simulate
+from latents.observation.gaussian import BayesianGaussianObservationPrior
 
-# Configure logging to stdout (sphinx-gallery captures stdout, not stderr)
-# force=True ensures fresh config even if another example ran first
+# %%
+# Prepare a compact fitting problem
+# ---------------------------------
+#
+# The simulation is intentionally small so that the example runs quickly. See
+# :ref:`the simulation example <sphx_glr_auto_examples_gfa_plot_1_simulation.py>`
+# for a detailed generative-model walkthrough. We reserve the final 20 samples
+# for the model-persistence check later in this workflow.
+
+group_layout = GroupLayout(
+    (6, 6),
+    names=("Group A", "Group B"),
+)
+simulation_prior = BayesianGaussianObservationPrior.homogeneous(
+    group_layout,
+    latent_dim=3,
+    ard_shape=100.0,
+    ard_rate=100.0,
+    offset_precision=1.0,
+    noise_precision_shape=1.0,
+    noise_precision_rate=1.0,
+    dtype=torch.float64,
+)
+simulation_result = simulate(
+    GFASimulationConfiguration(
+        n_samples=120,
+        signal_to_noise_ratio=1.0,
+        seed=5,
+    ),
+    simulation_prior,
+)
+training_observations, held_out_observations = simulation_result.observations.split(
+    (100, 20),
+    dim=0,
+)
+
+# Start with more latent dimensions than were used to generate the data. The
+# model's default homogeneous prior is sufficient for this workflow.
+model = GFAModel(
+    group_layout,
+    latent_dim=5,
+    dtype=training_observations.dtype,
+    device=training_observations.device,
+)
+
+# %%
+# Monitor fitting with callbacks
+# ------------------------------
+#
+# Callbacks observe complete solver iterations without changing the numerical
+# update rules. :class:`~latents.gfa.callbacks.LoggingCallback` emits structured
+# events through Python's standard logging system. Latents does not install a
+# logging handler or choose where those messages go.
+#
+# The configuration below sends informational events to standard output so
+# that they appear in the rendered example. ``force=True`` keeps this Gallery
+# script independent of logging handlers left by another example.
+
 logging.basicConfig(
-    level=logging.INFO, format="%(message)s", stream=sys.stdout, force=True
+    level=logging.INFO,
+    format="%(message)s",
+    stream=sys.stdout,
+    force=True,
 )
 
 # %%
-# Setup: simulate data
-# --------------------
+# :class:`~latents.gfa.callbacks.ProgressCallback` instead displays a ``tqdm``
+# progress bar with the evidence lower bound (ELBO), its latest change, and the
+# effective convergence tolerance. It is useful in a terminal or notebook, but
+# we do not run it here because an updating display expands into many lines in
+# static documentation.
 #
-# We use a simple simulation for demonstration. See
-# :ref:`sphx_glr_auto_examples_gfa_plot_1_simulation.py` for details on the
-# generative model.
+# ``tqdm`` provides a context manager that keeps standard logging messages from
+# overwriting an active progress bar. Placing the progress callback first opens
+# and closes the display around the other callback messages:
+#
+# .. code-block:: python
+#
+#    from latents.gfa.callbacks import LoggingCallback, ProgressCallback
+#    from tqdm.auto import tqdm
+#    from tqdm.contrib.logging import logging_redirect_tqdm
+#
+#    interactive_callbacks = (
+#        ProgressCallback(description="Fitting GFA"),
+#        LoggingCallback(),
+#    )
+#    with logging_redirect_tqdm(tqdm_class=tqdm):
+#        fit_result = model.fit(
+#            training_observations,
+#            callbacks=interactive_callbacks,
+#        )
 
-sim_config = GFASimConfig(
-    n_samples=50,
-    y_dims=np.array([8, 8]),
-    x_dim=3,
-    snr=1.0,
-    random_seed=0,
+# %%
+# Save a recoverable fitting checkpoint
+# -------------------------------------
+#
+# A model stores fitted observation parameters, whereas a checkpoint also
+# stores the complete solver state needed for seamless continuation. Here we
+# deliberately stop after 50 iterations. The checkpoint callback saves the
+# initialized state, periodic states, and the final iteration-limited state.
+#
+# This example uses a temporary directory to avoid leaving files behind. A
+# research workflow would use a durable experiment directory instead.
+
+temporary_directory = TemporaryDirectory()
+artifact_directory = Path(temporary_directory.name)
+checkpoint_directory = artifact_directory / "checkpoints"
+
+checkpoint_callback = CheckpointCallback(
+    checkpoint_directory,
+    every_n_iterations=20,
+    max_periodic_checkpoints=2,
+    prefix="example",
 )
-hyperprior = ObsParamsHyperPrior(
-    a_alpha=1.0, b_alpha=1.0, a_phi=1.0, b_phi=1.0, beta_d=1.0
+initial_solver = CAVI(
+    max_iterations=50,
 )
-sim_result = simulate(sim_config, hyperprior)
-Y = sim_result.observations
-
-# %%
-# Callback overview
-# -----------------
-#
-# Callbacks allow custom actions at specific points during fitting:
-#
-# - ``on_fit_start(ctx)`` — called after initialization
-# - ``on_fit_end(ctx, reason)`` — called when fitting completes
-# - ``on_iteration_end(ctx, iteration, lb, lb_prev)`` — called each iteration
-# - ``on_flag_changed(ctx, flag, value, iteration)`` — called on status changes
-# - ``on_x_dim_pruned(ctx, n_removed, x_dim_remaining, iteration)`` — called when ARD
-#   prunes
-#
-# Implement any subset of these methods (duck typing). Three callbacks are
-# provided: :class:`~latents.callbacks.ProgressCallback`,
-# :class:`~latents.callbacks.LoggingCallback`, and
-# :class:`~latents.callbacks.CheckpointCallback`.
-
-# %%
-# ProgressCallback
-# ----------------
-#
-# :class:`~latents.callbacks.ProgressCallback` displays a tqdm progress bar
-# during fitting. Best for interactive terminal sessions.
-
-progress_cb = ProgressCallback(desc="Fitting GFA")
-print(f"ProgressCallback: {progress_cb}")
-
-# %%
-# .. note::
-#
-#    ProgressCallback works best in terminals. In notebooks and documentation
-#    builds, tqdm output can be verbose. We don't run it in this example.
-
-# %%
-# LoggingCallback
-# ---------------
-#
-# :class:`~latents.callbacks.LoggingCallback` emits structured log events
-# to Python's logging system. Configure logging to see output (done in imports).
-
-config = GFAFitConfig(
-    x_dim_init=5,
-    fit_tol=1e-6,
-    max_iter=500,
-    random_seed=0,
-    prune_x=True,
+initial_result = model.fit(
+    training_observations,
+    solver=initial_solver,
+    seed=0,
+    callbacks=(LoggingCallback(), checkpoint_callback),
 )
 
-model = GFAModel(config=config)
-model.fit(Y, callbacks=[LoggingCallback()])
+print(f"Stop reason: {initial_result.status.stop_reason}")
+print(f"Completed iterations: {initial_result.status.completed_iterations}")
+print("Saved checkpoints:")
+for checkpoint_path in sorted(checkpoint_directory.iterdir()):
+    print(f"  {checkpoint_path.name}")
 
 # %%
-# Log output shows fit start, dimension pruning events, and convergence.
-# For debugging, set ``level=logging.DEBUG`` to see more detail.
-
-# %%
-# CheckpointCallback
-# ------------------
+# The periodic retention limit applies only to periodic checkpoints. Start
+# and final checkpoints remain available because they document solver lifecycle
+# events. The filenames record each event and the number of completed iterations,
+# making the continuation point explicit before any file is loaded.
 #
-# :class:`~latents.callbacks.CheckpointCallback` saves model state periodically
-# during fitting. Useful for long runs where you want recovery from interruption.
+# By default, the callback also saves the latest completed iteration when a
+# ``KeyboardInterrupt`` occurs, such as after pressing Ctrl+C. The interrupt
+# then continues to the caller, and the partially fitted posterior is not stored
+# on the model. The interrupted checkpoint provides the state needed to resume.
+
+# %%
+# Continue the saved fitting trajectory
+# -------------------------------------
 #
-# We use a temporary directory for this example.
+# A checkpoint contains the observation prior and complete solver state. We
+# load both into a fresh model, then raise the total iteration limit while
+# retaining CAVI's other default settings. ``max_iterations`` is the total
+# limit for the continued trajectory, not a number of additional iterations.
 
-with tempfile.TemporaryDirectory() as tmpdir:
-    checkpoint_dir = Path(tmpdir)
+final_checkpoint_path = (
+    checkpoint_directory / "example_checkpoint_final_iteration_00000050.safetensors"
+)
+checkpoint = GFACAVICheckpoint.load(final_checkpoint_path)
+resumed_model = GFAModel.from_prior(checkpoint.observation_prior)
 
-    checkpoint_cb = CheckpointCallback(
-        save_dir=checkpoint_dir,
-        every_n_iter=100,  # Save every 100 iterations
-        save_initial=True,  # Save before iteration 0
-        save_final=True,  # Save after convergence
-        max_checkpoints=2,  # Keep only 2 periodic checkpoints
-    )
+resumed_result = resumed_model.fit(
+    training_observations,
+    solver=CAVI(max_iterations=10_000),
+    resume=checkpoint.solver_state,
+    callbacks=(LoggingCallback(),),
+)
 
-    model2 = GFAModel(config=config)
-    model2.fit(Y, callbacks=[LoggingCallback(), checkpoint_cb])
+# Seamless continuation retains the saved objective values exactly before
+# appending later iterations.
+checkpoint_history = checkpoint.solver_state.history.elbo
+history_prefix_preserved = torch.equal(
+    resumed_result.history.elbo[: checkpoint_history.numel()],
+    checkpoint_history,
+)
 
-    # List saved checkpoints
-    checkpoints = sorted(checkpoint_dir.glob("*.safetensors"))
-    print(f"\nCheckpoints saved to {checkpoint_dir}:")
-    for cp in checkpoints:
-        print(f"  {cp.name}")
-
-# %%
-# The ``max_checkpoints`` parameter limits disk usage by deleting older
-# periodic checkpoints. Initial, final, and interrupt checkpoints are
-# always kept.
-#
-# For interrupt handling, ``CheckpointCallback`` installs a SIGINT handler
-# that saves state before exiting when you press Ctrl+C.
-
-# %%
-# Combining callbacks
-# -------------------
-#
-# Multiple callbacks can be used together. They execute in list order.
-
-with tempfile.TemporaryDirectory() as tmpdir:
-    callbacks = [
-        LoggingCallback(),
-        CheckpointCallback(save_dir=tmpdir, every_n_iter=200),
-    ]
-
-    model3 = GFAModel(config=config)
-    model3.fit(Y, callbacks=callbacks)
+print(f"Final stop reason: {resumed_result.status.stop_reason}")
+print(f"Total completed iterations: {resumed_result.status.completed_iterations}")
+print(f"Checkpoint history preserved: {history_prefix_preserved}")
 
 # %%
-# Model serialization
-# -------------------
-#
-# Save fitted models with :meth:`~latents.gfa.GFAModel.save` and reload with
-# :meth:`~latents.gfa.GFAModel.load`. Uses safetensors format for security
-# (no arbitrary code execution on load).
-
-with tempfile.TemporaryDirectory() as tmpdir:
-    model_path = Path(tmpdir) / "model.safetensors"
-
-    # Save the fitted model
-    model.save(model_path)
-    print(f"Model saved to {model_path.name}")
-
-    # Load into a new instance
-    loaded_model = GFAModel.load(model_path)
-
-    # Verify posteriors match
-    C_original = model.obs_posterior.C.mean
-    C_loaded = loaded_model.obs_posterior.C.mean
-    print(f"Posteriors match: {np.allclose(C_original, C_loaded)}")
-
-    # Loaded model is ready for inference
-    X_inferred = loaded_model.infer_latents(Y)
-    print(f"Inferred latents shape: {X_inferred.mean.shape}")
+# Continuation resumes from iteration 50 and reaches the same subsequent
+# trajectory that an uninterrupted run would follow. The fresh model now stores
+# the fitted observation posterior from the converged solver state.
 
 # %%
-# Resume interrupted fits
-# -----------------------
-#
-# If a fit is interrupted (e.g., timeout, Ctrl+C with checkpoint), you can
-# resume from a saved checkpoint with :meth:`~latents.gfa.GFAModel.resume_fit`.
-
-with tempfile.TemporaryDirectory() as tmpdir:
-    model_path = Path(tmpdir) / "partial.safetensors"
-
-    # Fit with early stopping (simulate interruption)
-    # save_x=True is required for resume_fit to work without manual recomputation
-    short_config = GFAFitConfig(
-        x_dim_init=5,
-        fit_tol=1e-10,  # Very tight tolerance
-        max_iter=50,  # Stop early
-        random_seed=0,
-        prune_x=True,
-        save_x=True,
-    )
-
-    model_partial = GFAModel(config=short_config)
-    model_partial.fit(Y, callbacks=[LoggingCallback()])
-    model_partial.save(model_path)
-
-    iterations_before = len(model_partial.tracker.lb)
-    print(f"\nIterations before resume: {iterations_before}")
-    print(f"Converged: {model_partial.flags.converged}")
-
-    # Resume from checkpoint
-    resumed = GFAModel.load(model_path)
-    resumed.resume_fit(Y, max_iter=5000, callbacks=[LoggingCallback()])
-
-    iterations_after = len(resumed.tracker.lb)
-    print(f"Iterations after resume: {iterations_after}")
-    print(f"Converged: {resumed.flags.converged}")
-
-# %%
-# The tracker appends iterations from the resumed fit, preserving the full
-# optimization history.
-
-# %%
-# Simulation serialization
+# Compact the fitted model
 # ------------------------
 #
-# For reproducibility, save simulation results with
-# :func:`~latents.gfa.simulation.save_simulation` and reload with
-# :func:`~latents.gfa.simulation.load_simulation`.
+# We deliberately fitted more latent variables than were used to generate the
+# observations. Dimensionality analysis identifies the variables that explain
+# meaningful shared variance in at least one group. See
+# :ref:`the fitting example <sphx_glr_auto_examples_gfa_plot_2_fitting.py>` for
+# a detailed interpretation of this analysis.
+#
+# Compaction returns an independent fitted model containing only those latent
+# variables. A latent variable is removed only when it is insignificant in
+# every group. Otherwise, its existing loading structure is preserved. The
+# original fitted model remains unchanged.
 
-with tempfile.TemporaryDirectory() as tmpdir:
-    sim_path = Path(tmpdir) / "simulation.safetensors"
+dimensionality = analyze_dimensionality(resumed_model.observation_posterior)
+deployment_model = resumed_model.compact(dimensionality=dimensionality)
 
-    # Save complete simulation (observations, latents, parameters)
-    save_simulation(sim_path, sim_result)
-    print(f"Simulation saved to {sim_path.name}")
-
-    # Reload
-    loaded_sim = load_simulation(sim_path)
-
-    # Verify
-    obs_match = np.allclose(sim_result.observations.data, loaded_sim.observations.data)
-    print(f"Observations match: {obs_match}")
-    latents_match = np.allclose(sim_result.latents.data, loaded_sim.latents.data)
-    print(f"Latents match: {latents_match}")
+print(f"Fitted latent dimensions: {resumed_model.latent_dim}")
+print(f"Retained latent dimensions: {deployment_model.latent_dim}")
 
 # %%
-# This saves the complete snapshot: config, hyperprior, sampled parameters,
-# latents, and observations. For smaller files when you only need
-# reproducibility, use :func:`~latents.gfa.simulation.save_simulation_recipe`
-# which saves just the config and hyperprior (requires ``random_seed``).
+# Compaction does not repeat fitting. It reduces the fixed prior and posterior
+# tensors according to the analysis result, producing a smaller model for
+# storage and subsequent inference.
+
+# %%
+# Save a fitted model for later inference
+# ---------------------------------------
+#
+# Checkpoints serve fitting continuation. A model file instead stores the fixed
+# prior and fitted observation posterior needed for later analysis or inference.
+# Training latent posteriors, convergence history, and other solver state remain
+# outside the persistent model.
+#
+# :meth:`~latents.gfa.GFAModel.save` uses SafeTensors, a tensor-focused format
+# that does not deserialize arbitrary Python objects. Loading onto an explicit
+# device makes the intended execution environment clear.
+
+model_path = artifact_directory / "gfa_model.safetensors"
+deployment_model.save(model_path)
+loaded_model = GFAModel.load(
+    model_path,
+    device=training_observations.device,
+)
+
+# Infer the full latent posterior for observations that were not used during
+# fitting. Repeating the calculation through the loaded model verifies that the
+# saved parameters reproduce both posterior means and covariance factors.
+original_posterior = deployment_model.posterior(held_out_observations)
+loaded_posterior = loaded_model.posterior(held_out_observations)
+posterior_round_trip_exact = torch.equal(
+    loaded_posterior.mean,
+    original_posterior.mean,
+) and torch.equal(
+    loaded_posterior.covariance_cholesky,
+    original_posterior.covariance_cholesky,
+)
+forward_matches_posterior_mean = torch.equal(
+    loaded_model(held_out_observations),
+    loaded_posterior.mean,
+)
+
+print(f"Saved model: {model_path.name}")
+print(f"Loaded model is fitted: {loaded_model.is_fitted}")
+print(f"Held-out posterior mean: {tuple(loaded_posterior.mean.shape)}")
+print(f"Posterior round trip exact: {posterior_round_trip_exact}")
+print(f"Forward call returns posterior mean: {forward_matches_posterior_mean}")
+temporary_directory.cleanup()
+
+# %%
+# Calling a fitted model returns latent posterior means for convenient
+# composition with downstream PyTorch code. The explicit ``posterior`` method
+# remains available when the corresponding uncertainty is also needed.
+#
+# Each part of this workflow has a separate role. Progress bars and logging make
+# fitting visible. Checkpoints preserve solver progress for continuation.
+# Compaction removes latent variables that are no longer needed. A saved model
+# provides the prior and fitted posterior required for later analysis and
+# inference.
