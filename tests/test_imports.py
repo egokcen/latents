@@ -73,3 +73,32 @@ def test_plotting_namespace_exports_current_functions():
     }
     for name, public_object in expected_exports.items():
         assert getattr(plotting, name) is public_object
+
+
+def test_gfa_plotting_namespace_exports_analysis_plots():
+    """The GFA plotting package should expose its public analysis plots."""
+    from latents.gfa import plotting
+    from latents.gfa.plotting import (
+        plot_dimensionality_by_type,
+        plot_pair_dimensionality,
+        plot_pair_shared_variance_fraction,
+        plot_pairwise_dimensionality,
+        plot_pairwise_shared_variance_fraction,
+        plot_shared_variance_fraction_by_type,
+    )
+
+    expected_exports = {
+        "plot_dimensionality_by_type": plot_dimensionality_by_type,
+        "plot_pair_dimensionality": plot_pair_dimensionality,
+        "plot_pair_shared_variance_fraction": plot_pair_shared_variance_fraction,
+        "plot_pairwise_dimensionality": plot_pairwise_dimensionality,
+        "plot_pairwise_shared_variance_fraction": (
+            plot_pairwise_shared_variance_fraction
+        ),
+        "plot_shared_variance_fraction_by_type": (
+            plot_shared_variance_fraction_by_type
+        ),
+    }
+    assert plotting.__all__ == list(expected_exports)
+    for name, public_object in expected_exports.items():
+        assert getattr(plotting, name) is public_object
