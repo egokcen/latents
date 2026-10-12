@@ -33,7 +33,7 @@ from latents.observation.gaussian import (
     conditional_mean,
     sample_observations,
 )
-from latents.plotting import hinton_diagram
+from latents.plotting import plot_loading_matrix
 
 # %%
 # Design the simulation
@@ -156,22 +156,8 @@ loading_axis = figure.add_subplot(grid[:, 0])
 mask_axis = figure.add_subplot(grid[0, 1])
 variance_axis = figure.add_subplot(grid[1, 1])
 
-hinton_diagram(loading, ax=loading_axis)
+plot_loading_matrix(loading, group_layout, ax=loading_axis)
 loading_axis.set_title("Sampled loading matrix")
-loading_axis.set_xlabel("Latent variable")
-loading_axis.set_ylabel("Observation group")
-loading_axis.set_xticks(range(latent_dim), range(1, latent_dim + 1))
-group_centers = [
-    group_slice.start + (group_dim - 1) / 2
-    for group_slice, group_dim in zip(
-        group_layout.slices,
-        group_layout.dims,
-        strict=True,
-    )
-]
-loading_axis.set_yticks(group_centers, group_layout.names)
-for boundary in group_layout.boundaries:
-    loading_axis.axhline(boundary - 0.5, color="0.75", linewidth=0.8)
 
 mask_axis.imshow(
     loading_mask,

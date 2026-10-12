@@ -21,7 +21,7 @@ from latents.gfa.analysis import analyze_dimensionality
 from latents.gfa.prediction import predict_leave_group_out, prediction_metrics
 from latents.gfa.simulation import GFASimulationConfiguration, simulate
 from latents.observation.gaussian import BayesianGaussianObservationPrior
-from latents.plotting import hinton_diagram
+from latents.plotting import plot_loading_matrix
 
 # %%
 # Simulate data with known structure
@@ -197,40 +197,27 @@ figure, axes = plt.subplots(
 )
 figure.subplots_adjust(left=0.22, right=0.98, bottom=0.14, top=0.91, wspace=0.3)
 
-hinton_diagram(generating_loading, max_weight=maximum_loading, ax=axes[0])
-hinton_diagram(displayed_fitted_loading, max_weight=maximum_loading, ax=axes[1])
+plot_loading_matrix(
+    generating_loading,
+    group_layout,
+    max_weight=maximum_loading,
+    ax=axes[0],
+)
+plot_loading_matrix(
+    displayed_fitted_loading,
+    group_layout,
+    max_weight=maximum_loading,
+    ax=axes[1],
+)
 
 axes[0].set_title("Generating")
 axes[1].set_title("Posterior mean")
-axes[0].set_xlabel("Latent variable")
-axes[1].set_xlabel("Latent variable")
-axes[0].set_xticks(range(true_latent_dim), range(1, true_latent_dim + 1))
-axes[1].set_xticks(range(model.latent_dim), range(1, model.latent_dim + 1))
+# The left panel supplies the shared observation-group labels.
+axes[1].set_yticks([])
+axes[1].set_ylabel("")
 # Separate the aligned dimensions from the additional candidate dimensions.
 axes[1].axvspan(true_latent_dim - 0.5, model.latent_dim - 0.5, color="0.95", zorder=0)
 axes[1].axvline(true_latent_dim - 0.5, color="0.75", linewidth=0.8)
-
-group_centers = [
-    group_slice.start + (group_dim - 1) / 2
-    for group_slice, group_dim in zip(
-        group_layout.slices,
-        group_layout.dims,
-        strict=True,
-    )
-]
-axes[0].set_yticks(group_centers, group_layout.names)
-axes[0].set_ylabel("Observation group")
-for loading_axis, loading_dim in zip(
-    axes,
-    (true_latent_dim, model.latent_dim),
-    strict=True,
-):
-    # Explicit limits preserve the complete matrix extent even when every
-    # loading in a row or column is visually negligible.
-    loading_axis.set_xlim(-0.5, loading_dim - 0.5)
-    loading_axis.set_ylim(group_layout.dim - 0.5, -0.5)
-    for boundary in group_layout.boundaries:
-        loading_axis.axhline(boundary - 0.5, color="0.75", linewidth=0.8)
 
 plt.show()
 

@@ -96,6 +96,10 @@ def plot_loading_matrix(
     for boundary in group_layout.boundaries:
         ax.axhline(boundary - 0.5, color="0.75", linewidth=0.8)
 
+    # Fixed limits preserve rows and columns whose zero-area Hinton squares do
+    # not contribute to Matplotlib's automatic extent calculation.
+    ax.set_xlim(-0.5, latent_dim - 0.5)
+    ax.set_ylim(group_layout.dim - 0.5, -0.5)
     ax.set_xlabel("Latent variable")
     ax.set_ylabel("Observation group")
     return ax

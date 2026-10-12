@@ -51,6 +51,19 @@ class TestPlotLoadingMatrix:
         boundary_positions = [line.get_ydata()[0] for line in ax.lines]
         assert boundary_positions == [0.5, 2.5]
 
+    def test_preserves_complete_zero_matrix_extent(self) -> None:
+        """Zero-area squares do not collapse the displayed matrix extent."""
+        _figure, ax = plt.subplots()
+
+        plot_loading_matrix(
+            np.zeros((5, 3)),
+            GroupLayout((2, 3)),
+            ax=ax,
+        )
+
+        assert ax.get_xlim() == (-0.5, 2.5)
+        assert ax.get_ylim() == (4.5, -0.5)
+
     def test_uses_numeric_labels_for_unnamed_groups(self) -> None:
         """An unnamed layout receives stable one-based group labels."""
         _figure, ax = plt.subplots()
