@@ -58,23 +58,16 @@ def test_plotting_namespace_exports_current_functions():
     from latents import plotting
     from latents.plotting import (
         hinton_diagram,
-        plot_dimensionalities,
-        plot_dims_pairs,
         plot_loading_mask,
         plot_loading_matrix,
-        plot_var_exp,
-        plot_var_exp_pairs,
     )
 
     expected_exports = {
         "hinton_diagram": hinton_diagram,
-        "plot_dimensionalities": plot_dimensionalities,
-        "plot_dims_pairs": plot_dims_pairs,
         "plot_loading_mask": plot_loading_mask,
         "plot_loading_matrix": plot_loading_matrix,
-        "plot_var_exp": plot_var_exp,
-        "plot_var_exp_pairs": plot_var_exp_pairs,
     }
+    assert plotting.__all__ == list(expected_exports)
     for name, public_object in expected_exports.items():
         assert getattr(plotting, name) is public_object
 
