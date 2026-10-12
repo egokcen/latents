@@ -8,7 +8,7 @@ from matplotlib.axes import Axes
 from matplotlib.ticker import MaxNLocator
 
 from latents.data import GroupLayout
-from latents.gfa.analysis import PairwiseDimensionalityResult
+from latents.gfa.analysis import DimensionalityResult, PairwiseDimensionalityResult
 
 
 def _resolve_group_names(
@@ -63,6 +63,111 @@ def _resolve_pair(
         - 1
     )
     return first_group, second_group, pair_index
+
+
+def plot_dimensionality_by_type(
+    result: DimensionalityResult,
+    *,
+    include_insignificant: bool = False,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Plot latent dimensionality for each exact group-membership type.
+
+    Each latent variable belongs to one exclusive type. For example, a latent
+    variable significant in Groups A, B, and C contributes only to the A-B-C
+    type, rather than to each pairwise type.
+
+    Parameters
+    ----------
+    result : DimensionalityResult
+        Groupwise dimensionality analysis to visualize.
+    include_insignificant : bool, default False
+        Whether to include latent variables that are not significant in any
+        group.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the bar plot.
+
+    Raises
+    ------
+    TypeError
+        If `result`, `include_insignificant`, or a group name has an
+        incompatible type.
+    ValueError
+        If the number of group names does not match the analysis.
+
+    Examples
+    --------
+    >>> from latents.gfa.plotting import plot_dimensionality_by_type
+    >>> ax = plot_dimensionality_by_type(dimensionality)
+    """
+    if not isinstance(result, DimensionalityResult):
+        msg = "result must be a DimensionalityResult."
+        raise TypeError(msg)
+    if type(include_insignificant) is not bool:
+        msg = "include_insignificant must be a bool."
+        raise TypeError(msg)
+
+    labels = _resolve_group_names(result.group_layout, group_names)
+    dimension_types = result.dimension_types.detach().cpu().numpy()
+    counts = result.counts.detach().cpu().numpy()
+
+    entries: list[tuple[tuple[int, tuple[int, ...]], str, int]] = []
+    for membership, count in zip(dimension_types, counts, strict=True):
+        involved_groups = tuple(np.flatnonzero(membership))
+        if not involved_groups:
+            if include_insignificant:
+                # The insignificant type follows every scientifically
+                # interpretable group-membership type.
+                sort_key = (result.group_layout.n_groups + 1, ())
+                entries.append((sort_key, "Not significant", int(count)))
+            continue
+
+        sort_key = (len(involved_groups), involved_groups)
+        label = "-".join(labels[index] for index in involved_groups)
+        entries.append((sort_key, label, int(count)))
+
+    entries.sort(key=lambda entry: entry[0])
+    ax = ax if ax is not None else plt.gca()
+
+    if entries:
+        tick_labels = [entry[1] for entry in entries]
+        values = [entry[2] for entry in entries]
+        bars = ax.bar(tick_labels, values, color="C0")
+        ax.bar_label(bars, padding=3)
+        plt.setp(
+            ax.get_xticklabels(),
+            rotation=30,
+            ha="right",
+            rotation_mode="anchor",
+        )
+        ax.margins(y=0.15)
+    else:
+        ax.text(
+            0.5,
+            0.5,
+            "No significant dimensions",
+            ha="center",
+            va="center",
+            transform=ax.transAxes,
+        )
+        ax.set_xticks([])
+
+    ax.set_ylabel("Dimensionality")
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax
 
 
 def plot_pairwise_dimensionality(
