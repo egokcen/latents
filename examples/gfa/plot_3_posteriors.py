@@ -1,377 +1,539 @@
 """
-Posterior distributions and sampling
-====================================
+Posterior uncertainty and sampling
+==================================
 
-This example shows how the posterior distribution learned by GFA
-concentrates around ground truth parameter values, in contrast to
-the diffuse prior distribution before seeing data.
+Fitting Group Factor Analysis (GFA) uses variational inference, an
+optimization-based approximation, to estimate posterior distributions over
+observation-model parameters and data-specific latent variables. This example
+compares samples from a model's prior and approximate posterior, then relates
+latent posterior uncertainty to known latent-variable values.
 """
 
 # %%
 # Imports
 # -------
 
-import logging
-
 import matplotlib.pyplot as plt
-import numpy as np
+import torch
 
-from latents.callbacks import LoggingCallback
-from latents.gfa import GFAFitConfig, GFAModel
-from latents.gfa.config import GFASimConfig
-from latents.gfa.simulation import simulate
-from latents.observation import (
-    ObsParamsHyperPrior,
-    ObsParamsHyperPriorStructured,
-    ObsParamsPrior,
-)
-
-logging.basicConfig(level=logging.INFO, format="%(message)s")
+from latents.data import GroupLayout
+from latents.gfa import GFAModel
+from latents.gfa.simulation import GFASimulationConfiguration, simulate
+from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 # %%
-# Setup: simulate and fit
-# -----------------------
-#
-# We simulate data with known ground truth and fit a GFA model.
-# See :ref:`sphx_glr_auto_examples_gfa_plot_2_fitting.py` for details.
-
-n_samples = 100
-y_dims = np.array([10, 10, 10])
-x_dim = 7
-
-sparsity_pattern = np.array(
-    [
-        [1, 1, 1, np.inf, 1, np.inf, np.inf],
-        [1, 1, np.inf, 1, np.inf, 1, np.inf],
-        [1, np.inf, 1, 1, np.inf, np.inf, 1],
-    ],
-)
-
-MAG = 100
-hyperprior = ObsParamsHyperPriorStructured(
-    a_alpha=MAG * sparsity_pattern,
-    b_alpha=MAG * np.ones_like(sparsity_pattern),
-    a_phi=1.0,
-    b_phi=1.0,
-    beta_d=1.0,
-)
-
-sim_config = GFASimConfig(
-    n_samples=n_samples,
-    y_dims=y_dims,
-    x_dim=x_dim,
-    snr=1.0,
-    random_seed=0,
-)
-
-sim_result = simulate(sim_config, hyperprior)
-Y = sim_result.observations
-obs_params_true = sim_result.obs_params
-
-# Fit the model
-config = GFAFitConfig(
-    x_dim_init=10,
-    fit_tol=1e-8,
-    max_iter=20000,
-    random_seed=0,
-    prune_x=True,
-    prune_tol=1e-7,
-    save_c_cov=True,  # Required for posterior sampling
-)
-
-model = GFAModel(config=config)
-model.fit(Y, callbacks=[LoggingCallback()])
-
-# %%
-# Access prior and posterior
-# --------------------------
-#
-# :class:`~latents.gfa.GFAModel` provides unified access to both the prior
-# and posterior via ``model.obs_prior`` and ``model.obs_posterior``.
-
-print(f"Prior:     {model.obs_prior}")
-print(f"Posterior: {model.obs_posterior}")
-
-# %%
-# GFA uses very diffuse priors by default (hyperparameters = 1e-12) to let
-# the data drive inference. For sampling demonstration, we use larger values to avoid
-# numerical issues while remaining diffuse.
-
-sampling_hyperprior = ObsParamsHyperPrior(
-    a_alpha=1.0, b_alpha=1.0, a_phi=1.0, b_phi=1.0, beta_d=1.0
-)
-sampling_prior = ObsParamsPrior(hyperprior=sampling_hyperprior)
-
-# %%
-# Both prior and posterior support sampling.
-
-rng = np.random.default_rng(42)
-
-prior_sample = sampling_prior.sample(y_dims, x_dim, rng)
-posterior_sample = model.obs_posterior.sample(rng)
-
-print(f"Prior sample C shape:     {prior_sample.C.shape}")
-print(f"Posterior sample C shape: {posterior_sample.C.shape}")
-
-# %%
-# Align posterior with ground truth
+# Simulate data with known structure
 # ----------------------------------
 #
-# Factor models have column-ordering and sign ambiguities. We determine
-# alignment from the posterior mean (same approach as in
-# :ref:`sphx_glr_auto_examples_gfa_plot_2_fitting.py`).
+# We reuse the three-group design from the preceding
+# :ref:`fitting example <sphx_glr_auto_examples_gfa_plot_2_fitting.py>`. Its
+# seven latent variables cover every nonempty sharing pattern among the three
+# groups. Separate training and held-out test samples use the same fixed
+# observation-model parameters.
 
-reorder = np.array([1, 4, 3, 6, 0, 2, 5])
-rescale = np.array([-1, -1, 1, 1, 1, 1, 1])
+group_layout = GroupLayout(
+    (10, 10, 10),
+    names=("Group A", "Group B", "Group C"),
+)
+latent_dim = 7
+loading_mask = torch.tensor(
+    [
+        [True, True, True, False, True, False, False],
+        [True, True, False, True, False, True, False],
+        [True, False, True, True, False, False, True],
+    ]
+)
+
+ard_concentration = 100.0
+simulation_prior = BayesianGaussianObservationPrior.structured(
+    group_layout,
+    ard_shape=torch.full(
+        loading_mask.shape,
+        ard_concentration,
+        dtype=torch.float64,
+    ),
+    ard_rate=torch.full(
+        loading_mask.shape,
+        ard_concentration,
+        dtype=torch.float64,
+    ),
+    offset_precision=torch.ones(group_layout.dim, dtype=torch.float64),
+    noise_precision_shape=torch.ones(group_layout.dim, dtype=torch.float64),
+    noise_precision_rate=torch.ones(group_layout.dim, dtype=torch.float64),
+    loading_mask=loading_mask,
+)
+
+n_training_samples = 100
+n_test_samples = 100
+simulation_configuration = GFASimulationConfiguration(
+    n_samples=n_training_samples + n_test_samples,
+    signal_to_noise_ratio=1.0,
+    seed=5,
+)
+simulation_result = simulate(simulation_configuration, simulation_prior)
+training_observations, test_observations = simulation_result.observations.split(
+    (n_training_samples, n_test_samples),
+    dim=0,
+)
 
 # %%
-# Sample from prior and posterior
+# Specify a prior for the fitted model
+# ------------------------------------
+#
+# The simulation prior above controls how the synthetic dataset is generated.
+# The prior below belongs to the model that we fit. It deliberately does not
+# encode the generating loading mask.
+#
+# We construct the model from an explicit prior because the same object will
+# provide the prior samples used throughout this example. The chosen Gamma
+# shape and rate values center the loading and noise precisions near one while
+# keeping their expected reciprocals finite. The resulting prior remains broad
+# enough for the data to determine the fitted latent structure, but its samples
+# avoid the extreme scales associated with near-zero hyperparameters.
+
+model_prior = BayesianGaussianObservationPrior.homogeneous(
+    group_layout,
+    latent_dim,
+    ard_shape=2.0,
+    ard_rate=2.0,
+    offset_precision=1.0,
+    noise_precision_shape=2.0,
+    noise_precision_rate=2.0,
+    dtype=torch.float64,
+)
+model = GFAModel.from_prior(model_prior)
+
+# %%
+# Fit the model
+# -------------
+#
+# This example starts with the known latent dimensionality so that the prior and
+# posterior loading matrices have the same shape as the generating matrix.
+# Example 2 instead begins with excess capacity to demonstrate dimensionality
+# discovery.
+
+fit_result = model.fit(training_observations, seed=0)
+
+print(f"Stop reason: {fit_result.status.stop_reason}")
+print(f"Completed iterations: {fit_result.status.completed_iterations}")
+print(f"ELBO decreased: {fit_result.status.elbo_decreased}")
+
+# %%
+# The fixed-seed fit converges without decreasing the evidence lower bound
+# (ELBO) beyond numerical tolerance. The model now stores the fitted
+# observation-model posterior. The training samples' latent posterior is
+# returned separately in ``fit_result`` because it belongs to that dataset,
+# rather than to the model itself.
+
+# %%
+# Align the fitted latent dimensions
+# ----------------------------------
+#
+# As in the fitting example, latent-variable order and sign are not identifiable
+# from the observations. We align the fitted loading columns with the generating
+# loading matrix before making elementwise comparisons. The fixed indices and
+# signs below were determined from the correlations between loading columns for
+# these simulation and fitting seeds. The transformation affects only the
+# comparison, not the fitted model.
+
+generating_loading = simulation_result.observation_parameters.params.loading
+fitted_loading_mean = model.observation_posterior.loading.mean
+
+matched_fitted_indices = torch.tensor(
+    [6, 2, 3, 5, 4, 1, 0],
+    device=model.device,
+)
+matched_signs = torch.tensor(
+    [1.0, 1.0, 1.0, 1.0, 1.0, -1.0, -1.0],
+    dtype=model.dtype,
+    device=model.device,
+)
+aligned_loading_mean = (
+    fitted_loading_mean.index_select(
+        -1,
+        matched_fitted_indices,
+    )
+    * matched_signs
+)
+
+# %%
+# Sample observation-model parameters
+# -----------------------------------
+#
+# The prior and posterior both draw complete observation-model parameters:
+# loading matrices, Automatic Relevance Determination (ARD) parameters,
+# offsets, and noise precisions. The tuple passed to ``sample`` is PyTorch's
+# sample shape. It adds a leading dimension of independent parameter draws and
+# is distinct from the number of observations in a dataset.
+#
+# Separate local generators make each set of draws reproducible without
+# modifying PyTorch's global random-number state. We use ``sample`` for ordinary
+# scientific draws that do not need an automatic differentiation graph.
+
+n_parameter_draws = 1_000
+prior_generator = torch.Generator(device=model.device).manual_seed(42)
+posterior_generator = torch.Generator(device=model.device).manual_seed(43)
+
+prior_parameter_draws = model.prior.sample(
+    (n_parameter_draws,),
+    generator=prior_generator,
+)
+posterior_parameter_draws = model.observation_posterior.sample(
+    (n_parameter_draws,),
+    generator=posterior_generator,
+)
+
+print(f"Prior loading draws: {prior_parameter_draws.params.loading.shape}")
+print(f"Posterior loading draws: {posterior_parameter_draws.params.loading.shape}")
+
+# %%
+# Posterior loading draws inherit the fitted model's arbitrary column order and
+# signs. We apply the same transformation to both sets of draws so that all
+# loading samples use one representation. The transformation is unnecessary
+# for the homogeneous prior, which treats all latent dimensions equivalently,
+# but makes the comparison explicit.
+
+aligned_prior_loading_draws = (
+    prior_parameter_draws.params.loading.index_select(
+        -1,
+        matched_fitted_indices,
+    )
+    * matched_signs
+)
+aligned_posterior_loading_draws = (
+    posterior_parameter_draws.params.loading.index_select(
+        -1,
+        matched_fitted_indices,
+    )
+    * matched_signs
+)
+
+# %%
+# Inspect uncertainty in one loading
+# ----------------------------------
+#
+# We examine the loading from the final observed dimension to the fourth latent
+# variable. Its generating value is well separated from zero, making posterior
+# concentration easy to see.
+
+observation_index = 29
+latent_index = 3
+prior_loading_values = aligned_prior_loading_draws[
+    :, observation_index, latent_index
+].cpu()
+posterior_loading_values = aligned_posterior_loading_draws[
+    :, observation_index, latent_index
+].cpu()
+generating_loading_value = generating_loading[observation_index, latent_index].item()
+posterior_loading_mean = aligned_loading_mean[observation_index, latent_index].item()
+
+# A common horizontal scale makes the contraction from prior to posterior
+# directly visible. The fixed range contains every draw for these seeds.
+histogram_bins = torch.linspace(-7.5, 7.5, 81)
+figure, axes = plt.subplots(
+    1,
+    2,
+    figsize=(8, 3.2),
+    sharex=True,
+    layout="constrained",
+)
+
+axes[0].hist(
+    prior_loading_values,
+    bins=histogram_bins,
+    color="C0",
+    alpha=0.7,
+    density=True,
+)
+axes[1].hist(
+    posterior_loading_values,
+    bins=histogram_bins,
+    color="C1",
+    alpha=0.7,
+    density=True,
+)
+for axis in axes:
+    axis.axvline(
+        generating_loading_value,
+        color="black",
+        linestyle="--",
+        linewidth=1.5,
+        label="Generating value",
+    )
+    axis.set_xlabel("Loading value")
+    axis.spines[["top", "right"]].set_visible(False)
+
+axes[0].set_title("Prior")
+axes[1].set_title("Fitted posterior")
+axes[0].set_ylabel("Density")
+axes[1].axvline(
+    posterior_loading_mean,
+    color="C3",
+    linewidth=1.5,
+    label="Posterior mean",
+    zorder=3,
+)
+axes[1].legend(frameon=False)
+figure.suptitle("Uncertainty in one loading")
+plt.show()
+
+# %%
+# Before fitting, the selected loading has a broad prior centered near zero.
+# Its fitted posterior is much narrower and concentrates near the generating
+# value. The sampled distribution conveys uncertainty that the posterior mean
+# alone would not show.
+
+# %%
+# Assess recovery of the loading subspace
+# ---------------------------------------
+#
+# A single loading does not summarize recovery of the full loading matrix. The
+# loading matrix is also not unique: rotating its columns together with the
+# latent coordinates leaves the represented observation space unchanged. We
+# therefore measure the fraction of the generating loading matrix that lies
+# outside each sampled loading subspace. An error of zero means that the sampled
+# subspace contains the generating subspace, while larger values indicate poorer
+# recovery.
+
+
+def relative_subspace_error(
+    reference: torch.Tensor,
+    candidates: torch.Tensor,
+) -> torch.Tensor:
+    """Measure reference-matrix energy outside candidate column spaces.
+
+    Parameters
+    ----------
+    reference : Tensor, shape (observed_dim, reference_dim)
+        Matrix defining the reference column space.
+    candidates : Tensor, shape (..., observed_dim, candidate_dim)
+        One or more matrices defining candidate column spaces.
+
+    Returns
+    -------
+    Tensor, shape (...,)
+        Fraction of the reference Frobenius norm outside each candidate space.
+    """
+    # The reduced QR decomposition gives an orthonormal basis for each sampled
+    # loading matrix: (..., observed_dim, latent_dim).
+    candidate_basis = torch.linalg.qr(candidates, mode="reduced").Q
+    # Project the reference through each basis without constructing the larger
+    # (..., observed_dim, observed_dim) projection matrices.
+    projection_coefficients = candidate_basis.mT @ reference
+    projected_reference = candidate_basis @ projection_coefficients
+    residual = reference - projected_reference
+    return torch.linalg.matrix_norm(residual) / torch.linalg.matrix_norm(reference)
+
+
+prior_subspace_errors = relative_subspace_error(
+    generating_loading,
+    aligned_prior_loading_draws,
+).cpu()
+posterior_subspace_errors = relative_subspace_error(
+    generating_loading,
+    aligned_posterior_loading_draws,
+).cpu()
+posterior_mean_subspace_error = relative_subspace_error(
+    generating_loading,
+    aligned_loading_mean,
+).item()
+
+# %%
+# Prior loading matrices generally span unrelated subspaces. In contrast, the
+# approximate posterior draws concentrate around low error. The posterior mean
+# provides a point summary, while the draw distribution shows the remaining
+# uncertainty in the recovered subspace.
+
+subspace_error_bins = torch.linspace(0.0, 1.0, 51)
+figure, axis = plt.subplots(figsize=(6, 3.2), layout="constrained")
+axis.hist(
+    prior_subspace_errors,
+    bins=subspace_error_bins,
+    color="C0",
+    alpha=0.7,
+    density=True,
+    label="Prior draws",
+)
+axis.hist(
+    posterior_subspace_errors,
+    bins=subspace_error_bins,
+    color="C1",
+    alpha=0.7,
+    density=True,
+    label="Posterior draws",
+)
+axis.axvline(
+    posterior_mean_subspace_error,
+    color="C3",
+    linewidth=1.5,
+    label="Posterior mean",
+    zorder=3,
+)
+axis.set(
+    xlim=(0.0, 1.0),
+    xlabel="Relative loading-subspace error",
+    ylabel="Density",
+    title="Recovery of the loading subspace",
+)
+axis.legend(frameon=False)
+axis.spines[["top", "right"]].set_visible(False)
+plt.show()
+
+# %%
+# The posterior mean minimizes expected elementwise squared error under the
+# approximate posterior. Individual draws additionally express parameter
+# uncertainty, which typically perturbs their loading subspaces away from this
+# central estimate. Consequently, the posterior mean lies near the low-error
+# edge of the sampled subspace-error distribution in this example.
+
+# %%
+# Infer held-out latent variables
 # -------------------------------
 #
-# We draw multiple samples to visualize the distribution shift.
+# The fitted model can also infer the approximate latent posterior for new
+# observations. Unlike ``model(test_observations)``, which returns only the
+# posterior mean, ``model.posterior`` retains both the means and their shared
+# covariance matrix. The posterior belongs to the held-out dataset and is not
+# stored on the model.
 
-n_posterior_samples = 200
-n_prior_samples = 200
+test_latent_posterior = model.posterior(test_observations)
+latent_generator = torch.Generator(device=model.device).manual_seed(44)
+n_latent_draws = 1_000
+test_latent_draws = test_latent_posterior.sample(
+    (n_latent_draws,),
+    generator=latent_generator,
+)
 
-posterior_samples = [
-    model.obs_posterior.sample(rng) for _ in range(n_posterior_samples)
-]
-prior_samples = [
-    sampling_prior.sample(y_dims, x_dim, rng) for _ in range(n_prior_samples)
-]
+# The inferred latent coordinates inherit the ordering and signs of the fitted
+# loading columns. Applying the same transformation makes them comparable with
+# the latent variables used to generate the held-out observations.
+generating_test_latents = simulation_result.latent_variables[n_training_samples:]
+aligned_test_latent_mean = (
+    test_latent_posterior.mean.index_select(-1, matched_fitted_indices) * matched_signs
+)
+aligned_test_latent_draws = (
+    test_latent_draws.index_select(-1, matched_fitted_indices) * matched_signs
+)
+
+print(f"Held-out latent draws: {aligned_test_latent_draws.shape}")
 
 # %%
-# Scalar view: loading matrix element C[0, 0]
-# -------------------------------------------
+# Visualize latent recovery and uncertainty
+# -----------------------------------------
 #
-# We compare the prior and posterior distributions for a single element
-# of the loading matrix. The posterior should concentrate around the
-# ground truth value.
+# The left panel summarizes posterior-mean recovery across all held-out samples
+# and latent dimensions. The right panel takes a closer look at one dimension.
+# Each vertical interval spans the central 90% of draws from its approximate
+# posterior. Held-out sample indices label independent observations here; they
+# do not represent time.
 
-# Extract C[0, 0] from each sample
-# For posterior: apply reordering and sign correction
-c_element_prior = np.array([s.C[0, 0] for s in prior_samples])
-c_element_posterior = np.array(
-    [(s.C[:, reorder] * rescale)[0, 0] for s in posterior_samples]
+generating_values = generating_test_latents.flatten().cpu()
+posterior_mean_values = aligned_test_latent_mean.flatten().cpu()
+value_min = min(generating_values.min().item(), posterior_mean_values.min().item())
+value_max = max(generating_values.max().item(), posterior_mean_values.max().item())
+value_padding = 0.05 * (value_max - value_min)
+value_limits = (value_min - value_padding, value_max + value_padding)
+
+displayed_latent_index = 0
+n_displayed_samples = 20
+displayed_sample_indices = torch.arange(n_displayed_samples)
+displayed_generating_values = generating_test_latents[
+    :n_displayed_samples,
+    displayed_latent_index,
+].cpu()
+displayed_posterior_means = aligned_test_latent_mean[
+    :n_displayed_samples,
+    displayed_latent_index,
+].cpu()
+posterior_interval = torch.quantile(
+    aligned_test_latent_draws[
+        :,
+        :n_displayed_samples,
+        displayed_latent_index,
+    ],
+    torch.tensor([0.05, 0.95], dtype=model.dtype, device=model.device),
+    dim=0,
+).cpu()
+posterior_error = torch.stack(
+    (
+        displayed_posterior_means - posterior_interval[0],
+        posterior_interval[1] - displayed_posterior_means,
+    )
 )
-c_element_true = obs_params_true.C[0, 0]
-c_element_post_mean = (model.obs_posterior.C.mean[:, reorder] * rescale)[0, 0]
 
-# Shared bins for comparable histograms
-bins = np.linspace(-4, 4, 50)
-
-fig, ax = plt.subplots(figsize=(6, 3))
-
-ax.hist(c_element_prior, bins=bins, alpha=0.5, label="Prior", color="C0", density=True)
-ax.hist(
-    c_element_posterior,
-    bins=bins,
-    alpha=0.5,
-    label="Posterior",
-    color="C1",
-    density=True,
-)
-ax.axvline(c_element_true, color="k", linestyle="--", linewidth=2, label="Ground truth")
-ax.axvline(
-    c_element_post_mean, color="C1", linestyle="--", linewidth=2, label="Post. mean"
-)
-
-ax.set_xlim(-4.1, 4.1)
-ax.set_xlabel("C[0, 0]")
-ax.set_ylabel("Density")
-ax.set_title("Loading matrix element: prior vs posterior")
-ax.legend()
-ax.spines["top"].set_visible(False)
-ax.spines["right"].set_visible(False)
-
-plt.tight_layout()
-plt.show()
-
-# %%
-# Scalar view: ARD precision (inverse alpha)
-# ------------------------------------------
-#
-# Alpha controls factor relevance per group. We examine ``1/alpha``
-# (inverse precision = variance contribution) so that pruned factors
-# show concentration near zero.
-#
-# Factor 0 is shared across all groups (non-sparse), while factor 4
-# is only present in group 0 (sparse in groups 1 and 2).
-
-# Non-sparse case: 1/alpha[0, 0] (group 0, factor 0 — shared)
-alpha_inv_prior_nonsparse = np.array([1 / s.alpha[0, 0] for s in prior_samples])
-alpha_inv_posterior_nonsparse = np.array(
-    [1 / s.alpha[0, reorder[0]] for s in posterior_samples]
-)
-alpha_inv_true_nonsparse = 1 / obs_params_true.alpha[0, 0]
-alpha_inv_post_mean_nonsparse = 1 / model.obs_posterior.alpha.mean[0, reorder[0]]
-
-# Sparse case: 1/alpha[1, 4] (group 1, factor 4 — not present in group 1)
-# In ground truth, alpha[1, 4] = inf, so 1/alpha = 0
-alpha_inv_prior_sparse = np.array([1 / s.alpha[1, 4] for s in prior_samples])
-alpha_inv_posterior_sparse = np.array(
-    [1 / s.alpha[1, reorder[4]] for s in posterior_samples]
-)
-alpha_inv_true_sparse = 1 / obs_params_true.alpha[1, 4]  # Should be 0
-alpha_inv_post_mean_sparse = 1 / model.obs_posterior.alpha.mean[1, reorder[4]]
-
-# Shared bins for comparable histograms
-bins = np.linspace(0, 30, 50)
-
-fig, axes = plt.subplots(1, 2, figsize=(10, 3))
-
-# Non-sparse factor
-ax = axes[0]
-ax.hist(
-    alpha_inv_prior_nonsparse,
-    bins=bins,
-    alpha=0.5,
-    label="Prior",
+figure, axes = plt.subplots(1, 2, figsize=(9, 4), layout="constrained")
+axes[0].scatter(
+    generating_values,
+    posterior_mean_values,
+    s=14,
+    alpha=0.45,
     color="C0",
-    density=True,
 )
-ax.hist(
-    alpha_inv_posterior_nonsparse,
-    bins=bins,
-    alpha=0.5,
-    label="Posterior",
-    color="C1",
-    density=True,
-)
-ax.axvline(
-    alpha_inv_true_nonsparse,
-    color="k",
+axes[0].plot(
+    value_limits,
+    value_limits,
+    color="black",
     linestyle="--",
-    linewidth=2,
-    label="Ground truth",
+    linewidth=1.0,
+    zorder=0,
 )
-ax.axvline(
-    alpha_inv_post_mean_nonsparse,
-    color="C1",
-    linestyle="--",
-    linewidth=2,
-    label="Post. mean",
+axes[0].set(
+    xlim=value_limits,
+    ylim=value_limits,
+    xlabel="Generating latent value",
+    ylabel="Posterior mean",
+    title="Held-out latent recovery",
 )
-ax.set_xlim(-0.5, 30)
-ax.set_xlabel("1/alpha[0, 0]")
-ax.set_ylabel("Density")
-ax.set_title("Non-sparse factor (shared)")
-ax.legend()
-ax.spines["top"].set_visible(False)
-ax.spines["right"].set_visible(False)
+axes[0].set_aspect("equal", adjustable="box")
 
-# Sparse factor
-ax = axes[1]
-ax.hist(
-    alpha_inv_prior_sparse,
-    bins=bins,
-    alpha=0.5,
-    label="Prior",
-    color="C0",
-    density=True,
-)
-ax.hist(
-    alpha_inv_posterior_sparse,
-    bins=bins,
-    alpha=0.5,
-    label="Posterior",
+axes[1].errorbar(
+    displayed_sample_indices,
+    displayed_posterior_means,
+    yerr=posterior_error,
+    fmt="o",
+    markersize=4,
     color="C1",
-    density=True,
+    capsize=2,
+    linewidth=1.0,
+    label="Posterior mean and interval",
 )
-ax.axvline(
-    alpha_inv_true_sparse, color="k", linestyle="--", linewidth=2, label="Ground truth"
+axes[1].scatter(
+    displayed_sample_indices,
+    displayed_generating_values,
+    marker="x",
+    color="black",
+    label="Generating value",
+    zorder=3,
 )
-ax.axvline(
-    alpha_inv_post_mean_sparse,
-    color="C1",
-    linestyle="--",
-    linewidth=2,
-    label="Post. mean",
+axes[1].set(
+    xlabel="Held-out sample index",
+    ylabel="Latent value",
+    title="Uncertainty in one latent dimension",
 )
-ax.set_xlim(-0.5, 30)
-ax.set_xlabel("1/alpha[1, 4]")
-ax.set_ylabel("Density")
-ax.set_title("Sparse factor (ARD prunes)")
-ax.legend()
-ax.spines["top"].set_visible(False)
-ax.spines["right"].set_visible(False)
+axes[1].legend(
+    bbox_to_anchor=(0.5, -0.2),
+    frameon=False,
+    loc="upper center",
+    ncols=2,
+)
 
-plt.tight_layout()
+for axis in axes:
+    axis.spines[["top", "right"]].set_visible(False)
+
 plt.show()
 
 # %%
-# The sparse factor shows posterior concentration near zero, demonstrating
-# that ARD has correctly identified this factor as irrelevant for group 1.
+# The posterior means follow the generating latent values closely across the
+# full held-out dataset. The intervals in the selected dimension show the
+# uncertainty retained by the approximate posterior rather than reducing each
+# sample to a single latent estimate. Here, every observed dimension is
+# available for every held-out sample. The samples therefore share the same
+# latent posterior covariance; only their posterior means depend on the
+# observed values. The small differences among the sampled interval widths
+# reflect finite-sample variation from the 1,000 posterior draws.
 
 # %%
-# Aggregate metric: subspace error
-# --------------------------------
-#
-# For the full loading matrix, we use a normalized subspace error that
-# is invariant to column ordering:
-#
-# .. math::
-#
-#    e_{\text{sub}} = \frac{\|(I - \hat{M}(\hat{M}^\top\hat{M})^{-1}\hat{M}^\top)M\|_F}
-#                          {\|M\|_F}
-#
-# where :math:`M` is ground truth and :math:`\hat{M}` is the estimate.
-# A value of 0 means the estimate captures the full column space of
-# the ground truth.
-
-
-def subspace_error(M_true: np.ndarray, M_est: np.ndarray) -> float:
-    """Compute normalized subspace error between ground truth and estimate."""
-    # Projection onto null space of M_est
-    # P_null = I - M_est @ pinv(M_est)
-    M_est_pinv = np.linalg.pinv(M_est)
-    P_null = np.eye(M_true.shape[0]) - M_est @ M_est_pinv
-
-    # Projection of M_true onto null space
-    residual = P_null @ M_true
-
-    return np.linalg.norm(residual, "fro") / np.linalg.norm(M_true, "fro")
-
-
-# %%
-# Compute subspace error for prior and posterior samples.
-
-C_true = obs_params_true.C
-
-e_sub_prior = np.array([subspace_error(C_true, s.C) for s in prior_samples])
-e_sub_posterior = np.array([subspace_error(C_true, s.C) for s in posterior_samples])
-
-# Also compute for the posterior mean
-C_mean = model.obs_posterior.C.mean
-e_sub_mean = subspace_error(C_true, C_mean)
-
-# Shared bins for comparable histograms
-bins = np.linspace(0, 1, 50)
-
-fig, ax = plt.subplots(figsize=(6, 3))
-
-ax.hist(e_sub_prior, bins=bins, alpha=0.5, label="Prior", color="C0", density=True)
-ax.hist(
-    e_sub_posterior, bins=bins, alpha=0.5, label="Posterior", color="C1", density=True
-)
-ax.axvline(e_sub_mean, color="C1", linestyle="--", linewidth=2, label="Post. mean")
-
-ax.set_xlim(0, 1)
-ax.set_xlabel("Subspace error $e_{sub}$")
-ax.set_ylabel("Density")
-ax.set_title("Loading matrix recovery: prior vs posterior")
-ax.legend()
-ax.spines["top"].set_visible(False)
-ax.spines["right"].set_visible(False)
-
-plt.tight_layout()
-plt.show()
-
-# %%
-# The posterior samples achieve much lower subspace error than prior
-# samples, indicating that the learned distribution captures the
-# ground truth column space.
-
-print(f"Prior samples:     mean e_sub = {e_sub_prior.mean():.3f}")
-print(f"Posterior samples: mean e_sub = {e_sub_posterior.mean():.3f}")
-print(f"Posterior mean:    e_sub = {e_sub_mean:.3f}")
+# Together, the three demonstrations here show what posterior access adds
+# beyond point estimates. It quantifies uncertainty in an individual parameter,
+# in the loading matrix's shared subspace, and in latent variables inferred for
+# new observations.
