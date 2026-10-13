@@ -1,4 +1,4 @@
-"""Callback interfaces for Group Factor Analysis solvers."""
+"""Callback interfaces for group factor analysis solvers."""
 
 from latents.gfa.callbacks.base import GFACAVICallback, GFACAVICallbackContext
 from latents.gfa.callbacks.checkpoint import CheckpointCallback

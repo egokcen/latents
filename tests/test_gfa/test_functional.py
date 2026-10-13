@@ -1,4 +1,4 @@
-"""Test pure Group Factor Analysis inference updates."""
+"""Test pure group factor analysis inference updates."""
 
 from dataclasses import replace
 from functools import partial
@@ -1343,7 +1343,7 @@ class TestUpdateLoadingPosteriorValidation:
 
 
 class TestUpdateARDPosterior:
-    """Tests for the Automatic Relevance Determination coordinate update."""
+    """Tests for the automatic relevance determination coordinate update."""
 
     def test_matches_independent_groupwise_calculation(self) -> None:
         """Posterior shape and rate agree with direct grouped reductions."""
@@ -2340,7 +2340,7 @@ class TestApplyMinimumPrivateVarianceValidation:
 
 
 class TestGFACAVIStep:
-    """Tests for one complete Group Factor Analysis update cycle."""
+    """Tests for one complete group factor analysis update cycle."""
 
     def test_matches_explicit_coordinate_order(self) -> None:
         """The composed cycle matches its ordered component updates."""
@@ -2592,7 +2592,7 @@ class TestGFACAVIStepValidation:
 
 
 class TestGFAELBO:
-    """Tests for the Group Factor Analysis evidence lower bound."""
+    """Tests for the group factor analysis evidence lower bound."""
 
     def test_matches_independent_fully_active_calculation(self) -> None:
         """The bound agrees with PyTorch distribution identities."""

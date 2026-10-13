@@ -1,4 +1,4 @@
-"""Base callback interfaces for Group Factor Analysis solvers."""
+"""Base callback interfaces for group factor analysis solvers."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class GFACAVICallbackContext:
-    """Provide solver information to a Group Factor Analysis callback.
+    """Provide solver information to a group factor analysis callback.
 
     Parameters
     ----------
@@ -38,7 +38,7 @@ class GFACAVICallbackContext:
 class GFACAVICallback:
     """Define optional lifecycle hooks for GFA CAVI fitting.
 
-    GFA is Group Factor Analysis. CAVI is coordinate ascent variational
+    GFA is group factor analysis. CAVI is coordinate ascent variational
     inference. One solver iteration comprises a complete pass through the CAVI
     coordinate updates.
 

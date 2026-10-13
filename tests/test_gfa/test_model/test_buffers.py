@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis model buffer storage."""
+"""Test group factor analysis model buffer storage."""
 
 from dataclasses import replace
 

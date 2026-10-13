@@ -1,1 +1,1 @@
-"""Test Group Factor Analysis solvers."""
+"""Test group factor analysis solvers."""

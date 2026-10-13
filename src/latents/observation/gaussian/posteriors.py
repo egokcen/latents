@@ -292,7 +292,7 @@ class BayesianGaussianObservationPosterior:
     loading : GaussianLoadingPosterior
         Posterior over the grouped loading matrix.
     ard : GammaPosterior
-        Posterior over Automatic Relevance Determination (ARD) parameters, with
+        Posterior over automatic relevance determination (ARD) parameters, with
         shape `(n_groups, latent_dim)`.
     offset : DiagonalGaussianPosterior
         Posterior over observation offsets, with shape `(observation_dim,)`.

@@ -1,4 +1,4 @@
-"""Progress-bar callback for Group Factor Analysis solvers."""
+"""Progress-bar callback for group factor analysis solvers."""
 
 from dataclasses import dataclass, field
 
@@ -9,7 +9,7 @@ from latents.gfa.callbacks.base import GFACAVICallback, GFACAVICallbackContext
 
 @dataclass(eq=False)
 class ProgressCallback(GFACAVICallback):
-    """Display Group Factor Analysis solver progress with tqdm.
+    """Display group factor analysis solver progress with tqdm.
 
     Parameters
     ----------

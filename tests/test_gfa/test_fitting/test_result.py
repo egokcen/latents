@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis fit result objects."""
+"""Test group factor analysis fit result objects."""
 
 from typing import Literal
 

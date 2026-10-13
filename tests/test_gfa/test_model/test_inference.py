@@ -1,4 +1,4 @@
-"""Test inference through the Group Factor Analysis model."""
+"""Test inference through the group factor analysis model."""
 
 import pytest
 import torch

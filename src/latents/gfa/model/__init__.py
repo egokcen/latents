@@ -1,4 +1,4 @@
-"""Model interface for Group Factor Analysis."""
+"""Model interface for group factor analysis."""
 
 from latents.gfa.model._model import GFAModel
 

@@ -1,4 +1,4 @@
-"""Simulation tools for Group Factor Analysis."""
+"""Simulation tools for group factor analysis."""
 
 import math
 from contextlib import nullcontext
@@ -17,7 +17,7 @@ from latents.state import StaticLatentPrior
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GFASimulationConfiguration:
-    """Configure a Group Factor Analysis simulation.
+    """Configure a group factor analysis simulation.
 
     Parameters
     ----------
@@ -113,7 +113,7 @@ class GFASimulationConfiguration:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GFASimulationResult:
-    """Store the complete output of a Group Factor Analysis simulation.
+    """Store the complete output of a group factor analysis simulation.
 
     Parameters
     ----------
@@ -242,7 +242,7 @@ def simulate(
     *,
     reparameterized: bool = False,
 ) -> GFASimulationResult:
-    """Generate datasets from a Group Factor Analysis model.
+    """Generate datasets from a group factor analysis model.
 
     Parameters
     ----------

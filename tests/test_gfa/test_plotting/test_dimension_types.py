@@ -1,4 +1,4 @@
-"""Test plots for exact Group Factor Analysis dimension types."""
+"""Test plots for exact group factor analysis dimension types."""
 
 from dataclasses import replace
 

@@ -1,4 +1,4 @@
-"""Logging callback for Group Factor Analysis solvers."""
+"""Logging callback for group factor analysis solvers."""
 
 import logging
 
@@ -16,7 +16,7 @@ _PRIVATE_VARIANCE_FLOOR_APPLIED = "gfa.cavi.private_variance_floor_applied"
 
 
 class LoggingCallback(GFACAVICallback):
-    """Log Group Factor Analysis solver progress and diagnostics.
+    """Log group factor analysis solver progress and diagnostics.
 
     Events are emitted through the `latents.gfa.callbacks.logging` logger and
     propagate through Python's standard logging hierarchy. Latents does not

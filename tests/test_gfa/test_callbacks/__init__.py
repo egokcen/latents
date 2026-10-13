@@ -1,1 +1,1 @@
-"""Tests for Group Factor Analysis callbacks."""
+"""Tests for group factor analysis callbacks."""

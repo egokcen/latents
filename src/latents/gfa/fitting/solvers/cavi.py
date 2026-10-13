@@ -1,4 +1,4 @@
-"""Coordinate ascent variational inference for Group Factor Analysis."""
+"""Coordinate ascent variational inference for group factor analysis."""
 
 import math
 from collections.abc import Sequence
@@ -103,7 +103,7 @@ class CAVI:
 
     Notes
     -----
-    Group Factor Analysis (GFA) uses fixed latent dimensionality throughout.
+    Group factor analysis (GFA) uses fixed latent dimensionality throughout.
     The solver runs under `torch.no_grad()`. Differentiation through coordinate
     updates remains available through the functional numerical functions.
 

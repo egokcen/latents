@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis CAVI solver behavior."""
+"""Test group factor analysis CAVI solver behavior."""
 
 from dataclasses import replace
 from typing import Literal

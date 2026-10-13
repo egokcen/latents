@@ -22,7 +22,7 @@ class BayesianGaussianObservationPrior:
     group_layout : GroupLayout
         Contiguous observation-group layout.
     ard_shape : Tensor of float, shape (n_groups, latent_dim)
-        Gamma shape parameters for Automatic Relevance Determination (ARD).
+        Gamma shape parameters for automatic relevance determination (ARD).
     ard_rate : Tensor of float, shape (n_groups, latent_dim)
         Gamma rate parameters for ARD.
     offset_precision : Tensor of float, shape (observation_dim,)
@@ -363,7 +363,7 @@ class BayesianGaussianObservationPrior:
         Returns
         -------
         BayesianGaussianObservationSample
-            Sampled likelihood parameters and Automatic Relevance Determination
+            Sampled likelihood parameters and automatic relevance determination
             (ARD) values.
         """
         with torch.no_grad():

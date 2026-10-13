@@ -1,4 +1,4 @@
-"""Group Factor Analysis (GFA)."""
+"""Group factor analysis (GFA)."""
 
 from latents.gfa.model import GFAModel
 

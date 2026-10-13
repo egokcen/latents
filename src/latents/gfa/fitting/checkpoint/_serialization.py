@@ -1,4 +1,4 @@
-"""SafeTensors persistence for Group Factor Analysis checkpoints."""
+"""SafeTensors persistence for group factor analysis checkpoints."""
 
 import json
 import math
@@ -282,7 +282,7 @@ def load_gfa_cavi_checkpoint(
     *,
     device: torch.device | str = "cpu",
 ) -> tuple[BayesianGaussianObservationPrior, GFACAVISolverState]:
-    """Load Group Factor Analysis CAVI continuation state.
+    """Load group factor analysis CAVI continuation state.
 
     CAVI is coordinate ascent variational inference.
 

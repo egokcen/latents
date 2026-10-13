@@ -1,4 +1,4 @@
-"""Visualization utilities for Group Factor Analysis (GFA) results."""
+"""Visualization utilities for group factor analysis (GFA) results."""
 
 from latents.gfa.plotting.dimension_types import (
     plot_dimensionality_by_type,

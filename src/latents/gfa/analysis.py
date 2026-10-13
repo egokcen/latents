@@ -1,4 +1,4 @@
-"""Analysis utilities for Group Factor Analysis (GFA)."""
+"""Analysis utilities for group factor analysis (GFA)."""
 
 import math
 from dataclasses import dataclass

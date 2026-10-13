@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis model compaction."""
+"""Test group factor analysis model compaction."""
 
 from dataclasses import replace
 

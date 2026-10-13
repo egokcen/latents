@@ -1,4 +1,4 @@
-"""Shared implementation helpers for Group Factor Analysis plots."""
+"""Shared implementation helpers for group factor analysis plots."""
 
 from collections.abc import Sequence
 

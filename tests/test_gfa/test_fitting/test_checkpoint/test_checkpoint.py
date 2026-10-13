@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis checkpoint persistence."""
+"""Test group factor analysis checkpoint persistence."""
 
 from dataclasses import replace
 from pathlib import Path

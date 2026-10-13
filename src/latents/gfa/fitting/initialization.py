@@ -1,4 +1,4 @@
-"""Variational initialization for Group Factor Analysis."""
+"""Variational initialization for group factor analysis."""
 
 import math
 

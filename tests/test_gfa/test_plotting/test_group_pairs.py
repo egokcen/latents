@@ -1,4 +1,4 @@
-"""Test pairwise Group Factor Analysis plots."""
+"""Test pairwise group factor analysis plots."""
 
 from dataclasses import replace
 

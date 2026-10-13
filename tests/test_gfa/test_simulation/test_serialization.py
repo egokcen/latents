@@ -1,4 +1,4 @@
-"""Test SafeTensors persistence for Group Factor Analysis simulations."""
+"""Test SafeTensors persistence for group factor analysis simulations."""
 
 from pathlib import Path
 

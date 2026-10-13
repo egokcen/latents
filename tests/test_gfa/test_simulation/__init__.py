@@ -1,1 +1,1 @@
-"""Tests for the Group Factor Analysis simulation package."""
+"""Tests for the group factor analysis simulation package."""

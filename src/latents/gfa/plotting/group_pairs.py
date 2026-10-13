@@ -1,4 +1,4 @@
-"""Plots for pairwise Group Factor Analysis comparisons."""
+"""Plots for pairwise group factor analysis comparisons."""
 
 from collections.abc import Sequence
 

@@ -1,4 +1,4 @@
-"""Shared fixtures for Group Factor Analysis plotting tests."""
+"""Shared fixtures for group factor analysis plotting tests."""
 
 import matplotlib
 import matplotlib.pyplot as plt

@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis model persistence."""
+"""Test group factor analysis model persistence."""
 
 from dataclasses import replace
 from pathlib import Path

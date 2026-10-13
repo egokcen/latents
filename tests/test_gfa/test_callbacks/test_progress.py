@@ -1,4 +1,4 @@
-"""Test the Group Factor Analysis progress callback.
+"""Test the group factor analysis progress callback.
 
 The tests replace the callback module's ``tqdm`` constructor with a test double:
 a lightweight substitute used to observe calls. The solver and callback run

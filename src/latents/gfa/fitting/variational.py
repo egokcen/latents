@@ -1,4 +1,4 @@
-"""Variational state for Group Factor Analysis."""
+"""Variational state for group factor analysis."""
 
 from dataclasses import dataclass
 
@@ -11,7 +11,7 @@ from latents.state import StaticLatentPosterior
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GFAVariationalState:
-    """Represent one complete Group Factor Analysis variational iterate.
+    """Represent one complete group factor analysis variational iterate.
 
     Parameters
     ----------

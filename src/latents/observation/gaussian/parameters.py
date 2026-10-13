@@ -135,7 +135,7 @@ class BayesianGaussianObservationSample:
         Concrete loading, offset, and noise-precision values. Its batch
         dimensions index independent parameter draws.
     ard : Tensor of float, shape (*batch_shape, n_groups, latent_dim)
-        Sampled Automatic Relevance Determination (ARD) parameters.
+        Sampled automatic relevance determination (ARD) parameters.
     loading_mask : Tensor of bool, shape (n_groups, latent_dim)
         Exact loading-block activity mask. `True` denotes an active block.
 

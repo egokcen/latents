@@ -1,1 +1,1 @@
-"""Tests for Group Factor Analysis plotting utilities."""
+"""Tests for group factor analysis plotting utilities."""

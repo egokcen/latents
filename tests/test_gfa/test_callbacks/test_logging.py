@@ -1,4 +1,4 @@
-"""Test the Group Factor Analysis logging callback."""
+"""Test the group factor analysis logging callback."""
 
 import logging
 from dataclasses import replace

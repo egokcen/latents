@@ -1,4 +1,4 @@
-"""Execution-state value objects for Group Factor Analysis solvers."""
+"""Execution-state value objects for group factor analysis solvers."""
 
 import math
 from dataclasses import dataclass
@@ -11,7 +11,7 @@ from latents.gfa.fitting.variational import GFAVariationalState
 
 @dataclass(frozen=True, slots=True)
 class GFACAVIConfiguration:
-    """Record settings that govern a Group Factor Analysis solver trajectory.
+    """Record settings that govern a group factor analysis solver trajectory.
 
     Parameters
     ----------

@@ -1,1 +1,1 @@
-"""Fitting tools for Group Factor Analysis."""
+"""Fitting tools for group factor analysis."""

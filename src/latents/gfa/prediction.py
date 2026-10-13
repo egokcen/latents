@@ -1,4 +1,4 @@
-"""Prediction utilities for Group Factor Analysis (GFA)."""
+"""Prediction utilities for group factor analysis (GFA)."""
 
 from dataclasses import dataclass
 from itertools import pairwise

@@ -1,4 +1,4 @@
-"""SafeTensors persistence for Group Factor Analysis models."""
+"""SafeTensors persistence for group factor analysis models."""
 
 import json
 import os
@@ -89,7 +89,7 @@ def save_gfa_model(
     prior: BayesianGaussianObservationPrior,
     posterior: BayesianGaussianObservationPosterior | None,
 ) -> None:
-    """Save the persistent state of a Group Factor Analysis model.
+    """Save the persistent state of a group factor analysis model.
 
     Parameters
     ----------
@@ -157,7 +157,7 @@ def load_gfa_model(
     BayesianGaussianObservationPrior,
     BayesianGaussianObservationPosterior | None,
 ]:
-    """Load persistent Group Factor Analysis model state.
+    """Load persistent group factor analysis model state.
 
     Parameters
     ----------

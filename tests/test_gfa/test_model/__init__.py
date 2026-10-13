@@ -1,1 +1,1 @@
-"""Tests for the Group Factor Analysis model package."""
+"""Tests for the group factor analysis model package."""

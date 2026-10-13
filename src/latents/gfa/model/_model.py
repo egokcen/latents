@@ -1,4 +1,4 @@
-"""Model storage for Group Factor Analysis."""
+"""Model storage for group factor analysis."""
 
 import os
 from collections.abc import Sequence
@@ -183,7 +183,7 @@ class _ObservationPosteriorBuffers(nn.Module):
 
 
 class GFAModel(nn.Module):
-    """Store a Group Factor Analysis (GFA) model.
+    """Store a group factor analysis (GFA) model.
 
     Parameters
     ----------

@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis (GFA) prediction utilities."""
+"""Test group factor analysis (GFA) prediction utilities."""
 
 import pytest
 import torch

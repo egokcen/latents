@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis model fitting."""
+"""Test group factor analysis model fitting."""
 
 import pytest
 import torch

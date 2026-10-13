@@ -1,4 +1,4 @@
-"""SafeTensors persistence for Group Factor Analysis simulations."""
+"""SafeTensors persistence for group factor analysis simulations."""
 
 import json
 import os
@@ -174,7 +174,7 @@ def save_simulation_recipe(
     configuration: GFASimulationConfiguration,
     prior: BayesianGaussianObservationPrior,
 ) -> None:
-    """Save a reproducible Group Factor Analysis simulation recipe.
+    """Save a reproducible group factor analysis simulation recipe.
 
     Parameters
     ----------
@@ -208,7 +208,7 @@ def save_simulation_result(
     path: str | os.PathLike[str],
     result: GFASimulationResult,
 ) -> None:
-    """Save a complete Group Factor Analysis simulation result.
+    """Save a complete group factor analysis simulation result.
 
     Parameters
     ----------
@@ -324,7 +324,7 @@ def load_simulation_recipe(
     *,
     device: torch.device | str = "cpu",
 ) -> tuple[GFASimulationConfiguration, BayesianGaussianObservationPrior]:
-    """Load a Group Factor Analysis simulation recipe.
+    """Load a group factor analysis simulation recipe.
 
     Parameters
     ----------
@@ -431,7 +431,7 @@ def load_simulation_result(
     *,
     device: torch.device | str = "cpu",
 ) -> GFASimulationResult:
-    """Load a complete Group Factor Analysis simulation result.
+    """Load a complete group factor analysis simulation result.
 
     Parameters
     ----------

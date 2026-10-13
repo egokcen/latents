@@ -1,4 +1,4 @@
-"""Checkpoint callback for Group Factor Analysis solvers."""
+"""Checkpoint callback for group factor analysis solvers."""
 
 import os
 from dataclasses import dataclass, field
@@ -11,7 +11,7 @@ from latents.gfa.fitting.checkpoint import GFACAVICheckpoint
 
 @dataclass(eq=False)
 class CheckpointCallback(GFACAVICallback):
-    """Save Group Factor Analysis checkpoints during fitting.
+    """Save group factor analysis checkpoints during fitting.
 
     Parameters
     ----------

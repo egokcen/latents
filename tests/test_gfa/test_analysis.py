@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis (GFA) analysis utilities."""
+"""Test group factor analysis (GFA) analysis utilities."""
 
 from collections.abc import Callable
 from dataclasses import replace

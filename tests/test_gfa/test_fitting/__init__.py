@@ -1,1 +1,1 @@
-"""Tests for Group Factor Analysis fitting components."""
+"""Tests for group factor analysis fitting components."""

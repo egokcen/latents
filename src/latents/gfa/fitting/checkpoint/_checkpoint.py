@@ -1,4 +1,4 @@
-"""Checkpoint persistence for Group Factor Analysis solvers."""
+"""Checkpoint persistence for group factor analysis solvers."""
 
 import os
 from dataclasses import dataclass
@@ -16,7 +16,7 @@ from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GFACAVICheckpoint:
-    """Preserve a Group Factor Analysis fit for seamless continuation.
+    """Preserve a group factor analysis fit for seamless continuation.
 
     Parameters
     ----------

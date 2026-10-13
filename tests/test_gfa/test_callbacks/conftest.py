@@ -1,4 +1,4 @@
-"""Shared fixtures for Group Factor Analysis callback tests."""
+"""Shared fixtures for group factor analysis callback tests."""
 
 import pytest
 import torch

@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis simulation."""
+"""Test group factor analysis simulation."""
 
 import pytest
 import torch
@@ -553,7 +553,7 @@ class TestGFASimulationResult:
 
 
 class TestSimulate:
-    """Integration tests for complete Group Factor Analysis simulations."""
+    """Integration tests for complete group factor analysis simulations."""
 
     def test_returns_complete_unbatched_simulation(self) -> None:
         """A simulation combines its inputs with feature-last sampled tensors."""

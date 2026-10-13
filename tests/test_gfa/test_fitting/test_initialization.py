@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis variational initialization."""
+"""Test group factor analysis variational initialization."""
 
 import math
 from dataclasses import replace

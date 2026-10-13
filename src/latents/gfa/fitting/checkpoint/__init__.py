@@ -1,4 +1,4 @@
-"""Checkpoint persistence for Group Factor Analysis fitting."""
+"""Checkpoint persistence for group factor analysis fitting."""
 
 from latents.gfa.fitting.checkpoint._checkpoint import GFACAVICheckpoint
 

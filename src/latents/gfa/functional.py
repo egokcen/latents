@@ -1,4 +1,4 @@
-"""Pure tensor updates for Group Factor Analysis inference."""
+"""Pure tensor updates for group factor analysis inference."""
 
 import math
 from dataclasses import replace
@@ -323,14 +323,14 @@ def update_ard_posterior(
     loading_posterior: GaussianLoadingPosterior,
     observation_prior: BayesianGaussianObservationPrior,
 ) -> GammaPosterior:
-    """Update the Automatic Relevance Determination posterior.
+    """Update the automatic relevance determination posterior.
 
     Parameters
     ----------
     loading_posterior : GaussianLoadingPosterior
         Current posterior over the grouped loading matrix.
     observation_prior : BayesianGaussianObservationPrior
-        Prior providing the Automatic Relevance Determination (ARD) shape and
+        Prior providing the automatic relevance determination (ARD) shape and
         rate parameters.
 
     Returns
@@ -765,7 +765,7 @@ def gfa_cavi_step(
     *,
     minimum_private_variance: torch.Tensor | None = None,
 ) -> GFAVariationalState:
-    """Perform one Group Factor Analysis variational update cycle.
+    """Perform one group factor analysis variational update cycle.
 
     Parameters
     ----------
@@ -797,7 +797,7 @@ def gfa_cavi_step(
     Notes
     -----
     The Coordinate Ascent Variational Inference (CAVI) order is observation
-    offset, loading matrix, Automatic Relevance Determination parameters,
+    offset, loading matrix, automatic relevance determination parameters,
     observation-noise precision, and latent variables. Each coordinate sees
     earlier updates from the same cycle and later coordinates from
     `variational_state`.
@@ -896,7 +896,7 @@ def gfa_elbo(
     variational_state: GFAVariationalState,
     observation_prior: BayesianGaussianObservationPrior,
 ) -> torch.Tensor:
-    """Compute the Group Factor Analysis evidence lower bound.
+    """Compute the group factor analysis evidence lower bound.
 
     Parameters
     ----------
@@ -928,7 +928,7 @@ def gfa_elbo(
     the noise-posterior rate, which may encode the latent posterior from
     immediately before the latest latent coordinate update.
 
-    Structurally inactive loading and Automatic Relevance Determination (ARD)
+    Structurally inactive loading and automatic relevance determination (ARD)
     coordinates are excluded. The variational state's loading mask is the
     structural authority. A solver must verify before fitting or resuming that
     the prior and variational-state masks describe the same model topology.

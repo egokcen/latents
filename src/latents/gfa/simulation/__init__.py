@@ -1,4 +1,4 @@
-"""Simulation tools for Group Factor Analysis."""
+"""Simulation tools for group factor analysis."""
 
 from latents.gfa.simulation._serialization import (
     load_simulation_recipe,

@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis variational state."""
+"""Test group factor analysis variational state."""
 
 from dataclasses import replace
 

@@ -1,4 +1,4 @@
-"""Test Group Factor Analysis workflows end to end."""
+"""Test group factor analysis workflows end to end."""
 
 from dataclasses import dataclass
 

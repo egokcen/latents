@@ -1,4 +1,4 @@
-"""Plots for exact Group Factor Analysis dimension types."""
+"""Plots for exact group factor analysis dimension types."""
 
 from collections.abc import Sequence
 

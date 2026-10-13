@@ -1,4 +1,4 @@
-"""Fit results for Group Factor Analysis."""
+"""Fit results for group factor analysis."""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -10,7 +10,7 @@ from latents.state import StaticLatentPosterior
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GFAFitHistory:
-    """Store the objective history of a Group Factor Analysis (GFA) fit.
+    """Store the objective history of a group factor analysis (GFA) fit.
 
     Parameters
     ----------
@@ -42,7 +42,7 @@ class GFAFitHistory:
 
 @dataclass(frozen=True, slots=True)
 class GFAFitStatus:
-    """Describe the progress and termination of a Group Factor Analysis fit.
+    """Describe the progress and termination of a group factor analysis fit.
 
     Parameters
     ----------
@@ -99,7 +99,7 @@ class GFAFitStatus:
 
 @dataclass(frozen=True, slots=True, eq=False)
 class GFAFitResult:
-    """Store user-facing outputs of a Group Factor Analysis (GFA) fit.
+    """Store user-facing outputs of a group factor analysis (GFA) fit.
 
     Parameters
     ----------

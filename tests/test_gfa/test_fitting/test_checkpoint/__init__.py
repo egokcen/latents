@@ -1,1 +1,1 @@
-"""Tests for Group Factor Analysis fitting checkpoints."""
+"""Tests for group factor analysis fitting checkpoints."""

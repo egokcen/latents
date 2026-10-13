@@ -1,4 +1,4 @@
-"""Test the public Group Factor Analysis import paths."""
+"""Test the public group factor analysis import paths."""
 
 
 def test_gfa_namespace_exports_model():

@@ -1,4 +1,4 @@
-"""Test the Group Factor Analysis checkpoint callback."""
+"""Test the group factor analysis checkpoint callback."""
 
 from pathlib import Path
 
