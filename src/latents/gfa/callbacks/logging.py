@@ -31,7 +31,7 @@ class LoggingCallback(GFACAVICallback):
     Configure informational events using the standard library:
 
     >>> import logging
-    >>> from latents.gfa.callbacks.logging import LoggingCallback
+    >>> from latents.gfa.callbacks import LoggingCallback
     >>> logging.basicConfig(level=logging.INFO)
     >>> callback = LoggingCallback()
     """

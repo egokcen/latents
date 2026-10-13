@@ -81,11 +81,6 @@ def plot_pairwise_dimensionality(
     ValueError
         If the number of group names does not match the analysis.
 
-    Examples
-    --------
-    >>> from latents.gfa.analysis import analyze_pairwise_dimensionality
-    >>> pairwise = analyze_pairwise_dimensionality(dimensionality)
-    >>> ax = plot_pairwise_dimensionality(pairwise)
     """
     if not isinstance(result, PairwiseDimensionalityResult):
         msg = "result must be a PairwiseDimensionalityResult."
@@ -168,11 +163,6 @@ def plot_pair_dimensionality(
     ValueError
         If the pair or number of group names is invalid.
 
-    Examples
-    --------
-    >>> from latents.gfa.analysis import analyze_pairwise_dimensionality
-    >>> pairwise = analyze_pairwise_dimensionality(dimensionality)
-    >>> ax = plot_pair_dimensionality(pairwise, pair=(0, 1))
     """
     if not isinstance(result, PairwiseDimensionalityResult):
         msg = "result must be a PairwiseDimensionalityResult."
@@ -248,11 +238,6 @@ def plot_pair_shared_variance_fraction(
     ValueError
         If the pair or number of group names is invalid.
 
-    Examples
-    --------
-    >>> from latents.gfa.analysis import analyze_pairwise_dimensionality
-    >>> pairwise = analyze_pairwise_dimensionality(dimensionality)
-    >>> ax = plot_pair_shared_variance_fraction(pairwise, pair=(0, 1))
     """
     if not isinstance(result, PairwiseDimensionalityResult):
         msg = "result must be a PairwiseDimensionalityResult."
@@ -319,11 +304,6 @@ def plot_pairwise_shared_variance_fraction(
     ValueError
         If the number of group names does not match the analysis.
 
-    Examples
-    --------
-    >>> from latents.gfa.analysis import analyze_pairwise_dimensionality
-    >>> pairwise = analyze_pairwise_dimensionality(dimensionality)
-    >>> ax = plot_pairwise_shared_variance_fraction(pairwise)
     """
     if not isinstance(result, PairwiseDimensionalityResult):
         msg = "result must be a PairwiseDimensionalityResult."

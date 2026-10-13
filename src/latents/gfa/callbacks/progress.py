@@ -34,7 +34,7 @@ class ProgressCallback(GFACAVICallback):
 
     Examples
     --------
-    >>> from latents.gfa.callbacks.progress import ProgressCallback
+    >>> from latents.gfa.callbacks import ProgressCallback
     >>> callback = ProgressCallback(description="Fitting experiment")
     """
 

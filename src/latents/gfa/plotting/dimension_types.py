@@ -77,10 +77,6 @@ def plot_dimensionality_by_type(
     ValueError
         If the number of group names does not match the analysis.
 
-    Examples
-    --------
-    >>> from latents.gfa.plotting import plot_dimensionality_by_type
-    >>> ax = plot_dimensionality_by_type(dimensionality)
     """
     if not isinstance(result, DimensionalityResult):
         msg = "result must be a DimensionalityResult."
@@ -171,10 +167,6 @@ def plot_shared_variance_fraction_by_type(
     ValueError
         If the number of group names does not match the analysis.
 
-    Examples
-    --------
-    >>> from latents.gfa.plotting import plot_shared_variance_fraction_by_type
-    >>> ax = plot_shared_variance_fraction_by_type(dimensionality)
     """
     if not isinstance(result, DimensionalityResult):
         msg = "result must be a DimensionalityResult."
