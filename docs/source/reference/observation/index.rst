@@ -1,13 +1,13 @@
 .. _observation:
 
-latents.observation
-===================
+Observation models
+==================
 
-Observation model components organized by probabilistic level.
+Observation models describe how latent variables generate measured data. Each
+probability family provides its parameter, prior, posterior, and likelihood
+components together.
 
 .. toctree::
    :maxdepth: 1
 
-   priors
-   posteriors
-   realizations
+   Gaussian observations <gaussian>

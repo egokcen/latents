@@ -42,7 +42,7 @@ class StaticLatentPrior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, n_samples, latent_dim)
+        Tensor of float, shape `(*sample_shape, n_samples, latent_dim)`
             Independent standard-normal latent variables in feature-last form.
 
         Raises

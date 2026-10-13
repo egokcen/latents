@@ -6,11 +6,9 @@ API reference
 .. toctree::
     :maxdepth: 1
 
-    models/index
-    data
-    observation/index
-    state/index
-    plotting/index
-    callbacks
-    tracking
-    base
+    Models <models/index>
+    Data layout <data>
+    Probability distributions <distributions>
+    Observation models <observation/index>
+    Latent state models <state/index>
+    Plotting <plotting/index>

@@ -14,11 +14,11 @@ class GaussianObservationParams:
 
     Parameters
     ----------
-    loading : Tensor of float, shape (*batch_shape, observation_dim, latent_dim)
+    loading : Tensor of float, shape `(*batch_shape, observation_dim, latent_dim)`
         Loading matrix mapping latent variables into observation space.
-    offset : Tensor of float, shape (*batch_shape, observation_dim)
+    offset : Tensor of float, shape `(*batch_shape, observation_dim)`
         Observation offset.
-    noise_precision : Tensor of float, shape (*batch_shape, observation_dim)
+    noise_precision : Tensor of float, shape `(*batch_shape, observation_dim)`
         Independent observation-noise precisions. Values must be positive and
         finite.
 
@@ -134,7 +134,7 @@ class BayesianGaussianObservationSample:
     params : GaussianObservationParams
         Concrete loading, offset, and noise-precision values. Its batch
         dimensions index independent parameter draws.
-    ard : Tensor of float, shape (*batch_shape, n_groups, latent_dim)
+    ard : Tensor of float, shape `(*batch_shape, n_groups, latent_dim)`
         Sampled automatic relevance determination (ARD) parameters.
     loading_mask : Tensor of bool, shape (n_groups, latent_dim)
         Exact loading-block activity mask. `True` denotes an active block.

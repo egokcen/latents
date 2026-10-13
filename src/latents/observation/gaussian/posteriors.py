@@ -194,7 +194,7 @@ class GaussianLoadingPosterior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, observation_dim, latent_dim)
+        Tensor of float, shape `(*sample_shape, observation_dim, latent_dim)`
             Independent loading-matrix draws. Structurally inactive entries are
             exactly zero.
         """
@@ -219,7 +219,7 @@ class GaussianLoadingPosterior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, observation_dim, latent_dim)
+        Tensor of float, shape `(*sample_shape, observation_dim, latent_dim)`
             Independent loading-matrix draws. Structurally inactive entries are
             exactly zero.
         """

@@ -92,7 +92,7 @@ class DiagonalGaussianPosterior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, ...)
+        Tensor of float, shape `(*sample_shape, ...)`
             Independent draws with the posterior parameter dimensions appended.
         """
         with torch.no_grad():
@@ -116,7 +116,7 @@ class DiagonalGaussianPosterior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, ...)
+        Tensor of float, shape `(*sample_shape, ...)`
             Independent draws with the posterior parameter dimensions appended.
         """
         noise = torch.randn(
@@ -248,7 +248,7 @@ class FullCovarianceGaussianPosterior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, *batch_shape, dim)
+        Tensor of float, shape `(*sample_shape, *batch_shape, dim)`
             Independent Gaussian vectors with the broadcast parameter dimensions
             appended.
         """
@@ -273,7 +273,7 @@ class FullCovarianceGaussianPosterior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, *batch_shape, dim)
+        Tensor of float, shape `(*sample_shape, *batch_shape, dim)`
             Independent Gaussian vectors with the broadcast parameter dimensions
             appended.
         """
@@ -418,7 +418,7 @@ class GammaPosterior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, ...)
+        Tensor of float, shape `(*sample_shape, ...)`
             Independent draws with the posterior parameter dimensions appended.
         """
         with torch.no_grad():
@@ -442,7 +442,7 @@ class GammaPosterior:
 
         Returns
         -------
-        Tensor of float, shape (*sample_shape, ...)
+        Tensor of float, shape `(*sample_shape, ...)`
             Independent draws with the posterior parameter dimensions appended.
         """
         distribution = torch.distributions.Gamma(

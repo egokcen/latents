@@ -1,4 +1,4 @@
-"""Latent-state model components."""
+"""Static latent state model components."""
 
 from latents.state.static import StaticLatentPosterior, StaticLatentPrior
 
