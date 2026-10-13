@@ -9,7 +9,8 @@ Canonical terms and their usage across the Latents documentation.
 | Latents | latents, LATENTS | The project's name is capitalized; the technical term can be lowercase in prose |
 | GFA | gfa, Gfa | Uppercase acronym |
 | mDLAG | MDLAG, mdlag | Mixed case as shown |
-| Group Factor Analysis | group factor analysis | Title case for full name |
+| group factor analysis | Group Factor Analysis | Capitalize only at the start of a sentence or title |
+| delayed latents across multiple groups | Delayed Latents Across Multiple Groups | Capitalize only at the start of a sentence or title |
 
 ## Technical Terms
 
@@ -21,8 +22,8 @@ Canonical terms and their usage across the Latents documentation.
 | observation model | emission model | Consistent with codebase |
 | state model | latent model | Consistent with codebase |
 | loading matrix | factor loadings, weight matrix | Consistent with codebase |
-| ELBO | evidence lower bound | Acronym preferred after first use |
-| ARD | automatic relevance determination | Acronym preferred after first use |
+| evidence lower bound | Evidence Lower Bound | Define ELBO on first use, then prefer the acronym |
+| automatic relevance determination | Automatic Relevance Determination | Define ARD on first use, then prefer the acronym |
 
 ## Variable Names in Docs
 
@@ -58,10 +59,10 @@ Define on first use, then use abbreviation:
 
 | Abbreviation | Full Form | First Use Example |
 |--------------|-----------|-------------------|
-| GFA | Group Factor Analysis | "Group Factor Analysis (GFA) is..." |
-| mDLAG | Delayed Latents Across Multiple Groups | "Delayed Latents Across Multiple Groups (mDLAG)..." |
-| ELBO | Evidence Lower Bound | "...maximizes the Evidence Lower Bound (ELBO)..." |
-| ARD | Automatic Relevance Determination | "...uses Automatic Relevance Determination (ARD)..." |
+| GFA | group factor analysis | "Group factor analysis (GFA) is..." |
+| mDLAG | delayed latents across multiple groups | "Delayed latents across multiple groups (mDLAG)..." |
+| ELBO | evidence lower bound | "...maximizes the evidence lower bound (ELBO)..." |
+| ARD | automatic relevance determination | "...uses automatic relevance determination (ARD)..." |
 | API | Application programming interface | "application programming interface (API)" |
 | CI/CD | Continuous integration and continuous delivery | "continuous integration and continuous delivery (CI/CD)" |
 

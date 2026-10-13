@@ -26,9 +26,20 @@ Use **sentence case** for all titles (capitalize first word and proper nouns onl
 | Page Type | Convention | Example |
 |-----------|------------|---------|
 | Top-level index | Sentence case, descriptive | "API reference" |
-| Category index | Sentence case, descriptive | "Observation model" |
+| Category index | Sentence case, descriptive | "Observation models" |
 | Method index | Full name with abbreviation | "Group factor analysis (GFA)" |
-| Module page | Module path, lowercase | "gfa.config" |
+| API group | Semantic title with module subtitle | "Simulation" followed by `latents.gfa.simulation` |
+| Internal grouping | Semantic title | "Fitting and inference" |
+
+Use a semantic title when the page groups objects around a user task or concept. Put
+the public module on its own line beneath the title using the Sphinx `:mod:` role. The
+separate line remains readable when a long module path wraps. Do not show a private
+implementation path in a user-facing title or subtitle. A documentation-only group
+that spans several modules does not need a module subtitle.
+
+Document an object under its canonical public import namespace. An implementation
+module may supply the rendered module docstring, but `currentmodule` and generated
+object references should match the import path recommended to users.
 
 **Rationale**: Sentence case is the modern convention used by NumPy, pandas, scikit-learn, and most scientific Python projects.
 
@@ -65,43 +76,55 @@ Model implementations for specific latent variable methods.
 .. toctree::
     :maxdepth: 2
 
-    gfa/index
-    mdlag/index
+    Group factor analysis (GFA) <gfa/index>
+    Delayed latents across multiple groups (mDLAG) <mdlag/index>
 ```
+
+Use explicit toctree labels when the source page title or navigation hierarchy would
+otherwise make the sidebar harder to scan.
 
 ### Subpackage Index
 
 For subpackages like `observation/`, add explicit introductory text:
 
 ```rst
-.. _observation:
+.. _observation_models:
 
-observation
-===========
+Observation models
+==================
 
-Observation model components organized by probabilistic level.
+Observation models describe how latent variables generate measured data.
 
 .. toctree::
    :maxdepth: 1
 
-   priors
-   posteriors
-   realizations
+   Gaussian observations <gaussian>
 ```
 
 **Note**: Do NOT use `.. automodule::` on index pages. While it avoids duplicating the `__init__.py` docstring, it causes unintended side effects: creating API entries based on exports and adding to the documentation structure. Explicit prose gives full control over index page content.
 
-## RST Module Pages
+## RST API Pages
 
-Module pages document all public classes and functions.
+API pages document public classes and functions. Organize them around the user-facing
+concept when that is clearer than the underlying module boundary.
+
+### Module Docstrings and Page Introductions
+
+Let the rendered module or subpackage docstring provide one concise scope sentence.
+Add page-level prose only when it contributes conceptual meaning, organization, or
+usage guidance. Do not paraphrase the module docstring immediately below it.
+
+Category pages that span multiple modules should use a handcrafted introduction and
+omit `automodule`. Module and subpackage docstrings should describe the public
+namespace rather than its filesystem organization.
 
 ### Standard Structure
 
-```rst
-.. _module_label:
+Use an `=` underline for the sentence-case page title. Follow the title with the
+public module on its own line:
 
-module.name
-===========
+```rst
+:mod:`latents.module.name`
 
 .. automodule:: latents.module.name
    :no-members:
@@ -207,6 +230,9 @@ Large classes like `GFAModel` with many methods:
 ```
 
 **Rationale**: `:autosummary:` provides a methods table for quick navigation.
+
+Use `:inherited-members:` only when the inherited methods or properties are a meaningful
+part of the public contract. Omit inherited implementation details.
 
 ## What NOT to Include
 

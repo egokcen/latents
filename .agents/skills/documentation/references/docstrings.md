@@ -14,6 +14,16 @@ Private helpers generally need only enough documentation to explain non-obvious
 assumptions. Do not require full public-interface sections for simple accessors or private
 implementation details.
 
+## Module and Subpackage Docstrings
+
+Use one concise sentence to define the scope of a public module or subpackage. Describe
+the public namespace rather than its filesystem organization. Detailed concepts,
+organization, and usage belong in the corresponding source-documentation page when they
+would make the source docstring cumbersome.
+
+The rendered module docstring serves as the scope sentence on an API page. Any prose
+written directly in that page should add information rather than paraphrase it.
+
 ## Compare signatures and docstrings
 
 For each public callable:
@@ -48,6 +58,9 @@ returns multiple values.
 - Use a fully qualified target where short names are ambiguous. A leading tilde may
   shorten the displayed name.
 - Use backticks for parameters, attributes, shapes, and literals.
+- Wrap variadic shapes containing starred dimensions in inline code, such as
+  `(*sample_shape, observation_dim)`. Otherwise, reStructuredText may interpret the
+  asterisks as emphasis markers.
 - Treat searches for snake-case or CamelCase terms only as candidate discovery. Natural
   prose and established scientific notation are not formatting violations.
 
