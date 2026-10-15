@@ -15,6 +15,8 @@ Read only the references needed for the task:
 
 - Python docstrings: [docstrings.md](references/docstrings.md)
 - Sphinx source pages: [source-docs.md](references/source-docs.md)
+- User guides and other narrative documentation:
+  [user-guide.md](references/user-guide.md)
 - Root documentation: [root-docs.md](references/root-docs.md)
 - Inline comments: [inline-comments.md](references/inline-comments.md)
 - Rendered HTML: [visual-docs.md](references/visual-docs.md)

@@ -16,6 +16,7 @@ Inspect representative user journeys and page types:
 
 - project landing page
 - installation or getting-started page
+- representative core-concept and model-guide pages
 - principal example gallery page
 - main model API page
 - a dataclass or configuration API page
@@ -26,7 +27,9 @@ HTML. Check:
 - every intended source page has a rendered destination
 - mathematical notation is rendered rather than exposed as raw LaTeX
 - local image and gallery references resolve to existing assets
+- diagrams, admonitions, and in-page navigation render clearly
 - signatures, tables, code blocks, and navigation remain usable at representative widths
+- related-reading sections remain focused enough to scan
 
 Long signatures, large tables, and raw LaTeX-like strings are candidates, not findings.
 Report layout problems only after observing overflow, clipping, or unusable navigation.
