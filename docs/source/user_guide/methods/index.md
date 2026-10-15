@@ -1,58 +1,24 @@
 (methods)=
 
-# Methods
+# Models
 
-Latents implements methods from a family of probabilistic generative models.
-Each method defines a **state model** (distribution over latents) and an
-**observation model** (how observations arise from latents).
+Latents currently provides group factor analysis (GFA), a Bayesian dimensionality
+reduction model for static, multi-group observations. GFA discovers latent variables
+that explain variation within individual groups or shared variation across groups.
 
-## Method family
+The GFA guide explains the model assumptions, automatic relevance determination
+(ARD), approximate inference, and interpretation of fitted results.
 
-|                    | 1 Group   | 2 Groups | N Groups |
-|--------------------|-----------|----------|----------|
-| **Static**         | pPCA → FA | pCCA     | GFA      |
-| **GP time series** | GPFA      | DLAG     | mDLAG    |
-
-- **Rows** share a state model (static or Gaussian process time series)
-- **Columns** share observation model structure (number of observed groups)
-- **pPCA → FA** indicates FA generalizes pPCA (anisotropic vs isotropic noise)
-- **GFA** and **mDLAG** use automatic relevance determination (ARD) for
-  automatic dimensionality selection
-
-:::{tip}
-See {doc}`../foundations/mathematical_background` for the shared generative
-framework underlying all methods.
-:::
-
-## Choosing a method
-
-**How many observation groups do you have?**
-: One group → single-group methods (left column). Multiple groups with shared
-  latent structure → multi-group methods (right columns).
-
-**Is your data static or time series?**
-: Independent samples → static methods (top row). Temporal dependencies →
-  time series methods (bottom row).
-
-**Do you need automatic dimensionality selection?**
-: If yes, use Bayesian methods with ARD: **GFA** (static) or **mDLAG** (time series).
-
-:::{tip}
-**Will this method work for my data?** The {doc}`../../auto_benchmarks/index`
-show how runtime scales with dataset size and how well methods recover ground
-truth across different sample counts and dimensionalities — useful for
-assessing feasibility given your data constraints.
-:::
-
-## Available methods
-
-:::{note}
-Latents currently implements **GFA** (complete) and **mDLAG** (under development).
-:::
+Additional static and time-series models will be documented when their public
+implementations are available.
 
 ```{toctree}
 :maxdepth: 1
 
-gfa
-mdlag
+Group factor analysis (GFA) <gfa/index>
 ```
+
+For complete workflows, see the {doc}`GFA example gallery
+</auto_examples/gfa/index>`. The {doc}`GFA benchmarks </auto_benchmarks/gfa/index>`
+evaluate computational scaling and recovery of known structure across simulated data
+regimes.

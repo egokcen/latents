@@ -86,9 +86,9 @@ observations, new_observations = all_observations.split(
 
 :::
 
-Construct a model with more candidate latent variables than the expected intrinsic
-dimensionality. The default prior uses automatic relevance determination (ARD), which
-shrinks loading columns that are not supported by the data.
+Construct a model with more candidate latent variables than you expect the data to
+require. The default prior uses automatic relevance determination (ARD), which shrinks
+loading columns that are not supported by the data.
 
 ```python
 from latents.gfa import GFAModel
@@ -105,9 +105,9 @@ print(fit_result.status.stop_reason)
 print(fit_result.status.completed_iterations)
 ```
 
-The fit result contains the posterior distribution over the training samples' latent
-variables, along with convergence history and diagnostic status. The fitted model
-retains the posterior distribution over its observation-model parameters.
+The fit result contains the posterior over the training samples' latent variables,
+along with convergence history and diagnostic status. The fitted model retains the
+posterior over its observation-model parameters.
 
 ## Interpret the fitted structure
 
@@ -148,21 +148,13 @@ new_latent_posterior = model.posterior(new_observations)
 
 ## Next steps
 
-{ref}`Simulating structured multi-group data <sphx_glr_auto_examples_gfa_plot_1_simulation.py>`
-: Design a structured simulation and inspect its known latent structure.
+{doc}`GFA guide </user_guide/methods/gfa/index>`
+: Understand the model assumptions, fitting and interpretation, prediction and
+uncertainty, and simulation.
 
-{ref}`Fitting group factor analysis <sphx_glr_auto_examples_gfa_plot_2_fitting.py>`
-: Fit an overcomplete model, analyze its dimensionality, and evaluate prediction on
-held-out samples.
-
-{ref}`Exploring posterior uncertainty <sphx_glr_auto_examples_gfa_plot_3_posteriors.py>`
-: Sample fitted posterior distributions and interpret their uncertainty.
-
-{ref}`Reliable fitting workflows <sphx_glr_auto_examples_gfa_plot_4_production.py>`
-: Add progress reporting, checkpoints, continuation, model compaction, and persistence.
-
-{doc}`User guide </user_guide/index>`
-: Learn the mathematical foundations and modeling assumptions behind Latents.
+{doc}`GFA example gallery </auto_examples/gfa/index>`
+: Explore complete workflows for simulation, fitting, posterior sampling, and reliable
+model use.
 
 {doc}`API reference </reference/index>`
 : Look up the complete public interface.
