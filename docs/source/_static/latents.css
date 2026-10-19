@@ -125,6 +125,15 @@ html[data-theme="dark"] .hero-section {
   line-height: 1.5;
 }
 
+.getting-started-link {
+  margin: 0 0 1.25rem;
+  padding: 0 0.75rem;
+}
+
+.getting-started-link p {
+  margin: 0;
+}
+
 /* =============================================================================
    LANDING PAGE: NAVIGATION CARDS
    Cards linking to key sections of the documentation

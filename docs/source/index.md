@@ -59,19 +59,13 @@
 
    <div class="nav-section">
 
+.. container:: getting-started-link
+
+   :octicon:`rocket;1em` **New to Latents?** :doc:`Get started with installation and a first model. <user_guide/getting_started>`
+
 .. grid:: 2 2 4 4
    :gutter: 3
    :class-container: nav-cards
-
-   .. grid-item-card::
-      :link: getting_started/index
-      :link-type: doc
-      :class-card: nav-card
-      :text-align: center
-
-      :octicon:`rocket;2.5em`
-
-      Getting started
 
    .. grid-item-card::
       :link: user_guide/index
@@ -82,6 +76,16 @@
       :octicon:`book;2.5em`
 
       User guide
+
+   .. grid-item-card::
+      :link: auto_examples/index
+      :link-type: doc
+      :class-card: nav-card
+      :text-align: center
+
+      :octicon:`workflow;2.5em`
+
+      Examples
 
    .. grid-item-card::
       :link: reference/index
@@ -113,10 +117,10 @@
 :hidden:
 :titlesonly:
 
-getting_started/index
-user_guide/index
-reference/index
-development/index
-auto_examples/index
-auto_benchmarks/index
+User guide <user_guide/index>
+Examples <auto_examples/index>
+API reference <reference/index>
+Benchmarks <auto_benchmarks/index>
+Development <development/index>
+Release notes <release_notes>
 ```
