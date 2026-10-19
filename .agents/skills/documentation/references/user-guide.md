@@ -9,16 +9,15 @@ Keep each documentation surface focused on its primary question:
 
 | Surface | Primary question |
 |---------|------------------|
-| Getting Started | How do I complete a first successful workflow? |
-| User guide | What does the model assume, when should I use it, and how should I interpret it? |
+| User guide | How do I begin, what does the model assume, and how should I interpret its results? |
 | Examples gallery | What does a complete scientific workflow look like in executable code and figures? |
 | API reference | What public objects exist, and what do their arguments and returns mean? |
 | Benchmarks | How does the implementation scale, and when does it recover known structure? |
 | Developer guide | How is Latents implemented, tested, extended, and maintained? |
 
 Avoid duplicating a complete workflow or object reference in the user guide. Explain
-the concept or decision there, then link to the examples gallery or API reference for the
-corresponding details.
+the concept or decision there, then link to the examples gallery or API reference for
+the corresponding details.
 
 ## Audience and Scope
 
