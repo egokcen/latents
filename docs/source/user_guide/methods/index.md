@@ -9,9 +9,6 @@ that explain variation within individual groups or shared variation across group
 The GFA guide explains the model assumptions, automatic relevance determination
 (ARD), approximate inference, and interpretation of fitted results.
 
-Additional static and time-series models will be documented when their public
-implementations are available.
-
 ```{toctree}
 :maxdepth: 1
 

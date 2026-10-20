@@ -68,13 +68,12 @@ sphinx_gallery_conf = {
     # Subsection ordering
     "subsection_order": [
         "../../examples/gfa",
-        "../../examples/mdlag",
         "../../benchmarks/gallery/gfa",
         "*",
     ],
     "within_subsection_order": "FileNameSortKey",
     "matplotlib_animations": True,
-    # Separate index page per subsection (gfa/, mdlag/, etc.)
+    # Separate index page per subsection.
     "nested_sections": True,
 }
 

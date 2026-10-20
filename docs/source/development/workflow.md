@@ -1,0 +1,130 @@
+(development-workflow)=
+
+# Development workflow
+
+Latents uses [uv](https://docs.astral.sh/uv/) to manage Python environments and
+dependencies. Commands run through `uv run` use the project environment without
+requiring manual activation.
+
+## Set up the environment
+
+Development requires Python 3.11.5 or later and uv. Follow the
+[uv installation guide](https://docs.astral.sh/uv/getting-started/installation/) if uv
+is not already available, then clone and synchronize the repository:
+
+```sh
+git clone https://github.com/egokcen/latents.git
+cd latents
+uv sync --all-groups
+```
+
+Run the fast tests to verify the environment:
+
+```sh
+uv run pytest -m "not fit"
+```
+
+### Dependency groups
+
+Development dependencies are organized by purpose in
+[pyproject.toml](https://github.com/egokcen/latents/blob/main/pyproject.toml):
+
+| Group | Purpose |
+| --- | --- |
+| `dev` | Formatting, linting, and pre-commit hooks |
+| `test` | Tests and coverage reporting |
+| `doc` | Documentation builds and Gallery generation |
+| `benchmark` | Performance and scientific-recovery studies |
+
+Use `uv sync --all-groups` for a complete development environment. A narrower task can
+install only the groups it needs:
+
+```sh
+uv sync --group dev --group test
+```
+
+## Validate a change
+
+Run the smallest relevant check while developing, then expand validation in proportion
+to the change. Common commands are:
+
+```sh
+# Focused or fast tests
+uv run pytest tests/test_gfa/test_analysis.py
+uv run pytest -m "not fit"
+
+# Complete test suite with coverage
+uv run pytest
+
+# Linting and formatting
+uv run ruff check
+uv run ruff format
+
+# All configured pre-commit checks
+uv run pre-commit run --all-files
+
+# Documentation, with warnings treated as errors
+uv run sphinx-build -W -b html docs/source docs/_build/html
+
+# Source distribution and wheel
+uv build
+```
+
+Not every change requires every command. Tests should cover changed behavior. Build the
+documentation when source pages, docstrings, examples, or public interfaces change.
+Build the package when packaging metadata or distributed contents may be affected. The
+pull-request template records the checks expected for a submitted change.
+
+(code-checks-and-linting)=
+## Pre-commit and formatting
+
+The configured [pre-commit](https://pre-commit.com/) hooks check file hygiene, Python
+formatting and linting, and GitHub workflow syntax. Install the Git hook scripts once
+per clone:
+
+```sh
+uv run pre-commit install
+```
+
+Pre-commit then runs automatically when Git creates a commit. Use `uv run` for the
+commit so that hooks can use tools from the project environment:
+
+```sh
+uv run git commit -m "feat: add cross-validation support"
+```
+
+[Ruff](https://docs.astral.sh/ruff/) provides Python linting and formatting. The
+current rules live in `pyproject.toml`; pre-commit remains the complete configured hook
+suite.
+
+## Supported Python versions
+
+The package requires Python 3.11.5 or later. Continuous integration currently runs the
+test suite on Python 3.11 through 3.14. To test one version locally, synchronize the
+environment with that interpreter before running pytest:
+
+```sh
+uv sync --python 3.11 --all-groups
+uv run pytest
+
+uv sync --python 3.14 --all-groups
+uv run pytest
+```
+
+uv can download the requested interpreter when necessary. Re-synchronizing changes the
+project environment used by subsequent `uv run` commands.
+
+## Commits and pull requests
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
+
+- Begin with an appropriate type, such as `feat`, `fix`, `refactor`, `docs`, `test`,
+  `chore`, `deps`, `perf`, or `ci`.
+- Use present-tense, imperative language.
+- Keep the first line to 72 characters or fewer.
+
+Before opening a pull request, run the relevant commands above and review the
+[pull-request template](https://github.com/egokcen/latents/blob/main/.github/PULL_REQUEST_TEMPLATE.md).
+Continuous integration runs pre-commit, tests across the supported Python versions,
+and a warning-as-error documentation build. See {doc}`Contributing <contributing>` for
+review and changelog expectations.

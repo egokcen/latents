@@ -145,16 +145,16 @@ differentiated.
 
 ## Beyond Bayesian models
 
-This terminology describes GFA and other Bayesian models directly. Future Latents
-methods may estimate parameters without defining posterior distributions over them.
-Those methods can still expose concrete fitted parameters and uncertainty estimates
-when their statistical formulation supports them, without forcing every method into
-a Bayesian interface.
+This terminology describes GFA and other Bayesian models directly. Non-Bayesian
+methods may instead estimate parameters without defining posterior distributions over
+them. Such methods can still expose concrete fitted parameters and uncertainty
+estimates when their statistical formulation supports them, without forcing every
+method into a Bayesian interface.
 
 ## Further reading
 
-- {doc}`Modeling framework <modeling_framework>` introduces the state and observation
-  models that define GFA.
+- {doc}`Modeling framework <modeling_framework>` introduces the latent-state and
+  observation models that define GFA.
 - {ref}`Simulation example <sphx_glr_auto_examples_gfa_plot_1_simulation.py>` follows
   prior sampling through observation generation.
 - {ref}`Posterior sampling example

@@ -9,18 +9,18 @@ the observation model accounts for how that structure appears in measured data a
 for variation not explained by the latent representation.
 
 Latents currently implements group factor analysis (GFA), but its modeling framework
-separates two concepts that can support other models in the future:
+separates two concepts that can support different model families:
 
-1. The **state model** describes the distribution of the latent variables.
+1. The **latent-state model** describes the distribution of the latent variables.
 2. The **observation model** describes the distribution of observations given the
    latent variables.
 
 ## A generative model
 
 A generative model specifies a probability distribution for how unobserved quantities
-produce observed data. For a latent-variable model, the state model first defines the
-latent variables. The observation model then combines them with its parameters to
-produce observations.
+produce observed data. For a latent-variable model, the latent-state model first
+defines the latent variables. The observation model then combines them with its
+parameters to produce observations.
 
 ::::{div} mermaid-md
 ```{mermaid}
@@ -48,9 +48,9 @@ $$
 where $n$ indexes samples and $K$ is the latent dimensionality. The identity covariance
 sets the latent scale and assumes no prior correlation among latent dimensions.
 
-This static state model does not represent an ordering or temporal relationship among
-samples. A future time-series model could retain a related observation model while
-replacing the independent state model with a temporally coupled distribution.
+This static latent-state model does not represent an ordering or temporal relationship
+among samples. A time-series model can retain a related observation model while
+replacing the independent latent-state model with a temporally coupled distribution.
 
 ## Linear-Gaussian observations
 

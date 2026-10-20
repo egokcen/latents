@@ -2,369 +2,150 @@
 
 # Benchmarks
 
-The `benchmarks/` directory contains performance and correctness benchmarks for
-Latents methods. This page is for developers who want to run benchmarks, update
-benchmark results in the documentation, or extend benchmarks to new methods.
-
-For benchmark results, see the {doc}`../auto_benchmarks/index`.
-
-## Purpose
-
-Benchmarks serve two goals:
-
-1. **User guidance** — Help users understand computational scaling and data
-   requirements for each method
-2. **Correctness verification** — Transparent proof that implementations recover
-   ground truth parameters across a range of conditions, and meet the theoretical
-   expectations for runtime scaling
-
-## Directory structure
-
-```text
-benchmarks/
-├── __init__.py
-├── cli.py               # Main CLI entry point
-├── metrics.py           # subspace_error, relative_l2_error, denoised_r2
-├── plotting.py          # Shared plotting utilities for gallery scripts
-├── system_info.py       # Hardware/software info collection
-│
-├── gallery/             # Sphinx-gallery scripts and committed data
-│   ├── README.rst
-│   ├── data/            # Pre-computed results (committed)
-│   │   ├── system_info.json
-│   │   └── gfa/
-│   │       ├── runtime/
-│   │       │   ├── n_samples.csv
-│   │       │   ├── x_dim.csv
-│   │       │   └── ...
-│   │       ├── recovery/
-│   │       │   ├── n_samples.csv
-│   │       │   ├── snr.csv
-│   │       │   └── ...
-│   │       └── dimensionality/
-│   │           └── n_samples_snr.csv
-│   └── gfa/             # GFA gallery scripts
-│       ├── README.rst
-│       ├── plot_1_runtime.py
-│       ├── plot_2_recovery.py
-│       └── plot_3_dimensionality.py
-│
-└── gfa/                 # GFA benchmark implementation
-    ├── __init__.py
-    ├── cli.py           # GFA CLI subcommands
-    ├── config.py        # BenchmarkConfig, DimensionalityConfig, presets
-    ├── data.py          # Ground truth generation, subsetting, SNR resampling
-    ├── runtime.py       # Runtime sweep orchestration
-    ├── recovery.py      # Parameter recovery sweep orchestration
-    └── dimensionality.py  # Dimensionality recovery orchestration
-```
-
-The separation between `benchmarks/gfa/` (benchmark logic) and
-`benchmarks/gallery/gfa/` (visualization scripts) keeps concerns separate:
-benchmark code focuses on running experiments, while gallery scripts focus on
-presenting results.
-
-## Design principles
-
-### One-factor-at-a-time sweeps
-
-Runtime and recovery benchmarks vary one factor (e.g., sample size) while
-holding all others at fixed defaults. This isolates each factor's effect,
-producing interpretable scaling curves.
-
-Default values differ between benchmark types. See `RUNTIME_CONFIG` and
-`RECOVERY_CONFIG` in `benchmarks/gfa/config.py` for exact values.
-
-### Full factorial design
-
-The dimensionality benchmark uses a different approach: a full factorial grid
-over `n_samples` × `snr`. This shows how both factors jointly affect
-dimensionality selection. See `DIMENSIONALITY_CONFIG` in
-`benchmarks/gfa/config.py`.
-
-### Subsetting for controlled comparisons
-
-For parameter recovery benchmarks, we want to isolate the effect of *available*
-data on recovery quality while holding the underlying ground truth fixed. This
-emulates realistic scenarios. In neuroscience, for example, experimenters may
-have limited trials or can only record from a subset of neurons.
-
-| Sweep | Strategy |
-|-------|----------|
-| n_samples | Generate once at max N, subset `Y[:, :n]` for smaller N |
-| y_dim | Generate once at max D, subset dimensions for smaller D |
-| x_dim | Fresh generation required (different latent structure) |
-| n_groups | Fresh generation required (different group structure) |
-| snr | Generate base params once, adjust noise via `resample_at_snr()` |
-
-For `n_samples` and `y_dim`, subsetting ensures that differences in recovery
-are due solely to the amount of available data, not to variation in the
-underlying signal. Subsetting also avoids redundant data generation. For `x_dim`
-and `n_groups`, the underlying data structure changes, so each sweep value
-requires fresh generation.
-
-The dimensionality benchmark combines these strategies: ground truth is
-generated once per run at max `n_samples`, observations are resampled per SNR
-level, then subsetted per sample size.
-
-### Aggregation
-
-Each sweep point runs 10 independent times with different random seeds. The
-CSV files report mean and SEM (standard error of the mean) only — no per-run
-data — to keep files small while providing uncertainty estimates.
-
-## Running benchmarks
-
-### Prerequisites
-
-Benchmarks require the `benchmark` dependency group:
-
-```sh
-uv sync --group benchmark
-```
-
-Or sync all groups if you're also building docs:
-
-```sh
-uv sync --all-groups
-```
-
-### CLI structure
-
-The CLI follows a `method → command → options` hierarchy:
-
-```sh
-uv run python -m benchmarks.cli <method> <command> [options]
-```
-
-**Runtime benchmarks** (one-factor-at-a-time):
-
-```sh
-# Run all runtime sweeps (n_samples, y_dim, x_dim, n_groups)
-uv run python -m benchmarks.cli gfa runtime --all --workers 4
-
-# Run a single sweep
-uv run python -m benchmarks.cli gfa runtime --sweep n_samples
-```
-
-**Recovery benchmarks** (one-factor-at-a-time):
-
-```sh
-# Run all recovery sweeps (n_samples, y_dim, x_dim, n_groups, snr)
-uv run python -m benchmarks.cli gfa recovery --all --workers 4
-
-# Run a single sweep
-uv run python -m benchmarks.cli gfa recovery --sweep snr
-```
-
-**Dimensionality benchmarks** (full n_samples × snr grid):
-
-```sh
-uv run python -m benchmarks.cli gfa dimensionality --workers 4
-```
-
-**Run everything:**
-
-```sh
-# All GFA benchmarks (runtime + recovery + dimensionality)
-uv run python -m benchmarks.cli gfa all --workers 4
-
-# All methods (currently GFA only)
-uv run python -m benchmarks.cli all --workers 4
-```
-
-### Output structure
-
-By default, results go to `benchmarks/results/` (gitignored):
-
-```text
-benchmarks/results/
-├── system_info.json      # Hardware/software snapshot
-└── gfa/
-    ├── runtime/
-    │   ├── n_samples.csv
-    │   ├── x_dim.csv
-    │   └── ...
-    ├── recovery/
-    │   ├── n_samples.csv
-    │   ├── snr.csv
-    │   └── ...
-    └── dimensionality/
-        └── n_samples_snr.csv
-```
-
-Each CSV contains aggregated results (mean ± SEM) across all runs for that
-sweep.
-
-### Updating documentation
-
-The benchmark gallery displays pre-computed results from `benchmarks/gallery/data/`.
-To update these results after running new benchmarks:
-
-1. Run the benchmarks
-2. Review the results for correctness
-3. Copy finalized data to the gallery:
-
-```sh
-cp benchmarks/results/system_info.json benchmarks/gallery/data/
-cp benchmarks/results/gfa/runtime/*.csv benchmarks/gallery/data/gfa/runtime/
-cp benchmarks/results/gfa/recovery/*.csv benchmarks/gallery/data/gfa/recovery/
-cp benchmarks/results/gfa/dimensionality/*.csv benchmarks/gallery/data/gfa/dimensionality/
-```
-
-4. Rebuild docs to verify plots render correctly
-5. Commit the updated data files
-
-## Extending benchmarks
-
-### Adding a new method
-
-To add benchmarks for a new method (e.g., FA):
-
-1. **Create the method subdirectory** — `benchmarks/fa/` mirroring
-   `benchmarks/gfa/`:
-
-   - `config.py` — Define `BenchmarkConfig` with appropriate sweep ranges
-   - `data.py` — Implement ground truth generation using the method's simulation
-   - `runtime.py` — Runtime sweep orchestration
-   - `recovery.py` — Parameter recovery sweep orchestration
-   - `dimensionality.py` — Dimensionality recovery orchestration
-   - `cli.py` — CLI subcommands for the method
-
-2. **Register with the main CLI** — In `benchmarks/cli.py`, import and register
-   the new method's CLI module
-
-3. **Create gallery scripts** — Add `benchmarks/gallery/fa/` with:
-   - `README.rst` describing the method's benchmarks
-   - `plot_1_runtime.py`, `plot_2_recovery.py`, `plot_3_dimensionality.py`
-
-4. **Update sphinx-gallery config** — Add the new gallery path to
-   `subsection_order` in `docs/source/conf.py`
-
-### Adding a new sweep
-
-To add a new sweep dimension to an existing method:
-
-1. **Configure the sweep** — Add a `SweepConfig` entry in `config.py` with
-   default value and sweep values
-2. **Implement sweep logic** — Update the relevant orchestration module to handle
-   the new sweep, including any special subsetting or generation logic
-3. **Add CLI support** — Register the sweep name in the CLI choices
-4. **Update visualization** — Add the sweep to the plotting script
-
-### Adding a new metric
-
-To add a new benchmark metric (e.g., a new recovery measure):
-
-1. **Implement the metric** — Add a function to `benchmarks/metrics.py`
-2. **Collect the metric** — Update the sweep orchestration to compute and
-   record the metric
-3. **Visualize the metric** — Update plotting scripts to display the new metric
-
-### Plotting utilities
-
-Shared plotting functions in `benchmarks/plotting.py` ensure consistent
-visualization across methods:
-
-- `plot_runtime_sweep(df, title, xlabel, ref_slope, ref_label)` — 1×3 subplot
-  figure for runtime benchmarks (time/iter, iterations, total time) with
-  log-log scaling, shaded SEM bands, and optional reference lines
-
-- `plot_recovery_sweep(df, title, xlabel, log_x)` — single panel with all
-  recovery metrics overlaid (subspace error, L2 errors, denoised R²)
-
-- `plot_dimensionality(df, title)` — single panel with n_samples on x-axis
-  and separate curves per SNR level
-
-- `display_system_info(path)` — prints formatted hardware/software information
-  for the benchmark environment appendix
-
-When adding a new method, reuse these utilities to maintain visual consistency
-across the documentation.
-
-## Reproducibility
-
-### System information
-
-Benchmarks record hardware and software versions in `system_info.json`. This
-context is important because runtime benchmarks are sensitive to CPU, memory,
-and library versions. See
-[benchmarks/gallery/data/system_info.json](https://github.com/egokcen/latents/blob/main/benchmarks/gallery/data/system_info.json)
-for an example. This information is displayed at the bottom of each runtime benchmark
-gallery page.
-
-### Random seeds
-
-Benchmarks need multiple independent random streams. These must be independent
-(no correlation) yet reproducible (same seed → same results).
-
-We use NumPy's `SeedSequence`, which hashes a list of integers into independent
-streams. Each benchmark run constructs a structured seed:
-
-```python
-seed = [sweep_idx, run_idx, sweep_value_idx, stream_id, base_seed]
-rng = np.random.default_rng(seed)
-```
-
-#### Why three streams?
-
-A single benchmark run involves three distinct sources of randomness, each
-requiring an independent stream:
-
-| Stream | Purpose | Example |
-|--------|---------|---------|
-| `_STREAM_DATA` | Ground truth parameters and latents | Loading matrices C, latents X |
-| `_STREAM_OBS` | Observation noise realization | ε in Y = CX + d + ε |
-| `_STREAM_FIT` | Model fitting initialization | Initial parameter guesses |
-
-Separating these streams allows controlled experiments. For example, to test
-whether fitting is sensitive to initialization, you can vary `_STREAM_FIT` while
-holding `_STREAM_DATA` and `_STREAM_OBS` fixed — same data, different starting
-points. Similarly, varying `_STREAM_OBS` tests sensitivity to noise realizations
-while keeping ground truth parameters constant.
-
-#### Seeding by sweep type
-
-How data seeds are constructed depends on whether the sweep uses subsetting
-(where data structure stays fixed) or requires fresh generation (where data
-structure changes):
-
-**Subsetting sweeps** (`n_samples`, `y_dim`): The data seed depends only on the
-run index, not the sweep value. This ensures all sweep values within a run share
-the same ground truth — smaller values are strict subsets of larger ones.
-
-```python
-# Same data seed for all n_samples values within run 0
-get_data_seed("n_samples", run_idx=0)  # No sweep_value_idx
-```
-
-**Structural sweeps** (`x_dim`, `n_groups`): The data seed includes the sweep
-value index because each value requires fundamentally different ground truth
-(different latent dimensionality or group structure).
-
-```python
-# Different data seed for x_dim=3 vs x_dim=5 within the same run
-get_data_seed("x_dim", run_idx=0, sweep_value_idx=0)  # x_dim=3
-get_data_seed("x_dim", run_idx=0, sweep_value_idx=1)  # x_dim=5
-```
-
-Observation and fitting seeds always include `sweep_value_idx` since each sweep
-point needs its own noise realization and fitting initialization.
-
-#### Using seed methods
-
-For one-factor-at-a-time benchmarks, use `BenchmarkConfig` seed methods rather
-than constructing seeds manually:
-
-- `get_data_seed(sweep_name, run_idx, sweep_value_idx?)` — for generating
-  ground truth parameters and data
-- `get_obs_seed(sweep_name, run_idx, sweep_value_idx)` — for sampling
-  observation noise
-- `get_fit_seed(sweep_name, run_idx, sweep_value_idx)` — for model fitting
-
-`DimensionalityConfig` provides analogous seed methods adapted for the 2D
-grid: `get_data_seed(run_idx)`, `get_obs_seed(run_idx, snr_idx)`,
-`get_fit_seed(run_idx, snr_idx, n_samples_idx)`.
-
-These methods ensure consistent seed structure across all benchmarks,
-maintaining reproducibility as the benchmark suite grows.
+Latents uses controlled benchmark studies to examine scientific recovery and
+computational performance. The {doc}`benchmark gallery </auto_benchmarks/index>`
+presents reviewed results together with the experimental conditions needed to
+interpret them.
+
+This page describes principles that should remain stable as models and benchmark tools
+evolve. Exact commands, configurations, and result formats belong with the benchmark
+implementation that provides them.
+
+## Two complementary questions
+
+Scientific and performance benchmarks answer different questions:
+
+| Study | Primary question | Typical evidence |
+| --- | --- | --- |
+| Scientific recovery | Does a method recover identifiable structure under controlled simulated conditions? | Parameter or subspace recovery, inferred dimensionality, predictive performance |
+| Computational performance | What resources does an operation require as the workload and execution environment change? | Runtime, peak memory, iteration count, and profiler measurements |
+
+A study may report both kinds of evidence, but its design should keep the scientific and
+computational conclusions distinct. For example, two fit times are not directly
+comparable if they use different stopping rules and reach meaningfully different
+solutions.
+
+## Tests and benchmark studies
+
+The automated test suite provides bounded pass-or-fail checks suitable for continuous
+integration (CI). Benchmark studies cover broader or more expensive experimental
+conditions and often require scientific interpretation. They provide transparent
+evidence about the conditions studied rather than another layer of unit tests.
+
+The {doc}`testing guide <testing>` describes this distinction in more detail. A useful
+benchmark result does not replace focused tests for the numerical functions, failure
+paths, and public behavior involved in the experiment.
+
+## Scientific recovery studies
+
+Simulation provides known generating parameters, latent variables, and observations.
+A recovery study fits the simulated observations and compares the resulting estimates
+with scientifically meaningful generating quantities.
+
+**Choose identifiable targets.** Factor models can be nonidentifiable under latent
+permutations, sign changes, and some rotations. Elementwise loading error can therefore
+penalize an equivalent solution. Depending on the question, suitable summaries may
+include aligned loading estimates, loading-subspace error, shared variance,
+group-membership recovery, inferred dimensionality, posterior moments, or predictive
+performance.
+
+**Study relevant conditions.** Recovery can be examined across factors such as sample
+count, observed dimensionality, latent dimensionality, group count, group structure,
+and signal-to-noise ratio. The selected range should include scientifically plausible
+conditions as well as regimes expected to challenge the method.
+
+**Match the design to the question.** A one-factor-at-a-time sweep helps isolate how one
+condition affects recovery while holding the others fixed. A factorial design evaluates
+selected combinations of two or more conditions. For example, evaluating every sample
+count at every signal-to-noise ratio can show whether the effect of additional samples
+depends on signal strength. Document the conditions held fixed and whether comparisons
+reuse the same underlying simulation or use independent datasets.
+
+## Performance studies
+
+A performance benchmark should name the operation being measured. A numerical kernel,
+one solver iteration, a complete fit, posterior inference for new observations, and an
+end-to-end workflow answer different performance questions.
+
+**Compare equivalent work.** Match the data, initialization, data type, device, thread
+settings, and stopping policy when comparing implementations. For iterative fitting,
+reporting iteration count, time per iteration, and total time can distinguish numerical
+work from convergence behavior.
+
+**Vary workload deliberately.** Measure runtime and peak memory across controlled
+changes in sample count, observed dimensionality, latent dimensionality, group count,
+or another relevant problem dimension. Small problems and large problems may favor
+different devices or implementations, so benchmark ranges should include the intended
+use cases.
+
+**Account for the execution environment.** Warm up numerical libraries, accelerators,
+and compiled functions before measuring steady-state execution. Accelerator operations
+may run asynchronously, so host-side timing requires explicit synchronization or device
+events. Compilation cost and compiled steady-state execution should be reported
+separately when both are relevant.
+
+**Profile before optimizing.** Profilers can attribute time, memory allocation, and
+device transfers to individual operations. Collecting that detail can slow execution or
+increase memory use. Use a profiler to locate bottlenecks, then use lighter-weight timers
+and memory counters for measurements intended to represent ordinary execution.
+
+## Controlled repetition and randomness
+
+Repetition serves different purposes in scientific and performance studies.
+
+- Repeating the same fixed workload estimates timing variability and measurement noise.
+- Repeating an experiment with independently simulated datasets or fitting
+  initializations estimates scientific variability.
+
+The study should make clear which quantities remain fixed across repetitions. Paired
+comparisons reuse the same simulated parameters, observations, or initialization to
+isolate one change. Examples include comparing two solvers on the same dataset or
+forming several sample-count conditions from subsets of one larger dataset. Independent
+repetitions instead redraw specified quantities, such as generating parameters,
+observation noise, or initializations, to characterize variation across those
+realizations.
+
+Use explicit, reproducible random streams for generating parameters and latent
+variables, drawing observation noise, and initializing a fit. Keeping these sources of
+randomness conceptually separate allows one source to vary while the others remain
+fixed. Use a documented mapping from experiment identifiers, such as the condition,
+repetition, and random-stream role, to reproducible seeds. The mapping should reconstruct
+the same streams without depending on the order in which experiments execute.
+
+Retain the result from each repetition until aggregation. Report a measure of variability
+with the central estimate. For paired comparisons, record what identifies a pair. For
+independent repetitions, record which random quantities are redrawn. The appropriate
+summary depends on the distribution of the metric and the scientific question.
+
+## Record experimental provenance
+
+Benchmark results depend on more than the model configuration. Record enough context to
+interpret and reproduce each study:
+
+- PyTorch, Python, and relevant dependency versions;
+- the Git commit or Latents release version and the benchmark configuration;
+- processor, accelerator, memory, and operating system;
+- device, data type, thread settings, and relevant backend options;
+- random seeds or the information used to derive random streams; and
+- warm-up, compilation, synchronization, and measurement policies for performance
+  studies.
+
+A fixed seed reproduces a random stream only within a compatible environment. Exact
+agreement is not guaranteed across PyTorch versions, devices, hardware, or parallel
+execution settings. Persist realized simulation data when an experiment requires the
+exact same dataset rather than regeneration from a recipe.
+
+## Separate experiments from presentation
+
+Benchmark execution should produce structured results and provenance without depending
+on a plotting script. Gallery examples can then load reviewed results, create figures,
+and explain the scientific or computational conclusions. This separation makes it
+possible to inspect the underlying values, revise a visualization without rerunning an
+experiment, and reuse the same results in another analysis.
+
+Commit the compact, reviewed summaries needed to render the benchmark gallery, together
+with their configuration and provenance. Full per-repetition tables, generated datasets,
+profiler traces, and other large intermediate artifacts should not be committed by
+default. Review those underlying results before aggregation. The rendered page should
+state the conditions being compared, show meaningful variability, and discuss
+limitations that affect interpretation.
