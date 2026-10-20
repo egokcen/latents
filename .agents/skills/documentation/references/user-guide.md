@@ -1,13 +1,13 @@
-# User Guide Conventions
+# User guide conventions
 
 Guidance for conceptual user guides and other narrative documentation in
 `docs/source/`.
 
-## Documentation Roles
+## Documentation roles
 
-Keep each documentation surface focused on its primary question:
+Keep each documentation area focused on its primary question:
 
-| Surface | Primary question |
+| Area | Primary question |
 |---------|------------------|
 | User guide | How do I begin, what does the model assume, and how should I interpret its results? |
 | Examples gallery | What does a complete scientific workflow look like in executable code and figures? |
@@ -19,7 +19,7 @@ Avoid duplicating a complete workflow or object reference in the user guide. Exp
 the concept or decision there, then link to the examples gallery or API reference for
 the corresponding details.
 
-## Audience and Scope
+## Audience and scope
 
 Write first for researchers who want to analyze data correctly, including readers who
 are not machine-learning specialists. Preserve enough mathematical and probabilistic
@@ -33,7 +33,7 @@ Document implemented public behavior. Do not present planned models or speculati
 interfaces as current functionality. Put package architecture and extension mechanics
 in developer documentation.
 
-## Progressive Disclosure
+## Progressive disclosure
 
 Present a topic in this order when the content supports it:
 
@@ -46,7 +46,25 @@ Present a topic in this order when the content supports it:
 This order is a guide, not a required page template. Omit layers that do not help the
 reader.
 
-## Code, Mathematics, and Interpretation
+## Narrative flow
+
+Treat narrative structure as adaptable editorial guidance rather than a fixed
+template.
+
+- Motivate a scientific question or practical decision before explaining its
+  mechanics.
+- Use transitions to show why the next concept follows. Do not make the reader infer
+  the connection between adjacent sections or paragraphs.
+- Use short paragraph headings when a dense section moves among several distinct
+  ideas.
+- Prefer a concise, concrete example when abstract terminology would require a reader
+  to reconstruct the intended meaning.
+- Define specialized terms on first use. Replace internal project language and
+  software-engineering jargon when plainer language is equally precise.
+- Distinguish firm requirements, such as documented public behavior or buildable
+  cross-references, from stylistic suggestions that should adapt to the topic.
+
+## Code, mathematics, and interpretation
 
 - Use short code fragments when they clarify a concept, choice, or returned object.
   Keep complete procedural workflows in the examples gallery.
@@ -58,7 +76,7 @@ reader.
   post-processing choices.
 - Use diagrams when relationships or data flow are materially clearer than in prose.
 
-## Page Structure and Links
+## Page structure and links
 
 Split a long guide when its sections correspond to distinct user tasks and can be read
 independently. Keep closely coupled concepts together even when that produces a

@@ -73,7 +73,6 @@ Model implementations for specific latent variable methods.
     :maxdepth: 2
 
     Group factor analysis (GFA) <gfa/index>
-    Delayed latents across multiple groups (mDLAG) <mdlag/index>
 ```
 
 Use explicit toctree labels when the source page title or navigation hierarchy would
@@ -234,7 +233,3 @@ part of the public contract. Omit inherited implementation details.
 
 - **`:show-inheritance:`**: Most classes inherit from `object` trivially. Skip unless inheritance is semantically meaningful.
 - **`:undoc-members:`**: If it's not documented, don't expose it in the API reference.
-
-## Stub Pages
-
-Pages for planned but unimplemented content should remain as stubs with a `toctree` only (no "coming soon" text). They will be populated in later documentation phases.
