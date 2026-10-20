@@ -9,39 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Eager GFA CAVI solver with warm starts, convergence history, and variance bounds
-
-- PyTorch as a runtime dependency for the native tensor implementation
-- `GroupLayout` for validated feature-last tensor grouping
-- `DiagonalGaussianPosterior` for independent Gaussian posterior statistics
-- `FullCovarianceGaussianPosterior` for Gaussian covariance statistics
-- `GammaPosterior` for reusable Gamma posterior parameters and statistics
-- `GaussianObservationParams` for concrete linear-Gaussian model parameters
-- Conditional Gaussian observation likelihoods backed by PyTorch distributions
-- Homogeneous and structured Bayesian Gaussian observation priors
-- `GaussianLoadingPosterior` with exact structural loading masks
-- `BayesianGaussianObservationPosterior` for composed parameter posteriors
-- `StaticLatentPosterior` for feature-last static latent-state posteriors
-- `GFAVariationalState` for complete Group Factor Analysis variational iterates
-- Functional Group Factor Analysis update for static latent posteriors
-- Functional Group Factor Analysis update for masked loading posteriors
-- Functional Group Factor Analysis update for Automatic Relevance Determination
-- Functional Group Factor Analysis update for observation offsets
-- Functional Group Factor Analysis update for observation-noise precisions
-- Differentiable minimum-private-variance constraint for GFA inference
-- Pure complete Group Factor Analysis coordinate update cycle
-- Differentiable evidence lower bound for Group Factor Analysis
-- Moment-balanced variational initialization for Group Factor Analysis
+- `GroupLayout` for describing contiguous groups of observed features
+- Batched prior and posterior sampling, together with reproducible group factor
+  analysis (GFA) simulation using structured loading masks, group-specific
+  signal-to-noise ratios, and reusable simulation recipes
+- Analysis of loading energy, shared and total variance, signal-to-noise ratio,
+  dimensionality, and group-pair structure
+- Conditional group prediction, leave-group-out prediction, and predictive metrics
+- Fitted-model compaction based on dimensionality analysis
+- Autograd-compatible Gaussian observation, static latent-state, and GFA inference
+  components for use in differentiable PyTorch workflows
+- Loading and dimensionality visualizations
 
 ### Changed
 
-- Replaced the legacy NumPy GFA workflow with the PyTorch model, fitting,
-  analysis, prediction, simulation, callback, and persistence interfaces
-- Reorganized GFA model and simulation implementations into focused public
-  subpackages, with `GFAModel` as the sole `latents.gfa` convenience export
-- Narrowed shared data, observation, and state namespaces to implemented PyTorch
-  components
-- Raise the minimum supported Python version to 3.11.5 to support security updates
+- Rebuilt the GFA workflow around PyTorch tensors, including coordinate-ascent
+  variational inference (CAVI), posterior inference, simulation, callbacks, and
+  SafeTensors persistence
+- GFA fitting now provides warm starts, convergence histories, interrupt-safe
+  continuation, progress reporting, structured logging, and periodic checkpoints
+- Simplified GFA construction around `GFAModel`, `GroupLayout`, and explicit prior
+  customization through `GFAModel.from_prior()`
+- Reorganized GFA functionality into focused model, fitting, simulation, analysis,
+  prediction, callback, and plotting namespaces
+- Rewrote the GFA examples to cover simulation, fitting, posterior uncertainty, and
+  reproducible persistence workflows through the public PyTorch API
+- Added PyTorch 2.14 or newer as a runtime dependency
+- Raised the minimum supported Python version from 3.10 to 3.11.5
 
 ### Removed
 
@@ -49,45 +43,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Legacy NumPy data containers, probabilistic objects, fitting infrastructure, and
   unimplemented mDLAG placeholders
 
-### Fixed
-
-- Saved models and simulations no longer silently corrupt non-contiguous arrays. safetensors 0.8.0 serializes directly from the array buffer and ignores strides, so F-contiguous arrays (produced by ARD pruning during fitting) were written in the wrong element order and loaded back transposed. All arrays are now normalized to C-contiguous before writing.
-
 ### Security
 
-- Update Docutils to 0.23.2 to fix vulnerabilities in image and include directives.
-  Documentation builds now require Python 3.13 or later. Latents still supports
-  Python 3.11.5 and later.
+- Updated Docutils to 0.23.2 to address vulnerabilities in documentation builds.
+  The documentation toolchain now requires Python 3.13 or later.
 
 ## [0.0.5] - 2026-03-06
 
 ### Added
 
-- Documentation hosted on [Read the Docs](https://latents.readthedocs.io) with interactive examples gallery and benchmark results
+- Documentation hosted on [Read the Docs](https://latents.readthedocs.io), including an
+  interactive example gallery and benchmark results
 - Python 3.14 support
-- `observation/` subpackage with full probabilistic hierarchy: hyperpriors, priors with `sample()` methods, posterior classes, and realization containers
-- `state/` subpackage with probabilistic hierarchy: `LatentsPriorStatic`, `LatentsPosteriorStatic` with `sample()` and `posterior_mean`, and `LatentsRealization`
-- `plotting/` subpackage: `hinton_diagram()` for matrix visualization, `plot_dimensionalities()`, `plot_var_exp()`, and pair-plot variants for observation model results
+- An `observation/` subpackage with hyperpriors, priors that support `sample()`,
+  posterior distributions, and realization containers
+- A `state/` subpackage with `LatentsPriorStatic`, `LatentsPosteriorStatic`, and
+  `LatentsRealization`; static latent posteriors support sampling and posterior means
+- A `plotting/` subpackage with `hinton_diagram()`, `plot_dimensionalities()`,
+  `plot_var_exp()`, and pairwise plotting functions
 - `GFAFitConfig` and `GFASimConfig` frozen dataclasses for immutable configuration
-- `GFASimulationResult` dataclass bundling simulation outputs with persistence functions (`save_simulation()`, `load_simulation()`, `save_simulation_recipe()`, `load_simulation_recipe()`)
-- Callback system for model fitting: `ProgressCallback` (tqdm), `LoggingCallback` (structured logging), `CheckpointCallback` (periodic safetensors checkpoints)
-- `GFAModel.recompute_latents(Y)` and `GFAModel.recompute_loadings(Y)` to restore cleared parameters after loading saved models
+- `GFASimulationResult` for bundling simulation outputs, with functions for saving and
+  loading simulation results and recipes
+- Model-fitting callbacks for progress reporting, structured logging, and periodic
+  checkpoints
+- `GFAModel.recompute_latents()` and `GFAModel.recompute_loadings()` for restoring
+  cleared parameters after loading saved models
 
 ### Changed
 
-- Package reorganized: `observation_model/` → `observation/` and `latents.data`, `state_model/` → `state/`, `plotting.py` → `plotting/`, internal utilities → `_internal/`
-- GFA fitting loop optimized to reduce temporary memory allocations via `np.einsum` and pre-computed intermediate arrays. 10–65% faster per-iteration runtime depending on problem dimensions.
-- GFA inference iteration order changed from d → X → C → α → φ to d → C → α → φ → X, enabling exact latent reconstruction from saved observation parameters (`resume_fit()` and `compute_lower_bound()` now work with `save_x=False`)
-- `simulate()` signature changed to `simulate(config, hyperprior)` returning `GFASimulationResult`
+- Reorganized `observation_model/` as `observation/` and `latents.data`,
+  `state_model/` as `state/`, `plotting.py` as `plotting/`, and shared utilities as
+  `_internal/`
+- Reduced temporary allocations in the GFA fitting loop with `np.einsum` and reused
+  intermediate arrays; across the benchmarked problem sizes, these changes reduced
+  per-iteration runtime by 10–65%
+- Changed the GFA coordinate-update order so latent variables are updated last,
+  allowing saved observation parameters to reconstruct the latent posterior exactly;
+  `resume_fit()` and `compute_lower_bound()` now work when `save_x=False`
+- Changed `simulate()` to accept `config` and `hyperprior` and return a
+  `GFASimulationResult`
 - Methods with `in_place=True` now return `self` instead of `None`
-- `random_seed` now accepts `int | Sequence[int] | None` for structured seeding in parallel experiments
-- Minimum Python version raised from 3.9 to 3.10
+- `random_seed` now accepts `int | Sequence[int] | None` for structured seeding in
+  parallel experiments
+- Raised the minimum supported Python version from 3.9 to 3.10
 
 ### Removed
 
-- Python 3.9 support
 - `pandas` dependency
-- `GFAFitArgs` class (replaced by `GFAFitConfig`), `HyperPriorParams` (replaced by `ObsParamsHyperPrior`), `StateParamsStatic` (absorbed into `LatentsPosteriorStatic`)
+- `GFAFitArgs`, replaced by `GFAFitConfig`
+- `HyperPriorParams`, replaced by `ObsParamsHyperPrior`
+- `StateParamsStatic`, absorbed into `LatentsPosteriorStatic`
 - `verbose` parameter from fitting config (use `ProgressCallback` instead)
 - `notebook` optional extra; install Jupyter separately if needed
 
@@ -95,9 +100,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- mDLAG (Delayed Latents Across Multiple Groups) module shell
+- Delayed latents across multiple groups (mDLAG) module shell
 - Contributing guide and community documentation
-- Code of Conduct (Contributor Covenant 2.1)
+- Code of conduct based on Contributor Covenant 2.1
 - Issue templates and pull request template
 - GitHub Actions workflows for testing and documentation
 
@@ -109,7 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Group Factor Analysis (GFA) implementation
+- Group factor analysis (GFA) implementation
 - Initial documentation and Sphinx setup
 - Unit tests for GFA module
 
