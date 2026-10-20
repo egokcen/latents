@@ -20,59 +20,132 @@
 
 </div>
 
-## Latents: A Python Library for Latent Variable Modeling
+## Latents: latent variable modeling and dimensionality reduction
 
 > [!WARNING]
 > Latents is in an early stage of development and is not yet stable.
 > The API is subject to frequent change.
 
-Latents is a Python library for latent variable modeling and dimensionality reduction,
-with an emphasis on linear, probabilistic methods. The following methods are currently
-supported:
+Latents provides PyTorch tools for discovering, interpreting, and simulating
+low-dimensional structure in multivariate data using linear probabilistic models.
 
-- Group Factor Analysis (GFA)
-- Delayed Latents Across Multiple Groups (mDLAG) — under development
+The current public model is group factor analysis (GFA), a Bayesian method for
+dimensionality reduction that learns variation within and across related groups of
+observed features. Latents supports simulation, approximate Bayesian inference,
+cross-group prediction, dimensionality analysis, and model persistence through a
+consistent PyTorch tensor interface.
 
 ## Installation
 
-Requires Python 3.11.5 or higher.
+Latents requires Python 3.11.5 or higher.
 
-```sh
+```bash
 pip install latents
 ```
 
-## Quickstart
+## Quick start
+
+The following example generates two related groups of observations. One latent
+variable is shared by both groups, while another contributes only to Group B. The GFA
+model begins with four candidate latent variables and uses automatic relevance
+determination (ARD) to identify the supported structure.
 
 ```python
-from latents.callbacks import ProgressCallback
-from latents.gfa import GFAFitConfig, GFAModel
+import torch
 
-# Configure and fit to multi-group observation data Y
-config = GFAFitConfig(x_dim_init=10)  # Start with more dims than needed
-model = GFAModel(config=config)
-model.fit(Y, callbacks=[ProgressCallback()])
+from latents.data import GroupLayout
+from latents.gfa import GFAModel
+from latents.gfa.analysis import analyze_dimensionality
 
-# Inspect results
-model.flags.display()
+generator = torch.Generator().manual_seed(0)
+group_layout = GroupLayout((3, 3), names=("Group A", "Group B"))
 
-# Discovered sparsity pattern: which factors are significant in each group
-_, sig_dims, _, _ = model.obs_posterior.compute_dimensionalities()
-print(sig_dims.astype(int))
+# Generate a small dataset with shared and group-specific structure.
+latent_variables = torch.randn(
+    200,
+    2,
+    dtype=torch.float64,
+    generator=generator,
+)
+loading = torch.tensor(
+    [
+        [1.0, 0.0],
+        [0.8, 0.0],
+        [-0.6, 0.0],
+        [0.9, 0.7],
+        [-0.7, 0.5],
+        [0.5, -0.8],
+    ],
+    dtype=torch.float64,
+)
+observations = latent_variables @ loading.mT
+observations += 0.3 * torch.randn(
+    observations.shape,
+    dtype=observations.dtype,
+    generator=generator,
+)
+
+# Fit an overcomplete model and summarize the retained structure.
+model = GFAModel(
+    group_layout,
+    latent_dim=4,
+    dtype=observations.dtype,
+)
+fit_result = model.fit(observations, seed=0)
+dimensionality = analyze_dimensionality(model.observation_posterior)
+
+print(fit_result.status.stop_reason)
+print(dimensionality.significant_latent_mask)
 ```
+
+With the fixed seeds above, the example prints:
+
+```text
+converged
+tensor([[False, False, False,  True],
+        [False, False,  True,  True]])
+```
+
+Rows of `significant_latent_mask` correspond to observation groups, and columns
+correspond to the model's candidate latent variables. The final column is active in
+both groups, while the preceding column is active only in Group B. These columns
+recover the shared and group-specific structure used to generate the observations.
+Equivalent fits may assign those roles to different columns or reverse the signs of
+the corresponding loadings without changing the model's interpretation.
+
+Here, `GroupLayout((3, 3))` tells the model that the first three observation columns
+belong to Group A and the next three belong to Group B. For measured data, replace the
+generated `observations` with a floating-point tensor of shape
+`(n_samples, observation_dim)`, then set the layout dimensions to the number of
+adjacent observation columns in each group.
 
 ## Documentation
 
-See our [documentation](https://latents.readthedocs.io) for the complete API reference,
-user guide, and tutorials.
+The [documentation](https://latents.readthedocs.io) provides several paths into the
+library:
+
+- [User guide](https://latents.readthedocs.io/en/latest/user_guide/index.html): begin
+  with a first fit, then learn the modeling assumptions and interpretation.
+- [Examples](https://latents.readthedocs.io/en/latest/auto_examples/index.html): follow
+  complete workflows for simulation, fitting, posterior uncertainty, and reproducible
+  research.
+- [API reference](https://latents.readthedocs.io/en/latest/reference/index.html): look
+  up public classes, functions, arguments, and returned values.
+- [Developer guide](https://latents.readthedocs.io/en/latest/development/index.html):
+  contribute to or extend the library.
 
 ## Contributing
 
-Interested in contributing? See the [Contributing Guide](https://github.com/egokcen/latents/blob/main/CONTRIBUTING.md).
+Contributions are welcome. See the
+[contributing guide](https://github.com/egokcen/latents/blob/main/CONTRIBUTING.md) to
+get started.
 
-## Code of Conduct
+## Code of conduct
 
-Please consult the [Code of Conduct](https://github.com/egokcen/latents/blob/main/CODE_OF_CONDUCT.md).
+Please consult the
+[code of conduct](https://github.com/egokcen/latents/blob/main/CODE_OF_CONDUCT.md).
 
 ## License
 
-[MIT](https://github.com/egokcen/latents/blob/main/LICENSE)
+Latents is available under the
+[MIT License](https://github.com/egokcen/latents/blob/main/LICENSE).
