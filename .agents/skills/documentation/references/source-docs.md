@@ -197,16 +197,16 @@ Dataclass fields are documented in the Parameters section of the class docstring
 **Pure data dataclasses** (no public methods beyond properties):
 
 ```rst
-.. autoclass:: GFAFitConfig
+.. autoclass:: GFACAVIConfiguration
    :no-members:
 ```
 
 **Dataclasses with public methods** (e.g., `sample()`):
 
 ```rst
-.. autoclass:: ObsParamsPrior
+.. autoclass:: BayesianGaussianObservationPrior
    :members:
-   :exclude-members: hyperprior
+   :exclude-members: group_layout, ard_shape, ard_rate, offset_precision, noise_precision_shape, noise_precision_rate, loading_mask
 ```
 
 Use `:members:` to document methods, then `:exclude-members:` to suppress the redundant field attributes.

@@ -8,9 +8,7 @@ Canonical terms and their usage across the Latents documentation.
 |----------------|-------|-------|
 | Latents | latents, LATENTS | The project's name is capitalized; the technical term can be lowercase in prose |
 | GFA | gfa, Gfa | Uppercase acronym |
-| mDLAG | MDLAG, mdlag | Mixed case as shown |
 | group factor analysis | Group Factor Analysis | Capitalize only at the start of a sentence or title |
-| delayed latents across multiple groups | Delayed Latents Across Multiple Groups | Capitalize only at the start of a sentence or title |
 
 ## Technical Terms
 
@@ -56,10 +54,10 @@ When referencing code objects in documentation:
 |-------------|------------------|---------|
 | Class | `:class:` role | `:class:`GFAModel`` |
 | Method | `:meth:` role | `:meth:`GFAModel.fit`` |
-| Function | `:func:` with full path | `:func:`~latents.gfa.inference.fit`` |
-| Module | `:mod:` with full path | `:mod:`~latents.callbacks`` |
-| Parameter | backticks | `` `x_dim` `` |
-| Attribute | backticks | `` `model.obs_posterior` `` |
+| Function | `:func:` with full path | `:func:`~latents.gfa.analysis.shared_variance`` |
+| Module | `:mod:` with full path | `:mod:`~latents.gfa.callbacks`` |
+| Parameter | backticks | `` `latent_dim` `` |
+| Attribute | backticks | `` `model.observation_posterior` `` |
 
 ## Abbreviations
 
@@ -68,7 +66,6 @@ Define on first use, then use abbreviation:
 | Abbreviation | Full Form | First Use Example |
 |--------------|-----------|-------------------|
 | GFA | group factor analysis | "Group factor analysis (GFA) is..." |
-| mDLAG | delayed latents across multiple groups | "Delayed latents across multiple groups (mDLAG)..." |
 | ELBO | evidence lower bound | "...maximizes the evidence lower bound (ELBO)..." |
 | ARD | automatic relevance determination | "...uses automatic relevance determination (ARD)..." |
 | API | application programming interface | "application programming interface (API)" |

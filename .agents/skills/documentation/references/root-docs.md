@@ -45,13 +45,13 @@ When showing command output, use a separate unfenced block or include it in the 
 
 ````markdown
 ```bash
-uv run pytest tests/test_gfa/test_inference.py -v
+uv run pytest tests/test_data.py -v
 ```
 
 Output:
 ```
-tests/test_gfa/test_inference.py::test_fit PASSED
-tests/test_gfa/test_inference.py::test_infer_latents PASSED
+tests/test_data.py::TestGroupLayout::test_properties PASSED
+tests/test_data.py::TestGroupLayout::test_rejects_nonpositive_layouts PASSED
 ```
 ````
 
