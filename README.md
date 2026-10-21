@@ -26,8 +26,8 @@
 > Latents is in an early stage of development and is not yet stable.
 > The API is subject to frequent change.
 
-Latents provides PyTorch tools for discovering, interpreting, and simulating
-low-dimensional structure in multivariate data using linear probabilistic models.
+Latents provides PyTorch tools to discover, interpret, and simulate low-dimensional
+structure in data with linear probabilistic models.
 
 The current public model is group factor analysis (GFA), a Bayesian method for
 dimensionality reduction that learns variation within and across related groups of

@@ -9,14 +9,15 @@
    :gutter: 3
 
    .. grid-item::
-      :columns: 12 12 7 7
+      :columns: 12 12 6 6
 
-      .. rubric:: A Python library for latent variable modeling and dimensionality reduction
+      .. rubric:: Latent variable modeling and dimensionality reduction
 
-      with an emphasis on linear, probabilistic methods.
+      PyTorch tools to discover, interpret, and simulate low-dimensional structure in
+      data with linear probabilistic models.
 
    .. grid-item::
-      :columns: 12 12 5 5
+      :columns: 12 12 6 6
       :class: hero-artwork
 
       .. image:: _static/latents-hero.webp
@@ -35,23 +36,24 @@
 
    .. grid-item::
 
-      **Sample & fit**
+      **From data to structure**
 
-      Generative models with explicit distributions support both simulation and
-      inference.
-
-   .. grid-item::
-
-      **Structure follows theory**
-
-      Methods compose from core mathematical building blocks: state models, observation
-      models, and priors.
+      Fit probabilistic models to identify low-dimensional patterns in data, quantify
+      uncertainty, and support interpretation and prediction.
 
    .. grid-item::
 
-      **Canonical**
+      **From models to data**
 
-      Authoritative implementations — no more cobbling together research code.
+      Simulate data with known underlying structure to test assumptions and validate
+      analyses.
+
+   .. grid-item::
+
+      **Built to compose**
+
+      Analyze data with ready-to-use models, or build custom PyTorch workflows from
+      modular probabilistic components.
 ```
 
 ```{eval-rst}
