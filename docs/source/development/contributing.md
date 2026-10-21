@@ -82,15 +82,6 @@ Automated checks and maintainer review must complete before a change can be merg
 {ref}`code-checks-and-linting`, {doc}`testing and scientific validation <testing>`, and
 {doc}`documentation <documentation>` for the corresponding local checks.
 
-### Artificial intelligence-assisted review
-
-External pull requests receive an automated initial review covering code quality,
-potential bugs, performance, security, and test coverage. A human maintainer also
-reviews each change.
-
-You can mention `@claude` in any issue or pull-request comment to ask questions or
-request assistance.
-
 ### Changelog
 
 We maintain a [CHANGELOG.md](https://github.com/egokcen/latents/blob/main/CHANGELOG.md) following

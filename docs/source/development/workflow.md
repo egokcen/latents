@@ -128,3 +128,20 @@ Before opening a pull request, run the relevant commands above and review the
 Continuous integration runs pre-commit, tests across the supported Python versions,
 and a warning-as-error documentation build. See {doc}`Contributing <contributing>` for
 review and changelog expectations.
+
+## AI-assisted development
+
+Artificial intelligence (AI) tools are optional for contributors. The repository
+includes shared instructions and reusable skills for contributors who choose to use
+them:
+
+- `AGENTS.md` provides concise repository-wide guidance. `CLAUDE.md` imports the same
+  instructions for Claude Code.
+- `.agents/skills/` contains task-specific guidance shared across supported agent
+  hosts.
+- `.claude/` and `.codex/` contain the minimal configuration needed to connect each
+  host to the shared instructions and skills.
+
+The developer guide remains the source of truth for durable project policies. Agent
+instructions point to the relevant guide rather than maintaining a separate copy of
+the same guidance.
