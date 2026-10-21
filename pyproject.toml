@@ -13,7 +13,6 @@ authors = [{ name = "Evren Gokcen", email = "egokcen@cmu.edu" }]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -21,20 +20,22 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Mathematics",
 ]
 keywords = [
     "dimensionality reduction",
-    "latent variable model",
-    "latent variables",
-    "latents",
+    "latent variable models",
+    "probabilistic modeling",
+    "factor analysis",
     "group factor analysis",
     "GFA",
-    "delayed latents across groups",
-    "DLAG",
+    "Bayesian inference",
+    "variational inference",
+    "PyTorch",
 ]
 dependencies = [
     "numpy",
-    "scipy",
     "matplotlib",
     "safetensors",
     "torch>=2.14",
@@ -57,6 +58,7 @@ test = [
     "pytest",
     "pytest-cov",
     "coverage[toml]",
+    "scipy",
 ]
 doc = [
     "autodocsumm",
@@ -76,6 +78,7 @@ benchmark = [
     "joblib",
     "pandas",
     "psutil",
+    "scipy",
 ]
 
 [tool.uv.dependency-groups]

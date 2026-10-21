@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   prediction, callback, and plotting namespaces
 - Rewrote the GFA examples to cover simulation, fitting, posterior uncertainty, and
   reproducible persistence workflows through the public PyTorch API
+- Reduced the runtime dependency set by moving SciPy to the test and benchmark
+  environments
 - Added PyTorch 2.14 or newer as a runtime dependency
 - Raised the minimum supported Python version from 3.10 to 3.11.5
 

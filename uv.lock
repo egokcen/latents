@@ -715,7 +715,6 @@ dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "safetensors" },
-    { name = "scipy" },
     { name = "torch" },
     { name = "tqdm" },
 ]
@@ -725,6 +724,7 @@ benchmark = [
     { name = "joblib" },
     { name = "pandas" },
     { name = "psutil" },
+    { name = "scipy" },
 ]
 dev = [
     { name = "pre-commit" },
@@ -748,6 +748,7 @@ test = [
     { name = "coverage" },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "scipy" },
 ]
 
 [package.metadata]
@@ -755,7 +756,6 @@ requires-dist = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "safetensors" },
-    { name = "scipy" },
     { name = "torch", specifier = ">=2.14" },
     { name = "tqdm" },
 ]
@@ -765,6 +765,7 @@ benchmark = [
     { name = "joblib" },
     { name = "pandas" },
     { name = "psutil" },
+    { name = "scipy" },
 ]
 dev = [
     { name = "pre-commit" },
@@ -788,6 +789,7 @@ test = [
     { name = "coverage", extras = ["toml"] },
     { name = "pytest" },
     { name = "pytest-cov" },
+    { name = "scipy" },
 ]
 
 [[package]]
