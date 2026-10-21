@@ -1,14 +1,13 @@
-name: Benchmark Request
-description: Suggest a set of benchmarks for the methods in latents
-title: "[BENCH] "
+name: Benchmark request
+description: Propose a benchmark for a Latents method
 labels: [benchmark, needs-triage]
 
 body:
   - type: checkboxes
     id: benchmark-type
     attributes:
-      label: Benchmark Type
-      description: Please check what type of benchmark you would like to propose.
+      label: Benchmark type
+      description: Select each type of benchmark that applies.
       options:
         - label: Runtime
         - label: Statistical performance
@@ -19,18 +18,18 @@ body:
   - type: textarea
     id: method-list
     attributes:
-      label: Applicable Methods
+      label: Relevant methods
       description: >
-        Please list the methods in latents applicable to the benchmark.
+        List the Latents methods to which the benchmark would apply.
     validations:
       required: true
 
   - type: textarea
     id: benchmark-description
     attributes:
-      label: Benchmark Description
+      label: Benchmark description
       description: >
-        Please describe the benchmark, and why it is important for the applicable
+        Describe the benchmark and why it would be informative for the relevant
         methods.
     validations:
       required: true

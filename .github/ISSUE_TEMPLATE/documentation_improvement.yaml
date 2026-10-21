@@ -1,35 +1,46 @@
-name: Documentation Improvement
-description: Report incorrect or missing documentation
-title: "[DOC] "
+name: Documentation improvement
+description: Report incorrect or missing documentation, or request new learning material
 labels: [documentation, needs-triage]
 
 body:
+  - type: dropdown
+    id: request-type
+    attributes:
+      label: Request type
+      description: What kind of documentation change would help?
+      options:
+        - Correct inaccurate or unclear content
+        - Add missing reference material or explanation
+        - Add a tutorial or example
+        - Other
+    validations:
+      required: true
+
   - type: textarea
     id: doc-location
     attributes:
-      label: Location of the documentation
+      label: Documentation location
       description: >
-        Please provide the location of the documentation, e.g.
-        "latents.mdlag.simulation.simulate" or the URL of the documentation.
+        Provide the relevant page URL, or a Python object such as
+        `latents.gfa.GFAModel.fit`. For new material, suggest where readers might
+        expect to find it.
     validations:
       required: true
 
   - type: textarea
     id: doc-problem
     attributes:
-      label: Documentation problem
+      label: Documentation need
       description: >
-        Please provide a description of what documentation you believe needs to be fixed
-        or improved.
+        Describe what is incorrect, unclear, or missing and who would benefit from the
+        change.
     validations:
       required: true
 
   - type: textarea
-    id: suggested-fix
+    id: suggested-improvement
     attributes:
-      label: Suggested fix for documentation
+      label: Suggested improvement
       description: >
-        Please explain the suggested fix and **why** it's better than the existing
-        documentation.
-    validations:
-      required: true
+        If you have a particular revision, tutorial outline, or example in mind,
+        describe it here.
