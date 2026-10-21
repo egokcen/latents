@@ -33,6 +33,19 @@ jobs:
       - name: Run pre-commit
         uses: pre-commit/action@v3.0.1
 
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime
+
   test:
     name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
