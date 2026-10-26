@@ -376,19 +376,9 @@ def update_ard_posterior(
         msg = "loading_posterior and observation_prior must be on the same device."
         raise ValueError(msg)
 
-    # The diagonal of each loading-row second moment is E[c_dj^2]. Sum those
-    # values over observation rows within each group.
+    # E[c_dj^2] summed over loading rows within each group:
     # (observation_dim, latent_dim) -> (n_groups, latent_dim)
-    loading_second_moment = loading_posterior.second_moment.diagonal(
-        dim1=-2,
-        dim2=-1,
-    )
-    group_loading_energy = torch.stack(
-        tuple(
-            loading_second_moment[group_slice].sum(dim=0)
-            for group_slice in loading_posterior.group_layout.slices
-        )
-    )
+    group_loading_energy = loading_posterior.expected_column_squared_norm
 
     # Every active ARD variable governs one coefficient per observation row in
     # its group, contributing one half to the conjugate Gamma shape.
@@ -1029,16 +1019,13 @@ def gfa_elbo(
         dim=0,
     )
     observation_mask = loading_posterior.observation_loading_mask
-    loading_second_moment_diagonal = loading_posterior.second_moment.diagonal(
-        dim1=-2,
-        dim2=-1,
-    )
+    loading_expected_square = loading_posterior.expected_square
 
     # The loading contribution is E_q[log p(C | alpha) - log q(C)], or the
     # negative conditional loading KL averaged over q(alpha). The random ARD
     # precision prevents representing this term as one fixed-distribution KL.
-    # loading factor and second moment: (observation_dim, latent_dim, latent_dim)
-    # -> diagonal statistics: (observation_dim, latent_dim)
+    # loading factor: (observation_dim, latent_dim, latent_dim), expected square:
+    # (observation_dim, latent_dim) -> row-wise scalar statistics
     # The dense masked factor has zero inactive diagonals and is singular in the
     # full latent space. Replacing only those diagonals with one yields a neutral
     # log contribution while retaining fixed shapes and finite derivatives.
@@ -1059,8 +1046,8 @@ def gfa_elbo(
     ).sum(dim=-1)
     loading_expected_quadratic = torch.where(
         observation_mask,
-        observation_ard_mean * loading_second_moment_diagonal,
-        torch.zeros_like(loading_second_moment_diagonal),
+        observation_ard_mean * loading_expected_square,
+        torch.zeros_like(loading_expected_square),
     ).sum(dim=-1)
     # Each row-wise statistic has shape (observation_dim,); summing produces the
     # scalar loading contribution to the ELBO.

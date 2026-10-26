@@ -250,6 +250,20 @@ class GaussianLoadingPosterior:
         return self.mean + deviation
 
     @property
+    def expected_square(self) -> torch.Tensor:
+        """Elementwise expected square of each loading coefficient.
+
+        The returned tensor has shape `(observation_dim, latent_dim)`.
+        """
+        # For a covariance factor L, diag(L L^T) is the squared norm of each row.
+        # Computing the norms directly avoids a temporary with shape
+        # (observation_dim, latent_dim, latent_dim).
+        covariance_diagonal = torch.linalg.vector_norm(
+            self.covariance_factor, dim=-1
+        ).square()
+        return self.mean.square() + covariance_diagonal
+
+    @property
     def posterior_mean_column_squared_norm(self) -> torch.Tensor:
         """Squared norm of each groupwise loading posterior-mean column.
 
@@ -270,14 +284,10 @@ class GaussianLoadingPosterior:
         The expectation includes posterior-mean and covariance contributions. The
         returned tensor has shape `(n_groups, latent_dim)`.
         """
-        # For a covariance factor L, diag(L L^T) is the rowwise sum of L squared.
-        # Computing only this diagonal avoids materializing every covariance matrix.
-        rowwise_expected_square = (
-            self.mean.square() + self.covariance_factor.square().sum(dim=-1)
-        )
+        expected_square = self.expected_square
         return torch.stack(
             tuple(
-                rowwise_expected_square[group_slice].sum(dim=0)
+                expected_square[group_slice].sum(dim=0)
                 for group_slice in self.group_layout.slices
             )
         )

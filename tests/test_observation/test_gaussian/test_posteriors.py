@@ -233,6 +233,14 @@ class TestGaussianLoadingPosterior:
             expected,
         )
 
+    def test_expected_square_matches_second_moment_diagonal(self) -> None:
+        """Expected squares equal the diagonal of each outer second moment."""
+        posterior = _make_loading_posterior()
+
+        expected = posterior.second_moment.diagonal(dim1=-2, dim2=-1)
+
+        torch.testing.assert_close(posterior.expected_square, expected)
+
     def test_expected_column_squared_norm_includes_covariance(self) -> None:
         """Expected column norms include loading uncertainty within each group."""
         posterior = _make_loading_posterior()
@@ -323,6 +331,7 @@ class TestGaussianLoadingPosterior:
             posterior.covariance_factor,
             posterior.covariance,
             posterior.second_moment,
+            posterior.expected_square,
             posterior.posterior_mean_column_squared_norm,
             posterior.expected_column_squared_norm,
         ):
