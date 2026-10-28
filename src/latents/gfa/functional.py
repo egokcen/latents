@@ -530,24 +530,32 @@ def _expected_reconstruction_error(
 
     # Decompose Var(c_d^T x_n) into positive covariance contributions. This
     # avoids subtracting the squared mean projection from its second moment.
-    # loading second moments: (observation_dim, latent_dim, latent_dim),
-    # shared latent covariance: (latent_dim, latent_dim) -> (observation_dim,)
     latent_covariance = (
         latent_posterior.covariance_cholesky @ latent_posterior.covariance_cholesky.mT
     )
     latent_mean_outer_sum = latent_posterior.mean.mT @ latent_posterior.mean
-    projection_variance = latent_posterior.n_samples * torch.einsum(
-        "dij,ij->d",
-        loading_posterior.second_moment,
-        latent_covariance,
+
+    # Loading means: (observation_dim, latent_dim), latent covariance:
+    # (latent_dim, latent_dim) -> (observation_dim,)
+    loading_mean_variance = latent_posterior.n_samples * (
+        (loading_posterior.mean @ latent_covariance) * loading_posterior.mean
+    ).sum(dim=-1)
+
+    # The covariance contribution is tr(L L^T A) = sum(L * (A L)), where L is
+    # each loading covariance factor and A is the summed latent second moment.
+    # This form avoids constructing loading covariance and second-moment tensors.
+    # A: (latent_dim, latent_dim), L: (observation_dim, latent_dim, latent_dim)
+    # -> (observation_dim,)
+    summed_latent_second_moment = (
+        latent_posterior.n_samples * latent_covariance + latent_mean_outer_sum
     )
-    # Loading covariance: (observation_dim, latent_dim, latent_dim), summed
-    # latent mean outer products: (latent_dim, latent_dim) -> (observation_dim,)
-    projection_variance = projection_variance + torch.einsum(
-        "dij,ij->d",
-        loading_posterior.covariance,
-        latent_mean_outer_sum,
+    covariance_weighted_factor = (
+        summed_latent_second_moment @ loading_posterior.covariance_factor
     )
+    loading_covariance_variance = (
+        loading_posterior.covariance_factor * covariance_weighted_factor
+    ).sum(dim=(-2, -1))
+    projection_variance = loading_mean_variance + loading_covariance_variance
 
     return (
         mean_residual.square().sum(dim=0)
