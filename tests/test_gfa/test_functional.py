@@ -10,7 +10,6 @@ from latents.data import GroupLayout
 from latents.distributions import DiagonalGaussianPosterior, GammaPosterior
 from latents.gfa.fitting.variational import GFAVariationalState
 from latents.gfa.functional import (
-    _apply_minimum_private_variance,
     gfa_cavi_step,
     gfa_elbo,
     infer_latent_posterior,
@@ -460,19 +459,6 @@ def _noise_precision_update_for_gradcheck(
         observation_prior,
     )
     return posterior.shape, posterior.rate
-
-
-def _minimum_private_variance_for_gradcheck(
-    shape: torch.Tensor,
-    rate: torch.Tensor,
-    minimum_private_variance: torch.Tensor,
-) -> torch.Tensor:
-    """Expose differentiable variance-floor inputs to gradient checking."""
-    posterior = GammaPosterior(shape=shape, rate=rate)
-    return _apply_minimum_private_variance(
-        posterior,
-        minimum_private_variance,
-    ).rate
 
 
 def _gfa_cavi_step_for_gradcheck(observations: torch.Tensor) -> torch.Tensor:
@@ -2154,191 +2140,6 @@ class TestUpdateNoisePrecisionPosteriorValidation:
             update_noise_precision_posterior(**inputs)  # type: ignore[arg-type]
 
 
-class TestApplyMinimumPrivateVariance:
-    """Tests for the private-variance constraint."""
-
-    def test_matches_legacy_mean_precision_cap(self) -> None:
-        """Adjusted rates reproduce elementwise expected-precision capping."""
-        posterior = GammaPosterior(
-            shape=torch.tensor([2.0, 3.0, 4.0], dtype=torch.float64),
-            rate=torch.tensor([4.0, 3.0, 1.0], dtype=torch.float64),
-        )
-        minimum_private_variance = torch.tensor(
-            [1.0, 1.5, 0.5],
-            dtype=torch.float64,
-        )
-
-        bounded = _apply_minimum_private_variance(
-            posterior,
-            minimum_private_variance,
-        )
-
-        expected_mean_precision = torch.minimum(
-            posterior.mean,
-            minimum_private_variance.reciprocal(),
-        )
-        torch.testing.assert_close(bounded.mean, expected_mean_precision)
-        torch.testing.assert_close(
-            bounded.rate,
-            torch.tensor([4.0, 4.5, 2.0], dtype=torch.float64),
-        )
-
-    def test_gradients_follow_active_constraint_branches(self) -> None:
-        """Only each selected rate branch receives its corresponding gradient."""
-        shape = torch.tensor(
-            [2.0, 3.0, 4.0],
-            dtype=torch.float64,
-            requires_grad=True,
-        )
-        rate = torch.tensor(
-            [4.0, 3.0, 1.0],
-            dtype=torch.float64,
-            requires_grad=True,
-        )
-        minimum_private_variance = torch.tensor(
-            [1.0, 1.5, 0.5],
-            dtype=torch.float64,
-            requires_grad=True,
-        )
-
-        bounded = _apply_minimum_private_variance(
-            GammaPosterior(shape=shape, rate=rate),
-            minimum_private_variance,
-        )
-        gradients = torch.autograd.grad(
-            bounded.rate.sum(),
-            (shape, rate, minimum_private_variance),
-        )
-
-        # The first entry is unconstrained and preserves its original rate.
-        # The other entries use shape * minimum_private_variance.
-        torch.testing.assert_close(
-            gradients[0],
-            torch.tensor([0.0, 1.5, 0.5], dtype=torch.float64),
-        )
-        torch.testing.assert_close(
-            gradients[1],
-            torch.tensor([1.0, 0.0, 0.0], dtype=torch.float64),
-        )
-        torch.testing.assert_close(
-            gradients[2],
-            torch.tensor([0.0, 3.0, 4.0], dtype=torch.float64),
-        )
-
-    def test_passes_autograd_gradcheck(self) -> None:
-        """The piecewise update has correct derivatives away from its boundary."""
-        inputs = (
-            torch.tensor([2.0, 3.0, 4.0], dtype=torch.float64, requires_grad=True),
-            torch.tensor([4.0, 3.0, 1.0], dtype=torch.float64, requires_grad=True),
-            torch.tensor([1.0, 1.5, 0.5], dtype=torch.float64, requires_grad=True),
-        )
-
-        assert torch.autograd.gradcheck(
-            _minimum_private_variance_for_gradcheck,
-            inputs,
-        )
-
-    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
-        """The constraint preserves the shared input dtype and device."""
-        posterior = GammaPosterior(
-            shape=torch.tensor([2.0, 3.0], dtype=dtype),
-            rate=torch.tensor([4.0, 1.0], dtype=dtype),
-        )
-        bounded = _apply_minimum_private_variance(
-            posterior,
-            torch.tensor([1.0, 0.5], dtype=dtype),
-        )
-
-        assert bounded.shape.dtype == dtype
-        assert bounded.rate.dtype == dtype
-        assert bounded.shape.device.type == "cpu"
-        assert bounded.rate.device.type == "cpu"
-
-    def test_does_not_mutate_inputs(self) -> None:
-        """The constraint leaves the source posterior and bound unchanged."""
-        posterior = GammaPosterior(
-            shape=torch.tensor([2.0, 3.0], dtype=torch.float64),
-            rate=torch.tensor([4.0, 1.0], dtype=torch.float64),
-        )
-        minimum_private_variance = torch.tensor([1.0, 0.5], dtype=torch.float64)
-        original_shape = posterior.shape.clone()
-        original_rate = posterior.rate.clone()
-        original_bound = minimum_private_variance.clone()
-
-        _apply_minimum_private_variance(posterior, minimum_private_variance)
-
-        torch.testing.assert_close(posterior.shape, original_shape)
-        torch.testing.assert_close(posterior.rate, original_rate)
-        torch.testing.assert_close(minimum_private_variance, original_bound)
-
-
-class TestApplyMinimumPrivateVarianceValidation:
-    """Tests for private-variance-constraint input validation."""
-
-    def test_rejects_invalid_posterior_type(self) -> None:
-        """The noise posterior must use the shared Gamma representation."""
-        with pytest.raises(TypeError, match="must be a GammaPosterior"):
-            _apply_minimum_private_variance(
-                object(),  # type: ignore[arg-type]
-                torch.ones(2),
-            )
-
-    def test_rejects_nonvector_posterior(self) -> None:
-        """The noise posterior must have one entry per observed dimension."""
-        posterior = GammaPosterior(shape=torch.ones(2, 2), rate=torch.ones(2, 2))
-
-        with pytest.raises(ValueError, match=r"shape \(observation_dim,\)"):
-            _apply_minimum_private_variance(posterior, torch.ones(2, 2))
-
-    @pytest.mark.parametrize(
-        "minimum_private_variance",
-        [object(), torch.ones(2, dtype=torch.int64)],
-    )
-    def test_rejects_invalid_bound_type(
-        self,
-        minimum_private_variance: object,
-    ) -> None:
-        """The lower bound must be a floating-point tensor."""
-        posterior = GammaPosterior(shape=torch.ones(2), rate=torch.ones(2))
-
-        with pytest.raises(TypeError, match="minimum_private_variance must be a"):
-            _apply_minimum_private_variance(
-                posterior,
-                minimum_private_variance,  # type: ignore[arg-type]
-            )
-
-    def test_rejects_mismatched_shape(self) -> None:
-        """The posterior and lower bound must have identical shapes."""
-        posterior = GammaPosterior(shape=torch.ones(2), rate=torch.ones(2))
-
-        with pytest.raises(ValueError, match="identical shapes"):
-            _apply_minimum_private_variance(posterior, torch.ones(3))
-
-    def test_rejects_mismatched_dtype(self) -> None:
-        """The posterior and lower bound must have identical dtypes."""
-        posterior = GammaPosterior(
-            shape=torch.ones(2, dtype=torch.float64),
-            rate=torch.ones(2, dtype=torch.float64),
-        )
-
-        with pytest.raises(ValueError, match="identical dtypes"):
-            _apply_minimum_private_variance(
-                posterior,
-                torch.ones(2, dtype=torch.float32),
-            )
-
-    def test_rejects_mismatched_device(self) -> None:
-        """The posterior and lower bound must reside on one device."""
-        posterior = GammaPosterior(
-            shape=torch.ones(2, device="meta"),
-            rate=torch.ones(2, device="meta"),
-        )
-
-        with pytest.raises(ValueError, match="same device"):
-            _apply_minimum_private_variance(posterior, torch.ones(2))
-
-
 class TestGFACAVIStep:
     """Tests for one complete group factor analysis update cycle."""
 
@@ -2420,9 +2221,11 @@ class TestGFACAVIStep:
         minimum_private_variance = (
             2 * unconstrained_noise.rate / unconstrained_noise.shape
         )
-        expected_noise_posterior = _apply_minimum_private_variance(
-            unconstrained_noise,
-            minimum_private_variance,
+        # Doubling the current private variance activates the bound in every
+        # dimension, so each expected rate is shape * minimum variance.
+        expected_noise_posterior = GammaPosterior(
+            shape=unconstrained_noise.shape,
+            rate=unconstrained_noise.shape * minimum_private_variance,
         )
         expected_observation_posterior = replace(
             unconstrained_variational_state.observation_posterior,
@@ -2589,6 +2392,57 @@ class TestGFACAVIStepValidation:
 
         with pytest.raises(TypeError, match=match):
             gfa_cavi_step(**inputs)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "minimum_private_variance",
+        [object(), torch.ones(5, dtype=torch.int64)],
+    )
+    def test_rejects_invalid_private_variance_bound_type(
+        self,
+        minimum_private_variance: object,
+    ) -> None:
+        """The optional private-variance bound must be a floating-point tensor."""
+        with pytest.raises(TypeError, match="minimum_private_variance must be a"):
+            gfa_cavi_step(
+                _make_observations(),
+                _make_variational_state(),
+                _make_observation_prior(),
+                minimum_private_variance=minimum_private_variance,  # type: ignore[arg-type]
+            )
+
+    def test_rejects_mismatched_private_variance_bound_shape(self) -> None:
+        """The bound must provide one entry per observed dimension."""
+        with pytest.raises(ValueError, match=r"shape \(observation_dim,\)"):
+            gfa_cavi_step(
+                _make_observations(),
+                _make_variational_state(),
+                _make_observation_prior(),
+                minimum_private_variance=torch.ones(4, dtype=torch.float64),
+            )
+
+    def test_rejects_mismatched_private_variance_bound_dtype(self) -> None:
+        """The bound and variational state must share one dtype."""
+        with pytest.raises(ValueError, match="identical dtypes"):
+            gfa_cavi_step(
+                _make_observations(),
+                _make_variational_state(),
+                _make_observation_prior(),
+                minimum_private_variance=torch.ones(5, dtype=torch.float32),
+            )
+
+    def test_rejects_mismatched_private_variance_bound_device(self) -> None:
+        """The bound and variational state must reside on one device."""
+        with pytest.raises(ValueError, match="same device"):
+            gfa_cavi_step(
+                _make_observations(),
+                _make_variational_state(),
+                _make_observation_prior(),
+                minimum_private_variance=torch.ones(
+                    5,
+                    dtype=torch.float64,
+                    device="meta",
+                ),
+            )
 
 
 class TestGFAELBO:

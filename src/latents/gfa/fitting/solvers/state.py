@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass
+from typing import Literal
 
 import torch
 
@@ -22,27 +23,37 @@ class GFACAVIConfiguration:
     minimum_private_variance_fraction : float
         Fraction of each marginal sample variance used as a private-variance
         bound. Must lie strictly between zero and one.
+    execution : {"eager", "compiled"}, default "eager"
+        Numerical execution mode used for each complete CAVI iteration.
 
     Raises
     ------
     TypeError
-        If a setting is not a float.
+        If a setting has an incompatible type.
     ValueError
-        If a setting falls outside its documented finite range.
+        If a setting falls outside its documented choices or finite ranges.
 
     Notes
     -----
     `max_iterations` is omitted because it limits execution rather than changing
     the coordinate updates. During continuation, `max_iterations` is the total
     iteration limit for the combined run and must exceed the number already
-    completed.
+    completed. The execution mode is retained because compilation can change
+    floating-point evaluation order and therefore the subsequent trajectory.
     """
 
     relative_tolerance: float
     absolute_tolerance: float
     minimum_private_variance_fraction: float
+    execution: Literal["eager", "compiled"] = "eager"
 
     def __post_init__(self) -> None:
+        if not isinstance(self.execution, str):
+            msg = "execution must be a string."
+            raise TypeError(msg)
+        if self.execution not in ("eager", "compiled"):
+            msg = 'execution must be either "eager" or "compiled".'
+            raise ValueError(msg)
         for name in (
             "relative_tolerance",
             "absolute_tolerance",

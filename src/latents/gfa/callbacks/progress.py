@@ -50,7 +50,7 @@ class ProgressCallback(GFACAVICallback):
     def on_fit_start(self, context: GFACAVICallbackContext) -> None:
         """Create a progress bar at the current completed iteration."""
         self._close()
-        completed_iterations = context.solver_state.status.completed_iterations
+        completed_iterations = context.status.completed_iterations
         self._completed_iterations = completed_iterations
         self._progress_bar = tqdm(
             total=context.max_iterations,
@@ -78,7 +78,7 @@ class ProgressCallback(GFACAVICallback):
         """Advance to the completed iteration in `context`."""
         if self._progress_bar is None:
             return
-        completed_iterations = context.solver_state.status.completed_iterations
+        completed_iterations = context.status.completed_iterations
         increment = completed_iterations - self._completed_iterations
         if increment > 0:
             self._progress_bar.update(increment)
@@ -89,9 +89,8 @@ class ProgressCallback(GFACAVICallback):
         """Display the current objective and convergence scale."""
         if self._progress_bar is None:
             return
-        solver_state = context.solver_state
-        completed_iterations = solver_state.status.completed_iterations
-        history = solver_state.history.elbo
+        completed_iterations = context.status.completed_iterations
+        history = context.history.elbo
         current_elbo = history[-1].item()
         postfix = {"ELBO": f"{current_elbo:.2e}"}
 
@@ -100,10 +99,10 @@ class ProgressCallback(GFACAVICallback):
         else:
             previous_elbo = history[-2].item()
             change = current_elbo - previous_elbo
-            configuration = solver_state.configuration
+            configuration = context.configuration
             tolerance = configuration.absolute_tolerance + (
                 configuration.relative_tolerance
-                * abs(previous_elbo - solver_state.convergence_baseline)
+                * abs(previous_elbo - context.convergence_baseline)
             )
             postfix["Δ"] = f"{change:.2e}"
             postfix["tol"] = f"{tolerance:.2e}"

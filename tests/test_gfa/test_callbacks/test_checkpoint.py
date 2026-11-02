@@ -78,7 +78,7 @@ class _InterruptAfterFirstIteration(GFACAVICallback):
 
     def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
         """Interrupt after the first iteration becomes available."""
-        if context.solver_state.status.completed_iterations == 1:
+        if context.status.completed_iterations == 1:
             raise KeyboardInterrupt
 
 

@@ -43,6 +43,7 @@ _CHECKPOINT_REQUIRED_METADATA_KEYS = frozenset(
         "relative_tolerance",
         "absolute_tolerance",
         "minimum_private_variance_fraction",
+        "execution",
     }
 )
 _CHECKPOINT_TENSOR_KEYS = frozenset(
@@ -153,6 +154,7 @@ def save_gfa_cavi_checkpoint(
         "minimum_private_variance_fraction": repr(
             configuration.minimum_private_variance_fraction
         ),
+        "execution": configuration.execution,
     }
     atomic_save_file(_checkpoint_tensors(prior, solver_state), path, metadata)
 
@@ -222,6 +224,7 @@ def _parse_checkpoint_metadata(
             minimum_private_variance_fraction=float(
                 metadata["minimum_private_variance_fraction"]
             ),
+            execution=metadata["execution"],
         )
     except (TypeError, ValueError) as error:
         msg = "GFA CAVI checkpoint metadata is invalid."

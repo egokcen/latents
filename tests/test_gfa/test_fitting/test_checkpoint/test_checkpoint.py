@@ -200,6 +200,26 @@ class TestGFACAVICheckpointSerialization:
 
         assert loaded.solver_state.status == checkpoint.solver_state.status
 
+    def test_round_trips_compiled_execution(self, tmp_path: Path) -> None:
+        """Persistence retains the numerical execution mode."""
+        checkpoint = _make_checkpoint()
+        checkpoint = replace(
+            checkpoint,
+            solver_state=replace(
+                checkpoint.solver_state,
+                configuration=replace(
+                    checkpoint.solver_state.configuration,
+                    execution="compiled",
+                ),
+            ),
+        )
+        path = tmp_path / "checkpoint.safetensors"
+
+        checkpoint.save(path)
+        loaded = GFACAVICheckpoint.load(path)
+
+        assert loaded.solver_state.configuration.execution == "compiled"
+
     def test_round_trips_noncontiguous_tensor(self, tmp_path: Path) -> None:
         """Saving normalizes a strided tensor without changing its values."""
         checkpoint = _make_checkpoint()
@@ -300,6 +320,7 @@ class TestGFACAVICheckpointSerializationValidation:
             ("format", "latents.gfa.model", "not a Latents GFA CAVI checkpoint"),
             ("schema_version", "2", "schema version"),
             ("completed_iterations", "two", "metadata is invalid"),
+            ("execution", "optimized", "metadata is invalid"),
         ],
     )
     def test_rejects_invalid_metadata(
@@ -320,7 +341,7 @@ class TestGFACAVICheckpointSerializationValidation:
             GFACAVICheckpoint.load(path)
 
     def test_rejects_missing_metadata(self, tmp_path: Path) -> None:
-        """Loading rejects a checkpoint missing required execution metadata."""
+        """Loading rejects a checkpoint missing required solver metadata."""
         path = tmp_path / "checkpoint.safetensors"
         _make_checkpoint().save(path)
         tensors, metadata = _read_artifact(path)

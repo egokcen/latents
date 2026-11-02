@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import replace
+from functools import partial
 
 import pytest
 import torch
@@ -29,6 +30,11 @@ def _make_solver_state(
     )
 
 
+def _return_solver_state(solver_state: GFACAVISolverState) -> GFACAVISolverState:
+    """Return a supplied solver state from a test callback factory."""
+    return solver_state
+
+
 def _make_context(
     solver_state: GFACAVISolverState,
     prior: BayesianGaussianObservationPrior,
@@ -36,8 +42,12 @@ def _make_context(
     """Construct a callback context around an existing solver state."""
     return GFACAVICallbackContext(
         observation_prior=prior,
-        solver_state=solver_state,
+        history=solver_state.history,
+        status=solver_state.status,
+        configuration=solver_state.configuration,
+        convergence_baseline=solver_state.convergence_baseline,
         max_iterations=10,
+        _solver_state_factory=partial(_return_solver_state, solver_state),
     )
 
 
@@ -57,7 +67,7 @@ class _InterruptAfterFirstIteration(GFACAVICallback):
 
     def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
         """Interrupt after the first iteration becomes available."""
-        if context.solver_state.status.completed_iterations == 1:
+        if context.status.completed_iterations == 1:
             raise KeyboardInterrupt
 
 

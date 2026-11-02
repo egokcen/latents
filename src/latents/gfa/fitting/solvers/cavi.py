@@ -3,6 +3,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Literal
 
 import torch
@@ -12,6 +13,13 @@ from latents.gfa.callbacks.base import (
     GFACAVICallbackContext,
     _invoke_callbacks,
 )
+from latents.gfa.fitting._variational_objective import variational_elbo
+from latents.gfa.fitting._variational_parameters import (
+    GFAVariationalParameters,
+    extract_variational_parameters,
+    reconstruct_variational_state,
+)
+from latents.gfa.fitting._variational_updates import cavi_parameter_step
 from latents.gfa.fitting.initialization import initialize_gfa_variational_state
 from latents.gfa.fitting.result import GFAFitHistory, GFAFitStatus
 from latents.gfa.fitting.solvers.state import (
@@ -19,10 +27,55 @@ from latents.gfa.fitting.solvers.state import (
     GFACAVISolverState,
 )
 from latents.gfa.fitting.variational import GFAVariationalState
-from latents.gfa.functional import gfa_cavi_step, gfa_elbo
+from latents.gfa.functional import gfa_elbo
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 _ROUNDOFF_MULTIPLIER = 10.0
+
+
+def _cavi_step_and_elbo(
+    observations: torch.Tensor,
+    parameters: GFAVariationalParameters,
+    *,
+    prior_ard_shape: torch.Tensor,
+    prior_ard_rate: torch.Tensor,
+    prior_offset_precision: torch.Tensor,
+    prior_noise_precision_shape: torch.Tensor,
+    prior_noise_precision_rate: torch.Tensor,
+    group_dims: tuple[int, ...],
+    loading_mask: torch.Tensor | None,
+    minimum_private_variance: torch.Tensor,
+) -> tuple[GFAVariationalParameters, torch.Tensor]:
+    """Perform one CAVI update and evaluate its evidence lower bound.
+
+    This pure tensor calculation is the shared eager and compiled execution
+    boundary. Solver control flow, convergence checks, and callbacks remain
+    outside it.
+    """
+    next_parameters = cavi_parameter_step(
+        observations,
+        parameters,
+        prior_ard_shape=prior_ard_shape,
+        prior_ard_rate=prior_ard_rate,
+        prior_offset_precision=prior_offset_precision,
+        prior_noise_precision_shape=prior_noise_precision_shape,
+        prior_noise_precision_rate=prior_noise_precision_rate,
+        group_dims=group_dims,
+        loading_mask=loading_mask,
+        minimum_private_variance=minimum_private_variance,
+    )
+    next_elbo = variational_elbo(
+        observations,
+        next_parameters,
+        prior_ard_shape=prior_ard_shape,
+        prior_ard_rate=prior_ard_rate,
+        prior_offset_precision=prior_offset_precision,
+        prior_noise_precision_shape=prior_noise_precision_shape,
+        prior_noise_precision_rate=prior_noise_precision_rate,
+        group_dims=group_dims,
+        loading_mask=loading_mask,
+    )
+    return next_parameters, next_elbo
 
 
 def _convergence_status(
@@ -50,36 +103,69 @@ def _convergence_status(
 
 
 def _make_solver_state(
-    variational_state: GFAVariationalState,
-    history: torch.Tensor,
+    parameters: GFAVariationalParameters,
+    history: GFAFitHistory,
+    status: GFAFitStatus,
     *,
-    completed_iterations: int,
-    stop_reason: Literal["interrupted", "converged", "max_iterations"] | None,
-    elbo_decreased: bool,
-    private_variance_floor_applied: bool,
+    observation_prior: BayesianGaussianObservationPrior,
     convergence_baseline: float,
     minimum_private_variance: torch.Tensor,
     configuration: GFACAVIConfiguration,
 ) -> GFACAVISolverState:
-    """Construct solver state after initialization or a complete iteration."""
+    """Reconstruct typed solver state for a return value or callback."""
+    variational_state = reconstruct_variational_state(
+        parameters,
+        group_layout=observation_prior.group_layout,
+        loading_mask=observation_prior.loading_mask,
+    )
     return GFACAVISolverState(
         variational_state=variational_state,
-        history=GFAFitHistory(elbo=history[: completed_iterations + 1]),
-        status=GFAFitStatus(
-            completed_iterations=completed_iterations,
-            stop_reason=stop_reason,
-            elbo_decreased=elbo_decreased,
-            private_variance_floor_applied=private_variance_floor_applied,
-        ),
+        history=history,
+        status=status,
         convergence_baseline=convergence_baseline,
         minimum_private_variance=minimum_private_variance,
         configuration=configuration,
     )
 
 
+def _make_callback_context(
+    observation_prior: BayesianGaussianObservationPrior,
+    parameters: GFAVariationalParameters,
+    history: GFAFitHistory,
+    status: GFAFitStatus,
+    *,
+    convergence_baseline: float,
+    minimum_private_variance: torch.Tensor,
+    configuration: GFACAVIConfiguration,
+    max_iterations: int,
+) -> GFACAVICallbackContext:
+    """Expose current progress and provide complete state only when requested."""
+    # Bind the tensors and metadata for this lifecycle event. The complete
+    # posterior objects are reconstructed only if a callback requests them.
+    solver_state_factory = partial(
+        _make_solver_state,
+        parameters,
+        history,
+        status,
+        observation_prior=observation_prior,
+        convergence_baseline=convergence_baseline,
+        minimum_private_variance=minimum_private_variance,
+        configuration=configuration,
+    )
+    return GFACAVICallbackContext(
+        observation_prior=observation_prior,
+        history=history,
+        status=status,
+        configuration=configuration,
+        convergence_baseline=convergence_baseline,
+        max_iterations=max_iterations,
+        _solver_state_factory=solver_state_factory,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class CAVI:
-    """Configure eager coordinate ascent variational inference for GFA.
+    """Configure coordinate ascent variational inference for GFA.
 
     Parameters
     ----------
@@ -93,19 +179,28 @@ class CAVI:
         Fraction of each marginal sample variance used as a private-variance
         bound. Must lie strictly between zero and one. The effective bound is
         at least the input dtype's machine epsilon.
+    execution : {"eager", "compiled"}, default "eager"
+        Execution mode for the numerical iteration. Compiled execution uses
+        `torch.compile` and may benefit repeated iterations after its initial
+        compilation cost.
 
     Raises
     ------
     TypeError
-        If the iteration limit is not an integer or a tolerance is not a float.
+        If the iteration limit, tolerances, or execution mode have incompatible
+        types.
     ValueError
-        If settings fall outside their documented finite ranges.
+        If settings fall outside their documented choices or finite ranges.
 
     Notes
     -----
     Group factor analysis (GFA) uses fixed latent dimensionality throughout.
     The solver runs under `torch.no_grad()`. Differentiation through coordinate
     updates remains available through the functional numerical functions.
+
+    Compiled execution covers one numerical iteration and its objective
+    evaluation. Initialization, convergence checks, history, and callbacks
+    remain eager.
 
     The first two iterations establish the convergence baseline. In later iterations,
     the relative tolerance scales with the accumulated improvement since that
@@ -118,6 +213,7 @@ class CAVI:
     relative_tolerance: float = 1e-6
     absolute_tolerance: float = 0.0
     minimum_private_variance_fraction: float = 1e-3
+    execution: Literal["eager", "compiled"] = "eager"
 
     def __post_init__(self) -> None:
         if type(self.max_iterations) is not int:
@@ -136,6 +232,7 @@ class CAVI:
             relative_tolerance=self.relative_tolerance,
             absolute_tolerance=self.absolute_tolerance,
             minimum_private_variance_fraction=self.minimum_private_variance_fraction,
+            execution=self.execution,
         )
 
     @torch.no_grad()
@@ -277,6 +374,11 @@ class CAVI:
                 "loading masks."
             )
             raise ValueError(msg)
+        parameters = extract_variational_parameters(variational_state)
+        loading_mask = observation_prior.loading_mask
+        # Resolve structural sparsity once at the solver boundary. An all-active
+        # model can skip repeated masking inside every numerical iteration.
+        kernel_loading_mask = None if loading_mask.all().item() else loading_mask
         previous_elbo = current_elbo_tensor.item()
         if not math.isfinite(previous_elbo):
             msg = "Starting ELBO must be finite."
@@ -340,52 +442,58 @@ class CAVI:
             )
             first_iteration = resume.status.completed_iterations + 1
 
-        current_solver_state = _make_solver_state(
-            variational_state,
-            history,
+        fit_history = GFAFitHistory(elbo=history[:first_iteration])
+        status = GFAFitStatus(
             completed_iterations=first_iteration - 1,
             stop_reason=None,
             elbo_decreased=elbo_decreased,
             private_variance_floor_applied=bool(floor_reached),
+        )
+        context = _make_callback_context(
+            observation_prior,
+            parameters,
+            fit_history,
+            status,
             convergence_baseline=baseline,
             minimum_private_variance=minimum_private_variance,
             configuration=configuration,
-        )
-        context = GFACAVICallbackContext(
-            observation_prior=observation_prior,
-            solver_state=current_solver_state,
             max_iterations=self.max_iterations,
         )
-
+        step_and_elbo = (
+            _cavi_step_and_elbo
+            if self.execution == "eager"
+            else torch.compile(_cavi_step_and_elbo, fullgraph=True)
+        )
         try:
             _invoke_callbacks(callback_sequence, "on_fit_start", context)
             for completed_iterations in range(first_iteration, self.max_iterations + 1):
-                candidate_variational_state = gfa_cavi_step(
+                next_parameters, next_elbo = step_and_elbo(
                     observations,
-                    variational_state,
-                    observation_prior,
+                    parameters,
+                    prior_ard_shape=observation_prior.ard_shape,
+                    prior_ard_rate=observation_prior.ard_rate,
+                    prior_offset_precision=observation_prior.offset_precision,
+                    prior_noise_precision_shape=(
+                        observation_prior.noise_precision_shape
+                    ),
+                    prior_noise_precision_rate=observation_prior.noise_precision_rate,
+                    group_dims=observation_prior.group_layout.dims,
+                    loading_mask=kernel_loading_mask,
                     minimum_private_variance=minimum_private_variance,
                 )
-                noise_posterior = (
-                    candidate_variational_state.observation_posterior.noise_precision
+                next_floor_reached = floor_reached | torch.any(
+                    next_parameters.noise_precision_rate
+                    <= next_parameters.noise_precision_shape * minimum_private_variance
                 )
-                candidate_floor_reached = floor_reached | torch.any(
-                    noise_posterior.rate
-                    <= noise_posterior.shape * minimum_private_variance
-                )
-                candidate_elbo = gfa_elbo(
-                    observations, candidate_variational_state, observation_prior
-                )
-                current_elbo = candidate_elbo.item()
+                current_elbo = next_elbo.item()
                 if not math.isfinite(current_elbo):
                     msg = f"ELBO is non-finite after iteration {completed_iterations}."
                     raise FloatingPointError(msg)
 
                 # Make the completed iteration visible only after all numerical
                 # checks have passed. An interruption earlier retains the prior one.
-                variational_state = candidate_variational_state
-                history[completed_iterations] = candidate_elbo
-                floor_reached = candidate_floor_reached
+                history[completed_iterations] = next_elbo
+                floor_reached = next_floor_reached
                 converged, decreased = _convergence_status(
                     current_elbo,
                     previous_elbo,
@@ -408,37 +516,43 @@ class CAVI:
                     stop_reason = None
                 previous_elbo = current_elbo
 
-                current_solver_state = _make_solver_state(
-                    variational_state,
-                    history,
+                next_history = GFAFitHistory(elbo=history[: completed_iterations + 1])
+                next_status = GFAFitStatus(
                     completed_iterations=completed_iterations,
                     stop_reason=stop_reason,
                     elbo_decreased=elbo_decreased,
                     private_variance_floor_applied=bool(floor_reached),
+                )
+                next_context = _make_callback_context(
+                    observation_prior,
+                    next_parameters,
+                    next_history,
+                    next_status,
                     convergence_baseline=baseline,
                     minimum_private_variance=minimum_private_variance,
                     configuration=configuration,
-                )
-                context = GFACAVICallbackContext(
-                    observation_prior=observation_prior,
-                    solver_state=current_solver_state,
                     max_iterations=self.max_iterations,
                 )
+                # Publish the new parameters and metadata together only after
+                # the numerical iteration and its checks have completed.
+                parameters, context = next_parameters, next_context
                 _invoke_callbacks(callback_sequence, "on_iteration_end", context)
                 if stop_reason == "converged":
                     break
 
             _invoke_callbacks(callback_sequence, "on_fit_end", context)
-            return current_solver_state
+            return context.solver_state
 
         except KeyboardInterrupt:
-            interrupted_solver_state = replace(
-                current_solver_state,
-                status=replace(current_solver_state.status, stop_reason="interrupted"),
-            )
-            interrupt_context = GFACAVICallbackContext(
-                observation_prior=observation_prior,
-                solver_state=interrupted_solver_state,
+            interrupted_status = replace(context.status, stop_reason="interrupted")
+            interrupt_context = _make_callback_context(
+                observation_prior,
+                parameters,
+                context.history,
+                interrupted_status,
+                convergence_baseline=context.convergence_baseline,
+                minimum_private_variance=minimum_private_variance,
+                configuration=configuration,
                 max_iterations=self.max_iterations,
             )
             _invoke_callbacks(callback_sequence, "on_fit_interrupt", interrupt_context)

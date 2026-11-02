@@ -93,7 +93,7 @@ class CheckpointCallback(GFACAVICallback):
 
     def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
         """Optionally save and retain a periodic checkpoint."""
-        completed_iterations = context.solver_state.status.completed_iterations
+        completed_iterations = context.status.completed_iterations
         if (
             self.every_n_iterations == 0
             or completed_iterations % self.every_n_iterations != 0
@@ -120,7 +120,7 @@ class CheckpointCallback(GFACAVICallback):
         kind: Literal["start", "periodic", "final", "interrupted"],
     ) -> Path:
         """Save one checkpoint and return its path."""
-        completed_iterations = context.solver_state.status.completed_iterations
+        completed_iterations = context.status.completed_iterations
         prefix = "" if self.prefix is None else f"{self.prefix}_"
         filename = (
             f"{prefix}checkpoint_{kind}_iteration_"

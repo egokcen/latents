@@ -45,5 +45,5 @@ checkpoint persistence.
 .. autoclass:: GFACAVICallback
    :members:
 
-.. autoclass:: GFACAVICallbackContext
+.. autoclass:: GFACAVICallbackContext(...)
    :no-members:

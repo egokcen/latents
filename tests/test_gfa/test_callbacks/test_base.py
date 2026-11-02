@@ -7,7 +7,7 @@ import torch
 
 from latents.gfa.callbacks import GFACAVICallback, GFACAVICallbackContext
 from latents.gfa.fitting.initialization import initialize_gfa_variational_state
-from latents.gfa.fitting.solvers import CAVI
+from latents.gfa.fitting.solvers import CAVI, GFACAVISolverState
 from latents.gfa.fitting.variational import GFAVariationalState
 from latents.observation.gaussian import BayesianGaussianObservationPrior
 
@@ -50,7 +50,7 @@ class _RecordingCallback(GFACAVICallback):
 
     def _record(self, method: str, context: GFACAVICallbackContext) -> None:
         self.contexts.append(context)
-        status = context.solver_state.status
+        status = context.status
         self.events.append(
             (self.name, method, status.completed_iterations, status.stop_reason)
         )
@@ -91,12 +91,25 @@ class _InterruptingCallback(GFACAVICallback):
 
     def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
         """Simulate a user interrupt after one complete iteration."""
-        if context.solver_state.status.completed_iterations == 1:
+        if context.status.completed_iterations == 1:
             raise KeyboardInterrupt
 
     def on_fit_interrupt(self, context: GFACAVICallbackContext) -> None:
         """Retain the resumable interrupted solver state."""
         self.interrupt_context = context
+
+
+class _CountingSolverStateFactory:
+    """Record how often a callback context requests complete solver state."""
+
+    def __init__(self, solver_state: GFACAVISolverState) -> None:
+        self.solver_state = solver_state
+        self.calls = 0
+
+    def __call__(self) -> GFACAVISolverState:
+        """Return the state and record the deferred construction request."""
+        self.calls += 1
+        return self.solver_state
 
 
 class TestGFACAVICallbackLifecycle:
@@ -130,11 +143,42 @@ class TestGFACAVICallbackLifecycle:
             ("second", "end", 2, "max_iterations"),
         ]
         for context in (*first.contexts, *second.contexts):
-            completed = context.solver_state.status.completed_iterations
+            completed = context.status.completed_iterations
             # History contains the initialization plus one value per iteration.
-            assert context.solver_state.history.elbo.shape == (completed + 1,)
+            assert context.history.elbo.shape == (completed + 1,)
             assert context.observation_prior is overcomplete_prior
             assert context.max_iterations == 2
+
+    def test_reconstructs_complete_solver_state_once_when_requested(
+        self,
+        cavi_observations: torch.Tensor,
+        overcomplete_prior: BayesianGaussianObservationPrior,
+    ) -> None:
+        """Complete state is deferred and cached within one lifecycle event."""
+        solver_state = CAVI(max_iterations=1).solve(
+            cavi_observations,
+            overcomplete_prior,
+            generator=_make_generator(),
+        )
+        factory = _CountingSolverStateFactory(solver_state)
+        context = GFACAVICallbackContext(
+            observation_prior=overcomplete_prior,
+            history=solver_state.history,
+            status=solver_state.status,
+            configuration=solver_state.configuration,
+            convergence_baseline=solver_state.convergence_baseline,
+            max_iterations=1,
+            _solver_state_factory=factory,
+        )
+
+        # Lightweight progress metadata does not request the complete state.
+        assert context.status is solver_state.status
+        assert context.history is solver_state.history
+        assert factory.calls == 0
+
+        assert context.solver_state is solver_state
+        assert context.solver_state is solver_state
+        assert factory.calls == 1
 
     def test_resume_starts_from_restored_iteration(
         self,

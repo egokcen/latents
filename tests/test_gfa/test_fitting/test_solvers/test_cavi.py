@@ -1,6 +1,7 @@
 """Test group factor analysis CAVI solver behavior."""
 
 from dataclasses import replace
+from functools import partial
 from typing import Literal
 
 import pytest
@@ -101,6 +102,41 @@ class TestCAVI:
         assert solver.relative_tolerance == 1e-6
         assert solver.absolute_tolerance == 0.0
         assert solver.minimum_private_variance_fraction == 1e-3
+        assert solver.execution == "eager"
+
+    def test_compiled_execution_matches_eager(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Compiled full-graph execution preserves a complete solver result."""
+        observations = _make_observations()
+        prior = _make_prior()
+        initial = initialize_gfa_variational_state(
+            observations, prior, generator=_make_generator()
+        )
+        expected = CAVI(
+            max_iterations=2,
+            relative_tolerance=0.0,
+            execution="eager",
+        ).solve(observations, prior, initial=initial)
+        # Exercise full-graph capture without adding Inductor code-generation
+        # time to the ordinary test suite.
+        compile_with_eager_backend = partial(torch.compile, backend="eager")
+        monkeypatch.setattr(torch, "compile", compile_with_eager_backend)
+
+        actual = CAVI(
+            max_iterations=2,
+            relative_tolerance=0.0,
+            execution="compiled",
+        ).solve(observations, prior, initial=initial)
+
+        assert actual.status == expected.status
+        torch.testing.assert_close(actual.history.elbo, expected.history.elbo)
+        for actual_tensor, expected_tensor in zip(
+            _variational_tensors(actual.variational_state),
+            _variational_tensors(expected.variational_state),
+            strict=True,
+        ):
+            torch.testing.assert_close(actual_tensor, expected_tensor)
 
     def test_fresh_solve_uses_default_generator(self) -> None:
         """An omitted generator follows PyTorch's reproducible global stream."""
@@ -123,10 +159,18 @@ class TestCAVI:
             torch.testing.assert_close(first_tensor, second_tensor)
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-    def test_matches_explicit_coordinate_cycles(self, dtype: torch.dtype) -> None:
-        """A warm-start solve matches the underlying ordered update cycles."""
+    @pytest.mark.parametrize("structural_mask", [False, True])
+    def test_matches_explicit_coordinate_cycles(
+        self, dtype: torch.dtype, structural_mask: bool
+    ) -> None:
+        """A warm-start solve matches ordered updates across mask paths."""
         observations = _make_observations(dtype)
-        prior = _make_prior(dtype=dtype)
+        loading_mask = None
+        if structural_mask:
+            loading_mask = torch.tensor(
+                [[True, False, True, False], [False, True, True, False]]
+            )
+        prior = _make_prior(dtype=dtype, loading_mask=loading_mask)
         initial = initialize_gfa_variational_state(
             observations, prior, generator=_make_generator(12)
         )
@@ -154,7 +198,12 @@ class TestCAVI:
         assert result.status.completed_iterations == 4
         assert result.status.stop_reason == "max_iterations"
         assert not result.status.converged
-        torch.testing.assert_close(result.history.elbo, torch.stack(expected_history))
+        torch.testing.assert_close(
+            result.history.elbo,
+            torch.stack(expected_history),
+            rtol=0,
+            atol=0,
+        )
         assert result.convergence_baseline == expected_history[2].item()
         torch.testing.assert_close(
             result.minimum_private_variance, minimum_private_variance
@@ -164,7 +213,7 @@ class TestCAVI:
             _variational_tensors(expected_variational_state),
             strict=True,
         ):
-            torch.testing.assert_close(actual, expected)
+            torch.testing.assert_close(actual, expected, rtol=0, atol=0)
         assert result.history.elbo.dtype == dtype
         assert result.history.elbo.device == observations.device
 
@@ -356,6 +405,7 @@ class TestCAVIContinuation:
             relative_tolerance=2e-6,
             absolute_tolerance=1e-8,
             minimum_private_variance_fraction=2e-3,
+            execution="eager",
         )
 
     def test_matches_uninterrupted_fixed_length_trajectory(self) -> None:
@@ -483,10 +533,11 @@ class TestCAVIContinuation:
             ("relative_tolerance", 1e-5),
             ("absolute_tolerance", 1e-5),
             ("minimum_private_variance_fraction", 2e-3),
+            ("execution", "compiled"),
         ],
     )
     def test_rejects_changed_trajectory_settings(
-        self, field: str, value: float
+        self, field: str, value: float | str
     ) -> None:
         """Continuation requires the original numerical and stopping policies."""
         observations = _make_observations()
@@ -670,6 +721,8 @@ class TestCAVIValidation:
             ("relative_tolerance", float("nan"), ValueError),
             ("minimum_private_variance_fraction", 0.0, ValueError),
             ("minimum_private_variance_fraction", 1.0, ValueError),
+            ("execution", None, TypeError),
+            ("execution", "optimized", ValueError),
         ],
     )
     def test_rejects_invalid_settings(

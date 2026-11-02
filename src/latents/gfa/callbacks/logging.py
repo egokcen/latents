@@ -43,7 +43,7 @@ class LoggingCallback(GFACAVICallback):
     def on_fit_start(self, context: GFACAVICallbackContext) -> None:
         """Log dimensions and progress at the start of fitting."""
         solver_state = context.solver_state
-        status = solver_state.status
+        status = context.status
         latent_mean = solver_state.variational_state.latent_posterior.mean
         group_layout = context.observation_prior.group_layout
 
@@ -61,15 +61,14 @@ class LoggingCallback(GFACAVICallback):
             group_dims=group_layout.dims,
             dtype=str(latent_mean.dtype),
             device=str(latent_mean.device),
-            elbo=solver_state.history.elbo[-1].item(),
+            elbo=context.history.elbo[-1].item(),
         )
 
     def on_iteration_end(self, context: GFACAVICallbackContext) -> None:
         """Log newly encountered numerical diagnostics."""
-        solver_state = context.solver_state
-        status = solver_state.status
+        status = context.status
         if status.elbo_decreased and not self._elbo_decrease_reported:
-            history = solver_state.history.elbo
+            history = context.history.elbo
             previous_elbo = history[-2].item()
             current_elbo = history[-1].item()
             log_event(
@@ -97,8 +96,7 @@ class LoggingCallback(GFACAVICallback):
 
     def on_fit_end(self, context: GFACAVICallbackContext) -> None:
         """Log normal solver termination."""
-        solver_state = context.solver_state
-        status = solver_state.status
+        status = context.status
         event = {
             "converged": _FIT_CONVERGED,
             "max_iterations": _FIT_MAX_ITERATIONS,
@@ -107,18 +105,17 @@ class LoggingCallback(GFACAVICallback):
             logger,
             event,
             completed_iterations=status.completed_iterations,
-            elbo=solver_state.history.elbo[-1].item(),
+            elbo=context.history.elbo[-1].item(),
             elbo_decreased=status.elbo_decreased,
             private_variance_floor_applied=status.private_variance_floor_applied,
         )
 
     def on_fit_interrupt(self, context: GFACAVICallbackContext) -> None:
         """Log interruption after the latest completed iteration."""
-        solver_state = context.solver_state
         log_event(
             logger,
             _FIT_INTERRUPTED,
             level=logging.WARNING,
-            completed_iterations=solver_state.status.completed_iterations,
-            elbo=solver_state.history.elbo[-1].item(),
+            completed_iterations=context.status.completed_iterations,
+            elbo=context.history.elbo[-1].item(),
         )
