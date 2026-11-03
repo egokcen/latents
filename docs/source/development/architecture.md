@@ -183,22 +183,33 @@ avoids repeating expensive value checks inside every posterior update.
 ## Numerical functions and differentiation
 
 **Posterior mathematics.**
-The functions in `latents.gfa.functional` contain the tensor mathematics for latent,
-loading, precision, offset, and automatic-relevance updates, as well as complete CAVI
-iterations and ELBO evaluation. They take explicit inputs and return new posterior
-objects rather than mutating a model.
+The public functions in `latents.gfa.functional` expose individual CAVI updates,
+complete iterations, and ELBO evaluation through typed posterior objects. These objects
+make the probabilistic meaning, tensor shapes, and validation requirements explicit.
+The functions take explicit inputs and return new posterior objects rather than
+mutating a model.
 
-**Solver orchestration.**
-The `CAVI` solver coordinates these functions with initialization, convergence checks,
-callbacks, interruption handling, and history. This coordination code remains separate
-from the mathematical calculations so that the calculations can be tested and reused
-independently.
+**How the CAVI solver runs each iteration.**
+During fitting, the solver performs the same sequence of updates many times.
+Reconstructing and validating the complete posterior hierarchy after every iteration
+would repeat masking, tensor allocation, and object construction that intermediate
+calculations do not need. The solver therefore carries the variational parameters in a
+compact tensor representation between iterations. It reconstructs the public posterior
+objects when returning results or when checkpoints and callbacks require the complete
+variational state.
+
+The numerical calculation for one iteration can run directly in PyTorch, called eager
+execution, or be optimized with `torch.compile`, called compiled execution. Both modes
+use the same update equations. Compilation covers the parameter updates and subsequent
+ELBO evaluation. Initialization, convergence decisions, history, callbacks,
+interruption handling, and continuation remain ordinary Python control flow.
 
 **Differentiable reuse.**
 The default solver runs under `torch.no_grad()` because fitting does not differentiate
 through the sequence of CAVI iterations. The underlying tensor functions do not disable
-gradient tracking. Calling them in a gradient-enabled context therefore preserves
-PyTorch's automatic-differentiation graph when their operations support it.
+gradient tracking. Calling them in a gradient-enabled context therefore preserves the
+PyTorch computation graph used to calculate gradients when their operations support
+it.
 
 After fitting, `model.forward(observations)` returns posterior latent means and
 `model.posterior(observations)` returns the complete latent posterior. The stored fitted

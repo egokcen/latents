@@ -43,6 +43,28 @@ when the iteration limit, convergence tolerances, or private-variance bound need
 changed. Keeping solver policy outside the model makes the same model definition
 usable across different fitting experiments.
 
+### Choose an execution mode
+
+CAVI uses ordinary PyTorch execution by default. This eager mode starts without a
+compilation delay and is a sensible choice for short fits or workloads whose tensor
+shapes change frequently.
+
+For a fit with many repeated iterations, PyTorch can compile the numerical calculation:
+
+```python
+from latents.gfa.fitting.solvers import CAVI
+
+solver = CAVI(execution="compiled")
+fit_result = model.fit(observations, solver=solver, seed=0)
+```
+
+Compiled fitting uses the same update equations and convergence policy as eager
+fitting. The first iteration includes the cost of preparing the optimized calculation,
+while later iterations reuse it. Whether that startup cost is recovered depends on the
+problem dimensions, device, data type, and number of iterations. Eager execution
+therefore remains the default rather than Latents selecting an execution mode from a
+fixed problem-size threshold.
+
 ## Locate fitted quantities
 
 Successful fitting updates the model and returns data-specific results:
@@ -189,9 +211,9 @@ nearly noise-only group appear high-dimensional.
 
 The thresholds classify posterior summaries; they do not alter the fitted posterior.
 An insignificant loading block can remain nonzero, and its uncertainty is still
-available. The continuous variance and SNR quantities retain their PyTorch autograd
-connections. The Boolean significance mask and the dimension types derived from it
-are discrete and therefore not differentiable.
+available. The continuous variance and SNR quantities remain connected to PyTorch's
+automatic differentiation system. The Boolean significance mask and the dimension
+types derived from it are discrete and therefore not differentiable.
 
 ### Dimension types and pairwise overlap
 

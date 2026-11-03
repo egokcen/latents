@@ -76,18 +76,44 @@ work from convergence behavior.
 changes in sample count, observed dimensionality, latent dimensionality, group count,
 or another relevant problem dimension. Small problems and large problems may favor
 different devices or implementations, so benchmark ranges should include the intended
-use cases.
+use cases. Compare the observed trend with the algorithm's expected scaling, while
+recognizing that fixed overhead and a mixture of lower- and higher-order operations can
+dominate a finite range.
 
-**Account for the execution environment.** Warm up numerical libraries, accelerators,
-and compiled functions before measuring steady-state execution. Accelerator operations
-may run asynchronously, so host-side timing requires explicit synchronization or device
-events. Compilation cost and compiled steady-state execution should be reported
-separately when both are relevant.
+**Account for the execution environment.** Record and control settings that affect the
+measured work. For central processing unit (CPU) studies, this includes the thread
+count and the numerical libraries used for linear algebra. Warm up numerical libraries
+and accelerators before measuring steady-state execution.
+
+**Measure compilation separately.** Compilation adds startup work before an optimized
+calculation can run. Report that initial cost separately from warmed execution, which
+reuses the optimized calculation. Changes to tensor shapes, data type, device, or
+whether gradients are tracked can require PyTorch to prepare another version, so
+document which conditions reuse compiled work.
+
+**Synchronize GPU measurements.** Graphics processing unit (GPU) operations are
+normally launched asynchronously: Python can continue while the device is still
+computing. A host-side timer should therefore wait for earlier GPU work before it starts
+and wait again for the measured work to finish before it stops. Without those waits,
+the timer may measure only how long Python took to queue the operations, making the
+calculation appear faster than it was. GPU timing events offer another approach: they
+insert start and stop markers into the queued GPU work, then report the elapsed device
+time once the stop marker completes.
+
+**Measure differentiation when it matters.** A forward calculation alone does not
+represent a workflow that also propagates gradients. For differentiable studies,
+identify the quantity being differentiated, measure the backward calculation, and
+report the memory retained to calculate gradients as well as peak memory. Clear
+accumulated gradients between repetitions unless their accumulation is part of the
+measured workflow.
 
 **Profile before optimizing.** Profilers can attribute time, memory allocation, and
 device transfers to individual operations. Collecting that detail can slow execution or
 increase memory use. Use a profiler to locate bottlenecks, then use lighter-weight timers
-and memory counters for measurements intended to represent ordinary execution.
+and memory counters for measurements intended to represent ordinary execution. A
+profiler's cumulative allocation total counts memory allocated over time; it is not the
+same as peak memory held at one moment. Use the device's peak-memory measurement when
+that distinction matters.
 
 ## Controlled repetition and randomness
 
