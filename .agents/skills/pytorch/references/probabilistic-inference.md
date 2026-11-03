@@ -60,6 +60,13 @@ component updates as pure tensor functions. Use the same mathematical kernels fo
 eager solver, compiled experiments, implicit differentiation, and numerical
 equivalence tests.
 
+Expose typed posterior objects through public functions so their mathematical roles
+and shapes remain clear. A repeated solver may extract their numerical parameters into
+a compiler-compatible tensor container, retain that representation between iterations,
+and reconstruct the typed state when a public result or complete solver state is
+required. Avoid unnecessary cloning or detaching during conversion, and preserve the
+dtype, device, and automatic-differentiation connectivity promised by the calling path.
+
 Keep convergence checks, callbacks, checkpointing, and logging outside the numerical
 step. Keep discrete model-selection decisions outside differentiated regions.
 
