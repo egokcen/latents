@@ -1,6 +1,7 @@
 """Shared tensor functions for group factor analysis variational updates."""
 
 import torch
+import torch.nn.functional as functional
 
 from latents.gfa.fitting._variational_parameters import GFAVariationalParameters
 
@@ -66,11 +67,14 @@ def infer_latent_parameters(
     )
     precision_cholesky = torch.linalg.cholesky(posterior_precision)
 
-    # (n_samples, observation_dim) x (observation_dim, latent_dim)
-    # -> (n_samples, latent_dim)
-    natural_parameter = (
-        (observations - offset_mean) * expected_noise_precision
-    ) @ loading_mean
+    # Distribute centering and precision weighting across the product. This
+    # avoids centered and precision-weighted observation tensors of shape
+    # (n_samples, observation_dim).
+    # weighted_loading: (observation_dim, latent_dim)
+    weighted_loading = expected_noise_precision[:, None] * loading_mean
+    # observations @ weighted_loading: (n_samples, latent_dim)
+    # offset_mean @ weighted_loading: (latent_dim,)
+    natural_parameter = observations @ weighted_loading - offset_mean @ weighted_loading
     mean = torch.cholesky_solve(natural_parameter.mT, precision_cholesky).mT
 
     # Return the covariance representation used by StaticLatentPosterior
@@ -124,10 +128,14 @@ def expected_reconstruction_error(
     established compatible shapes, dtypes, and devices. It does not mutate,
     clone, or detach its inputs.
     """
+    # A single linear operation forms the posterior-mean prediction with its
+    # offset. This avoids separate matrix-product and centered-observation
+    # tensors of shape (n_samples, observation_dim).
     # latent_mean: (n_samples, latent_dim), loading_mean:
-    # (observation_dim, latent_dim) -> (n_samples, observation_dim)
-    mean_reconstruction = latent_mean @ loading_mean.mT
-    mean_residual = observations - offset_mean - mean_reconstruction
+    # (observation_dim, latent_dim) -> mean_prediction:
+    # (n_samples, observation_dim)
+    mean_prediction = functional.linear(latent_mean, loading_mean, offset_mean)
+    mean_residual = observations - mean_prediction
 
     # Decompose Var(c_d^T x_n) into positive covariance contributions. This
     # avoids subtracting the squared mean projection from its second moment.
@@ -153,7 +161,7 @@ def expected_reconstruction_error(
     ).sum(dim=(-2, -1))
 
     return (
-        mean_residual.square().sum(dim=0)
+        torch.linalg.vector_norm(mean_residual, dim=0).square()
         + n_samples * offset_std.square()
         + loading_mean_variance
         + loading_covariance_variance
@@ -448,9 +456,14 @@ def update_loading_parameters(
         ) + torch.diag_embed((~observation_loading_mask).to(dtype=observations.dtype))
 
     precision_cholesky = torch.linalg.cholesky(posterior_precision)
-    # (observation_dim, n_samples) x (n_samples, latent_dim)
-    # -> (observation_dim, latent_dim)
-    observation_latent_cross = (observations - offset_mean).mT @ latent_mean
+    # Distribute centering across the cross-product to avoid a centered
+    # observation tensor of shape (n_samples, observation_dim).
+    # observations.mT @ latent_mean: (observation_dim, latent_dim)
+    # offset_mean[:, None] * latent_mean.sum(dim=0):
+    #     (observation_dim, latent_dim)
+    observation_latent_cross = observations.mT @ latent_mean - (
+        offset_mean[:, None] * latent_mean.sum(dim=0)
+    )
     mean = expected_noise_precision[:, None] * torch.cholesky_solve(
         observation_latent_cross.unsqueeze(-1),
         precision_cholesky,
@@ -518,11 +531,11 @@ def update_offset_parameters(
         prior_offset_precision + observations.shape[0] * expected_noise_precision
     ).reciprocal()
 
-    # observations: (n_samples, observation_dim), latent_mean:
-    # (n_samples, latent_dim), loading_mean: (observation_dim, latent_dim)
-    # -> residual: (n_samples, observation_dim)
-    residual = observations - latent_mean @ loading_mean.mT
-    mean = posterior_variance * expected_noise_precision * residual.sum(dim=0)
+    # Sum before subtracting the loading contribution to avoid prediction and
+    # residual tensors of shape (n_samples, observation_dim).
+    # latent_mean.sum(dim=0) @ loading_mean.mT: (observation_dim,)
+    residual_sum = observations.sum(dim=0) - (latent_mean.sum(dim=0) @ loading_mean.mT)
+    mean = posterior_variance * expected_noise_precision * residual_sum
     return mean, posterior_variance.sqrt()
 
 
