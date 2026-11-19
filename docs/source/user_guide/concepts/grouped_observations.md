@@ -57,8 +57,8 @@ group_layout = GroupLayout(
     names=("Group A", "Group B"),
 )
 
-print(group_layout.dim)         # 7 observed features
-print(group_layout.n_groups)    # 2 groups
+print(group_layout.dim)  # 7 observed features
+print(group_layout.n_groups)  # 2 groups
 print(group_layout.boundaries)  # (4,)
 ```
 
