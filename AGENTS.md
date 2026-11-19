@@ -88,7 +88,8 @@ or major model component.
 - Keep changes focused. Preserve unrelated work already present in the working tree.
 - Prefer existing PyTorch and Python functionality over custom infrastructure.
 - Add or update tests for changed behavior. The test tree generally mirrors the source
-  package; use `@pytest.mark.fit` for tests that fit complete models.
+  package; use `@pytest.mark.fit` for convergence-oriented or materially expensive
+  model fits. Bounded, inexpensive fits remain in the fast test suite.
 - Use NumPy-style docstrings. Add concise comments where tensor broadcasting or shape
   transformations are not immediately clear.
 - Record user-facing changes under `[Unreleased]` in `CHANGELOG.md` using the existing

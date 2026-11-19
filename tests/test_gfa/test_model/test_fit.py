@@ -96,10 +96,10 @@ class _InterruptAfterFirstIteration(GFACAVICallback):
             raise KeyboardInterrupt
 
 
-@pytest.mark.fit
 class TestGFAModelFit:
     """Tests for fitting through the model interface."""
 
+    @pytest.mark.fit
     def test_uses_default_solver(self) -> None:
         """Ordinary fitting converges without an explicit solver."""
         model = GFAModel.from_prior(_make_prior())
@@ -321,7 +321,6 @@ class TestGFAModelFit:
         )
 
 
-@pytest.mark.fit
 class TestGFAModelFitValidation:
     """Tests for model fitting input validation."""
 

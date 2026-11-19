@@ -18,17 +18,18 @@ test while developing, then expand validation in proportion to the change:
 uv run pytest tests/test_gfa/test_analysis.py
 uv run pytest tests/test_gfa/test_analysis.py::TestAnalyzeDimensionality
 
-# Fast tests, excluding fits to convergence
+# Fast tests, excluding convergence-oriented or expensive fits
 uv run pytest -m "not fit"
 
 # Complete suite with coverage
 uv run pytest
 ```
 
-Tests that call `model.fit()` or otherwise fit a model to convergence use the
-`@pytest.mark.fit` marker. Apply the marker when fitting occurs inside a fixture as well
-as when it occurs directly in a test. See the {doc}`development workflow <workflow>`
-for the complete set of validation commands.
+Use the `@pytest.mark.fit` marker for tests that fit to convergence or otherwise perform
+a materially expensive model fit. Apply the marker when fitting occurs inside a fixture
+as well as when it occurs directly in a test. Small tests with a fixed, low iteration
+limit remain in the fast suite even when they call `model.fit()`. See the
+{doc}`development workflow <workflow>` for the complete set of validation commands.
 
 ## Organize test code
 
