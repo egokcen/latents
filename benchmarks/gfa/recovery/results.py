@@ -14,6 +14,7 @@ from benchmarks.gfa.design import (
 from benchmarks.gfa.fitting import GFAConditionFit
 from benchmarks.gfa.recovery.metrics import (
     held_out_prediction_metrics,
+    recovery_limits,
     recovery_metrics,
 )
 
@@ -73,8 +74,13 @@ class GFARecoveryResultRow:
     denoised_signal_r2 : float
         Coefficient of determination, commonly written R-squared, between
         generating and fitted noise-free observation signals.
+    denoised_signal_r2_limit : float
+        Best population denoised-signal R-squared under the generating model.
     prediction_r2 : float or None
         Held-out leave-group-out R-squared. A one-group condition stores `None`.
+    prediction_r2_limit : float or None
+        Best population leave-group-out R-squared under the generating model. A
+        one-group condition stores `None`.
     prediction_mean_squared_error : float or None
         Held-out leave-group-out mean squared error. A one-group condition stores
         `None`.
@@ -85,8 +91,8 @@ class GFARecoveryResultRow:
         If a field has an incompatible type.
     ValueError
         If an identifier is empty, a count is invalid, a categorical value is
-        unsupported, convergence fields disagree, or only one prediction metric
-        is missing.
+        unsupported, convergence fields disagree, or prediction values are only
+        partially present.
 
     Notes
     -----
@@ -116,7 +122,9 @@ class GFARecoveryResultRow:
     noise_variance_relative_error: float
     ard_variance_relative_error: float
     denoised_signal_r2: float
+    denoised_signal_r2_limit: float
     prediction_r2: float | None
+    prediction_r2_limit: float | None
     prediction_mean_squared_error: float | None
 
     def __post_init__(self) -> None:
@@ -186,12 +194,17 @@ class GFARecoveryResultRow:
             "noise_variance_relative_error",
             "ard_variance_relative_error",
             "denoised_signal_r2",
+            "denoised_signal_r2_limit",
         ):
             _validate_float(name, getattr(self, name))
-        prediction_values = (self.prediction_r2, self.prediction_mean_squared_error)
+        prediction_values = (
+            self.prediction_r2,
+            self.prediction_r2_limit,
+            self.prediction_mean_squared_error,
+        )
         prediction_missing = tuple(value is None for value in prediction_values)
-        if prediction_missing[0] != prediction_missing[1]:
-            msg = "Prediction metrics must both be floats or both be None."
+        if len(set(prediction_missing)) != 1:
+            msg = "Prediction values must all be floats or all be None."
             raise ValueError(msg)
         if self.n_groups == 1 and not prediction_missing[0]:
             msg = "One-group conditions must not contain prediction metrics."
@@ -200,7 +213,11 @@ class GFARecoveryResultRow:
             msg = "Multi-group conditions must contain prediction metrics."
             raise ValueError(msg)
         for name, value in zip(
-            ("prediction_r2", "prediction_mean_squared_error"),
+            (
+                "prediction_r2",
+                "prediction_r2_limit",
+                "prediction_mean_squared_error",
+            ),
             prediction_values,
             strict=True,
         ):
@@ -299,9 +316,17 @@ class GFARecoveryResultRow:
                 "denoised_signal_r2",
                 value["denoised_signal_r2"],
             ),
+            denoised_signal_r2_limit=_parse_float(
+                "denoised_signal_r2_limit",
+                value["denoised_signal_r2_limit"],
+            ),
             prediction_r2=_parse_optional_float(
                 "prediction_r2",
                 value["prediction_r2"],
+            ),
+            prediction_r2_limit=_parse_optional_float(
+                "prediction_r2_limit",
+                value["prediction_r2_limit"],
             ),
             prediction_mean_squared_error=_parse_optional_float(
                 "prediction_mean_squared_error",
@@ -334,7 +359,9 @@ class GFARecoveryResultRow:
             "noise_variance_relative_error": self.noise_variance_relative_error,
             "ard_variance_relative_error": self.ard_variance_relative_error,
             "denoised_signal_r2": self.denoised_signal_r2,
+            "denoised_signal_r2_limit": self.denoised_signal_r2_limit,
             "prediction_r2": self.prediction_r2,
+            "prediction_r2_limit": self.prediction_r2_limit,
             "prediction_mean_squared_error": self.prediction_mean_squared_error,
         }
 
@@ -375,6 +402,7 @@ def build_recovery_result_row(
     _validate_nonnegative_integer("repetition", repetition)
 
     recovery = recovery_metrics(condition_fit)
+    limits = recovery_limits(condition_fit.simulation)
     prediction = held_out_prediction_metrics(condition_fit)
     tensor_values = [
         recovery.loading_subspace_omission_error,
@@ -383,14 +411,21 @@ def build_recovery_result_row(
         recovery.noise_variance_relative_error,
         recovery.ard_variance_relative_error,
         recovery.denoised_signal_r2,
+        limits.denoised_signal_r2,
     ]
     if prediction is not None:
-        tensor_values.extend((prediction.r2, prediction.mean_squared_error))
+        if limits.prediction_r2 is None:
+            msg = "A multi-group recovery condition must have a prediction limit."
+            raise RuntimeError(msg)
+        tensor_values.extend(
+            (prediction.r2, limits.prediction_r2, prediction.mean_squared_error)
+        )
     # All metric tensors share a dtype and device. Transfer them together so a
     # result row introduces one accelerator synchronization rather than one per field.
     values = torch.stack(tensor_values).detach().cpu().tolist()
-    prediction_r2 = values[6] if prediction is not None else None
-    prediction_mean_squared_error = values[7] if prediction is not None else None
+    prediction_r2 = values[7] if prediction is not None else None
+    prediction_r2_limit = values[8] if prediction is not None else None
+    prediction_mean_squared_error = values[9] if prediction is not None else None
 
     condition = condition_fit.simulation.condition
     status = condition_fit.result.status
@@ -417,7 +452,9 @@ def build_recovery_result_row(
         noise_variance_relative_error=values[3],
         ard_variance_relative_error=values[4],
         denoised_signal_r2=values[5],
+        denoised_signal_r2_limit=values[6],
         prediction_r2=prediction_r2,
+        prediction_r2_limit=prediction_r2_limit,
         prediction_mean_squared_error=prediction_mean_squared_error,
     )
 

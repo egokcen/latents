@@ -149,13 +149,25 @@ class RecoveryDesign:
         type, or a group count does not divide the fixed total dimensionality.
     """
 
-    n_samples: Sweep[int] = Sweep(1_000, (100, 1_000, 10_000, 100_000))
-    observation_dim_per_group: Sweep[int] = Sweep(30, (3, 10, 30, 100))
-    generating_latent_dim: Sweep[int] = Sweep(3, (1, 3, 10, 30))
-    n_groups: Sweep[int] = Sweep(2, (1, 3, 10, 30))
+    n_samples: Sweep[int] = Sweep(
+        1_000,
+        (100, 300, 1_000, 3_000, 10_000, 30_000, 100_000),
+    )
+    observation_dim_per_group: Sweep[int] = Sweep(
+        30,
+        (3, 5, 10, 20, 30, 50, 100),
+    )
+    generating_latent_dim: Sweep[int] = Sweep(
+        3,
+        (1, 2, 3, 5, 10, 20, 30),
+    )
+    n_groups: Sweep[int] = Sweep(
+        2,
+        (1, 2, 3, 5, 6, 10, 15, 30),
+    )
     signal_to_noise_ratio: Sweep[float] = Sweep(
         1.0,
-        (0.1, 0.3, 1.0, 3.0, 10.0),
+        (0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0),
     )
     group_count_total_observation_dim: int = 30
     n_repetitions: int = 10

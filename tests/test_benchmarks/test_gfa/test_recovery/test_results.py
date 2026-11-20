@@ -9,6 +9,7 @@ from benchmarks.gfa.design import RecoveryDesign, Sweep
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
 from benchmarks.gfa.recovery.metrics import (
     held_out_prediction_metrics,
+    recovery_limits,
     recovery_metrics,
 )
 from benchmarks.gfa.recovery.results import (
@@ -104,8 +105,10 @@ class TestBuildRecoveryResultRow:
     ) -> None:
         """Reporting preserves metric values while removing tensor storage."""
         recovery = recovery_metrics(condition_fit)
+        limits = recovery_limits(condition_fit.simulation)
         prediction = held_out_prediction_metrics(condition_fit)
         assert prediction is not None
+        assert limits.prediction_r2 is not None
 
         expected = (
             recovery.loading_subspace_omission_error,
@@ -114,7 +117,9 @@ class TestBuildRecoveryResultRow:
             recovery.noise_variance_relative_error,
             recovery.ard_variance_relative_error,
             recovery.denoised_signal_r2,
+            limits.denoised_signal_r2,
             prediction.r2,
+            limits.prediction_r2,
             prediction.mean_squared_error,
         )
         actual = (
@@ -124,7 +129,9 @@ class TestBuildRecoveryResultRow:
             result_row.noise_variance_relative_error,
             result_row.ard_variance_relative_error,
             result_row.denoised_signal_r2,
+            result_row.denoised_signal_r2_limit,
             result_row.prediction_r2,
+            result_row.prediction_r2_limit,
             result_row.prediction_mean_squared_error,
         )
         assert all(type(value) is float for value in actual)
@@ -134,7 +141,7 @@ class TestBuildRecoveryResultRow:
         )
 
     def test_one_group_stores_missing_prediction_values(self) -> None:
-        """A one-group condition records both prediction fields as missing."""
+        """A one-group condition records every prediction value as missing."""
         condition_fit = _condition_fit(n_groups=1)
 
         actual = build_recovery_result_row(
@@ -144,6 +151,7 @@ class TestBuildRecoveryResultRow:
         )
 
         assert actual.prediction_r2 is None
+        assert actual.prediction_r2_limit is None
         assert actual.prediction_mean_squared_error is None
 
 
@@ -178,7 +186,9 @@ class TestGFARecoveryResultRow:
             "noise_variance_relative_error",
             "ard_variance_relative_error",
             "denoised_signal_r2",
+            "denoised_signal_r2_limit",
             "prediction_r2",
+            "prediction_r2_limit",
             "prediction_mean_squared_error",
         )
 
@@ -199,25 +209,27 @@ class TestGFARecoveryResultRow:
         with pytest.raises(ValueError, match=message):
             replace(result_row, **changes)
 
-    def test_accepts_missing_prediction_pair(
+    def test_accepts_missing_prediction_values(
         self,
         result_row: GFARecoveryResultRow,
     ) -> None:
-        """Both prediction fields may be absent for an inapplicable condition."""
+        """All prediction values may be absent for an inapplicable condition."""
         actual = replace(
             result_row,
             n_groups=1,
             prediction_r2=None,
+            prediction_r2_limit=None,
             prediction_mean_squared_error=None,
         )
 
         assert actual.prediction_r2 is None
+        assert actual.prediction_r2_limit is None
         assert actual.prediction_mean_squared_error is None
 
-    def test_rejects_partially_missing_prediction_pair(
+    def test_rejects_partially_missing_prediction_values(
         self,
         result_row: GFARecoveryResultRow,
     ) -> None:
-        """One missing prediction field cannot accompany one numeric field."""
-        with pytest.raises(ValueError, match="Prediction metrics"):
+        """Missing and numeric prediction values cannot be mixed."""
+        with pytest.raises(ValueError, match="Prediction values"):
             replace(result_row, prediction_r2=None)

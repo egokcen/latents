@@ -19,9 +19,11 @@ from benchmarks.gfa.design import (
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
 from benchmarks.gfa.recovery.metrics import (
     held_out_prediction_metrics,
+    recovery_limits,
     recovery_metrics,
 )
 from benchmarks.gfa.simulation import (
+    RecoveryConditionSimulation,
     simulate_dimensionality_grid,
     simulate_recovery_sweep,
 )
@@ -30,7 +32,7 @@ from latents.gfa.prediction import (
     leave_group_out_predictive_performance,
     prediction_metrics,
 )
-from latents.observation.gaussian import conditional_mean
+from latents.observation.gaussian import GaussianObservationParams, conditional_mean
 from latents.state import StaticLatentPosterior
 
 
@@ -89,6 +91,47 @@ def _dimensionality_fit() -> GFAConditionFit:
         simulation,
         solver=_solver(),
         generator=torch.Generator().manual_seed(41),
+    )
+
+
+def _simulation_with_known_parameters(
+    *,
+    n_groups: int,
+    dtype: torch.dtype = torch.float64,
+) -> RecoveryConditionSimulation:
+    """Construct a one-latent simulation with unit loadings and noise variance."""
+    design = RecoveryDesign(
+        n_samples=Sweep(4, (4,)),
+        observation_dim_per_group=Sweep(1, (1,)),
+        generating_latent_dim=Sweep(1, (1,)),
+        n_groups=Sweep(n_groups, (n_groups,)),
+        signal_to_noise_ratio=Sweep(1.0, (1.0,)),
+        group_count_total_observation_dim=n_groups,
+        n_repetitions=1,
+        held_out_n_samples=4,
+        base_seed=20,
+    )
+    simulation = simulate_recovery_sweep(
+        design,
+        sweep="n_samples",
+        repetition=0,
+        dtype=dtype,
+    )[0]
+    parameters = simulation.generating_model.parameters
+    known_parameters = replace(
+        parameters,
+        params=GaussianObservationParams(
+            loading=torch.ones(n_groups, 1, dtype=dtype),
+            offset=torch.zeros(n_groups, dtype=dtype),
+            noise_precision=torch.ones(n_groups, dtype=dtype),
+        ),
+    )
+    return replace(
+        simulation,
+        generating_model=replace(
+            simulation.generating_model,
+            parameters=known_parameters,
+        ),
     )
 
 
@@ -227,6 +270,57 @@ class TestRecoveryMetrics:
         """Recovery metrics reject an overcomplete dimensionality-study fit."""
         with pytest.raises(ValueError, match="recovery study"):
             recovery_metrics(dimensionality_fit)
+
+
+class TestRecoveryLimits:
+    """Test population limits derived from generating parameters."""
+
+    def test_matches_two_group_scalar_solution(self) -> None:
+        """Two identical scalar groups have manually calculable limits."""
+        simulation = _simulation_with_known_parameters(n_groups=2)
+
+        actual = recovery_limits(simulation)
+
+        # With both unit-loading observations, Var(x | y) = 1 / 3. With one
+        # source observation, Var(x | y_source) = 1 / 2.
+        assert_close(
+            actual.denoised_signal_r2,
+            torch.tensor(2.0 / 3.0, dtype=torch.float64),
+        )
+        assert actual.prediction_r2 is not None
+        assert_close(
+            actual.prediction_r2,
+            torch.tensor(1.0 / 4.0, dtype=torch.float64),
+        )
+
+    def test_one_group_has_no_prediction_limit(self) -> None:
+        """One group retains its signal limit but has no prediction ceiling."""
+        simulation = _simulation_with_known_parameters(n_groups=1)
+
+        actual = recovery_limits(simulation)
+
+        assert_close(
+            actual.denoised_signal_r2,
+            torch.tensor(1.0 / 2.0, dtype=torch.float64),
+        )
+        assert actual.prediction_r2 is None
+
+    def test_preserves_float32_dtype_and_device(self) -> None:
+        """Analytic limits follow the generating parameters' tensor options."""
+        simulation = _simulation_with_known_parameters(
+            n_groups=2,
+            dtype=torch.float32,
+        )
+
+        actual = recovery_limits(simulation)
+
+        assert actual.prediction_r2 is not None
+        assert actual.denoised_signal_r2.dtype == torch.float32
+        assert actual.prediction_r2.dtype == torch.float32
+        assert (
+            actual.denoised_signal_r2.device == simulation.training.observations.device
+        )
+        assert actual.prediction_r2.device == simulation.training.observations.device
 
 
 class TestHeldOutPredictionMetrics:

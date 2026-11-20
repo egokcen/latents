@@ -87,6 +87,59 @@ class GFARecoveryMetrics:
                 raise ValueError(msg)
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class GFARecoveryLimits:
+    """Store population limits implied by one GFA generating model.
+
+    Parameters
+    ----------
+    denoised_signal_r2 : Tensor of float, scalar
+        Best population R-squared for reconstructing the noise-free observation
+        signal from all noisy observations.
+    prediction_r2 : Tensor of float, scalar, or None
+        Best population leave-group-out R-squared. A one-group condition stores
+        `None` because it has no source group from which to predict.
+
+    Raises
+    ------
+    TypeError
+        If a limit is not a floating-point tensor or `None` where supported.
+    ValueError
+        If tensors are not scalars with identical data types and devices.
+    """
+
+    denoised_signal_r2: torch.Tensor
+    prediction_r2: torch.Tensor | None
+
+    def __post_init__(self) -> None:
+        if (
+            not isinstance(self.denoised_signal_r2, torch.Tensor)
+            or not self.denoised_signal_r2.is_floating_point()
+        ):
+            msg = "denoised_signal_r2 must be a floating-point tensor."
+            raise TypeError(msg)
+        if self.denoised_signal_r2.ndim != 0:
+            msg = "denoised_signal_r2 must be a scalar."
+            raise ValueError(msg)
+        if self.prediction_r2 is None:
+            return
+        if (
+            not isinstance(self.prediction_r2, torch.Tensor)
+            or not self.prediction_r2.is_floating_point()
+        ):
+            msg = "prediction_r2 must be a floating-point tensor or None."
+            raise TypeError(msg)
+        if self.prediction_r2.ndim != 0:
+            msg = "prediction_r2 must be a scalar."
+            raise ValueError(msg)
+        if self.prediction_r2.dtype != self.denoised_signal_r2.dtype:
+            msg = "Recovery limits must have identical dtypes."
+            raise ValueError(msg)
+        if self.prediction_r2.device != self.denoised_signal_r2.device:
+            msg = "Recovery limits must be on the same device."
+            raise ValueError(msg)
+
+
 def recovery_metrics(condition_fit: GFAConditionFit) -> GFARecoveryMetrics:
     """Evaluate parameter and denoised-signal recovery for one GFA fit.
 
@@ -167,6 +220,107 @@ def recovery_metrics(condition_fit: GFAConditionFit) -> GFARecoveryMetrics:
     )
 
 
+def recovery_limits(simulation: RecoveryConditionSimulation) -> GFARecoveryLimits:
+    r"""Calculate population recovery limits from a GFA generating model.
+
+    Parameters
+    ----------
+    simulation : RecoveryConditionSimulation
+        Recovery condition containing the known generating parameters.
+
+    Returns
+    -------
+    GFARecoveryLimits
+        Best denoised-signal and leave-group-out prediction R-squared values
+        available from posterior means under the generating model.
+
+    Raises
+    ------
+    TypeError
+        If `simulation` has an incompatible type.
+
+    Notes
+    -----
+    For source observations with loading matrix :math:`C_S` and diagonal noise
+    precision :math:`\Psi_S^{-1}`, the conditional latent covariance is
+
+    .. math::
+
+        \Sigma_{x \mid y_S}
+        = \left(I + C_S^\top \Psi_S^{-1} C_S\right)^{-1}.
+
+    The limits use the generating parameters directly. They therefore isolate
+    uncertainty that remains even after parameter-estimation error has vanished.
+    """
+    if not isinstance(simulation, RecoveryConditionSimulation):
+        msg = "simulation must be a RecoveryConditionSimulation."
+        raise TypeError(msg)
+
+    parameters = simulation.generating_model.parameters
+    loading = parameters.params.loading
+    noise_precision = parameters.params.noise_precision
+    latent_covariance = _conditional_latent_covariance(loading, noise_precision)
+
+    # C @ covariance has shape (observation_dim, latent_dim). The elementwise
+    # product computes tr(C covariance C^T) without forming a square matrix in
+    # observation space.
+    signal_residual_variance = (loading @ latent_covariance * loading).sum()
+    signal_variance = loading.square().sum()
+    denoised_signal_r2 = 1.0 - signal_residual_variance / signal_variance
+
+    if parameters.group_layout.n_groups == 1:
+        return GFARecoveryLimits(
+            denoised_signal_r2=denoised_signal_r2,
+            prediction_r2=None,
+        )
+
+    loading_by_group = torch.split(
+        loading,
+        parameters.group_layout.dims,
+        dim=-2,
+    )
+    noise_precision_by_group = torch.split(
+        noise_precision,
+        parameters.group_layout.dims,
+        dim=-1,
+    )
+    prediction_residual_variance = torch.zeros_like(signal_variance)
+    for target_group in range(parameters.group_layout.n_groups):
+        source_loading = torch.cat(
+            tuple(
+                group_loading
+                for group, group_loading in enumerate(loading_by_group)
+                if group != target_group
+            ),
+            dim=0,
+        )
+        source_noise_precision = torch.cat(
+            tuple(
+                group_precision
+                for group, group_precision in enumerate(noise_precision_by_group)
+                if group != target_group
+            ),
+            dim=0,
+        )
+        source_latent_covariance = _conditional_latent_covariance(
+            source_loading,
+            source_noise_precision,
+        )
+        target_loading = loading_by_group[target_group]
+        target_noise_variance = noise_precision_by_group[target_group].reciprocal()
+        prediction_residual_variance = prediction_residual_variance + (
+            (target_loading @ source_latent_covariance * target_loading).sum()
+            + target_noise_variance.sum()
+        )
+
+    observation_variance = signal_variance + noise_precision.reciprocal().sum()
+    prediction_r2 = 1.0 - prediction_residual_variance / observation_variance
+    return GFARecoveryLimits(
+        denoised_signal_r2=denoised_signal_r2,
+        prediction_r2=prediction_r2,
+    )
+
+
 def held_out_prediction_metrics(
     condition_fit: GFAConditionFit,
 ) -> PredictionMetrics | None:
@@ -201,6 +355,19 @@ def held_out_prediction_metrics(
         condition_fit.model.observation_posterior,
         prediction_group_layout=condition_fit.model.group_layout,
     )
+
+
+def _conditional_latent_covariance(
+    loading: torch.Tensor,
+    noise_precision: torch.Tensor,
+) -> torch.Tensor:
+    """Calculate latent covariance conditional on selected observations."""
+    latent_dim = loading.shape[-1]
+    identity = torch.eye(latent_dim, dtype=loading.dtype, device=loading.device)
+    # noise_precision[:, None] scales every loading row before C^T Psi^-1 C.
+    conditional_precision = identity + loading.mT @ (noise_precision[:, None] * loading)
+    precision_cholesky = torch.linalg.cholesky(conditional_precision)
+    return torch.cholesky_solve(identity, precision_cholesky)
 
 
 def _recovery_simulation_from_fit(

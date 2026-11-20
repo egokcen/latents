@@ -68,7 +68,7 @@ class TestRecoveryDesign:
     def test_group_count_sweep_holds_total_observation_dim_fixed(self) -> None:
         """More groups partition rather than enlarge the observation space."""
         design = RecoveryDesign(
-            n_groups=Sweep(2, (1, 3, 10, 30)),
+            n_groups=Sweep(2, (1, 2, 3, 5, 6, 10, 15, 30)),
             group_count_total_observation_dim=30,
         )
 
@@ -76,19 +76,32 @@ class TestRecoveryDesign:
 
         assert tuple(condition.group_dims for condition in actual) == (
             (30,),
+            (15, 15),
             (10, 10, 10),
+            (6,) * 5,
+            (5,) * 6,
             (3,) * 10,
+            (2,) * 15,
             (1,) * 30,
         )
         assert all(condition.observation_dim == 30 for condition in actual)
-        assert tuple(condition.n_groups for condition in actual) == (1, 3, 10, 30)
+        assert tuple(condition.n_groups for condition in actual) == (
+            1,
+            2,
+            3,
+            5,
+            6,
+            10,
+            15,
+            30,
+        )
 
     @pytest.mark.parametrize(
         ("sweep", "expected"),
         [
-            ("observation_dim_per_group", (3, 10, 30, 100)),
-            ("generating_latent_dim", (1, 3, 10, 30)),
-            ("signal_to_noise_ratio", (0.1, 0.3, 1.0, 3.0, 10.0)),
+            ("observation_dim_per_group", (3, 5, 10, 20, 30, 50, 100)),
+            ("generating_latent_dim", (1, 2, 3, 5, 10, 20, 30)),
+            ("signal_to_noise_ratio", (0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0)),
         ],
     )
     def test_other_sweeps_preserve_value_order(
@@ -119,7 +132,7 @@ class TestRecoveryDesign:
 
         assert actual["n_samples"] == {
             "default": 1_000,
-            "values": [100, 1_000, 10_000, 100_000],
+            "values": [100, 300, 1_000, 3_000, 10_000, 30_000, 100_000],
         }
         assert actual["group_count_total_observation_dim"] == 30
         assert "base_seed" not in actual

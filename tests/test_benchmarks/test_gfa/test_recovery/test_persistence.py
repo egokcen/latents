@@ -46,7 +46,9 @@ def _result_row(**changes: object) -> GFARecoveryResultRow:
         noise_variance_relative_error=0.4,
         ard_variance_relative_error=0.5,
         denoised_signal_r2=0.6,
+        denoised_signal_r2_limit=0.65,
         prediction_r2=0.7,
+        prediction_r2_limit=0.75,
         prediction_mean_squared_error=0.8,
     )
     return replace(row, **changes)
@@ -77,9 +79,11 @@ def _complete_recovery_rows(
         for condition in recovery_conditions(design, sweep=sweep):
             for repetition in range(design.n_repetitions):
                 prediction_r2 = result_row.prediction_r2
+                prediction_r2_limit = result_row.prediction_r2_limit
                 prediction_mean_squared_error = result_row.prediction_mean_squared_error
                 if condition.n_groups == 1:
                     prediction_r2 = None
+                    prediction_r2_limit = None
                     prediction_mean_squared_error = None
                 rows.append(
                     replace(
@@ -92,6 +96,7 @@ def _complete_recovery_rows(
                         n_groups=condition.n_groups,
                         signal_to_noise_ratio=condition.signal_to_noise_ratio,
                         prediction_r2=prediction_r2,
+                        prediction_r2_limit=prediction_r2_limit,
                         prediction_mean_squared_error=(prediction_mean_squared_error),
                     )
                 )
@@ -120,17 +125,18 @@ class TestRecoveryResultFragmentPersistence:
 
         assert load_recovery_result_fragment(path) == expected
 
-    def test_round_trip_preserves_missing_prediction_metrics(
+    def test_round_trip_preserves_missing_prediction_values(
         self,
         result_row: GFARecoveryResultRow,
         tmp_path: Path,
     ) -> None:
-        """Empty CSV cells preserve inapplicable one-group prediction metrics."""
+        """Empty CSV cells preserve inapplicable one-group prediction values."""
         path = tmp_path / "one-group.csv"
         expected = replace(
             result_row,
             n_groups=1,
             prediction_r2=None,
+            prediction_r2_limit=None,
             prediction_mean_squared_error=None,
         )
 
@@ -139,6 +145,7 @@ class TestRecoveryResultFragmentPersistence:
         with path.open(encoding="utf-8", newline="") as file:
             record = next(csv.DictReader(file))
         assert record["prediction_r2"] == ""
+        assert record["prediction_r2_limit"] == ""
         assert record["prediction_mean_squared_error"] == ""
         assert load_recovery_result_fragment(path) == (expected,)
 
