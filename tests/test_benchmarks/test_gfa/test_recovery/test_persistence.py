@@ -5,8 +5,10 @@ import math
 from dataclasses import replace
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
+import benchmarks.gfa.recovery.persistence as recovery_persistence
 from benchmarks.gfa.design import (
     RECOVERY_SWEEP_NAMES,
     RecoveryDesign,
@@ -17,6 +19,7 @@ from benchmarks.gfa.recovery.persistence import (
     load_recovery_result_fragment,
     merge_recovery_result_fragments,
     save_recovery_result_fragment,
+    save_recovery_summary,
 )
 from benchmarks.gfa.recovery.results import GFARecoveryResultRow
 
@@ -107,6 +110,39 @@ def _complete_recovery_rows(
 def result_row() -> GFARecoveryResultRow:
     """Provide one directly constructed result row without fitting a model."""
     return _result_row()
+
+
+def _fail_if_replaced(*_args: object, **_kwargs: object) -> None:
+    """Fail if persistence replaces an identical summary."""
+    msg = "An identical recovery summary was unexpectedly replaced."
+    raise AssertionError(msg)
+
+
+class TestRecoverySummaryPersistence:
+    """Test CSV persistence for derived condition summaries."""
+
+    def test_replaces_stale_summary(self, tmp_path: Path) -> None:
+        """The raw-results-derived summary supersedes stale contents."""
+        path = tmp_path / "recovery-summary.csv"
+        path.write_text("stale contents\n", encoding="utf-8")
+        expected = pd.DataFrame({"sweep": ["n_samples"], "metric_mean": [0.5]})
+
+        save_recovery_summary(path, expected)
+
+        pd.testing.assert_frame_equal(pd.read_csv(path), expected)
+
+    def test_preserves_identical_summary(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Repeated persistence avoids replacing an unchanged artifact."""
+        path = tmp_path / "recovery-summary.csv"
+        summary = pd.DataFrame({"sweep": ["n_samples"], "metric_mean": [0.5]})
+        save_recovery_summary(path, summary)
+        monkeypatch.setattr(recovery_persistence.os, "replace", _fail_if_replaced)
+
+        save_recovery_summary(path, summary)
 
 
 class TestRecoveryResultFragmentPersistence:

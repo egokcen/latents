@@ -113,9 +113,9 @@ def run(args: argparse.Namespace) -> None:
         device=device,
     )
     logger.info(
-        "Validated %d recovery results in %s",
+        "Validated %d recovery results and their condition summary in %s",
         len(rows),
-        run_directory / "recovery.csv",
+        run_directory,
     )
 
 

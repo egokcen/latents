@@ -27,17 +27,24 @@ from benchmarks.gfa.recovery.persistence import (
     load_recovery_result_fragment,
     merge_recovery_result_fragments,
     save_recovery_result_fragment,
+    save_recovery_summary,
 )
 from benchmarks.gfa.recovery.results import (
     GFARecoveryResultRow,
     build_recovery_result_row,
 )
+from benchmarks.gfa.recovery.summary import summarize_recovery_results
 from benchmarks.gfa.simulation import simulate_recovery_sweep
 from latents.gfa.fitting.solvers import CAVI
 
 _RECOVERY_STUDY_ID = 0
 _RECOVERY_STUDY_NAME = "gfa_recovery"
 _RECOVERY_RESULT_FILENAME = "recovery.csv"
+_RECOVERY_SUMMARY_FILENAME = "recovery-summary.csv"
+_RECOVERY_RESULT_FILENAMES = (
+    _RECOVERY_RESULT_FILENAME,
+    _RECOVERY_SUMMARY_FILENAME,
+)
 _MANIFEST_FILENAME = "manifest.json"
 _FRAGMENT_DIRECTORY_NAME = "fragments"
 
@@ -441,8 +448,9 @@ def finalize_recovery_run(
     Notes
     -----
     A valid existing `recovery.csv` is returned without rewriting it. Otherwise,
-    every expected fragment must be present before the final table is written. The
-    fragments remain available for diagnosis and reproducible reassembly.
+    every expected fragment must be present before the final table is written. A
+    condition-level summary is then derived from the complete results. The fragments
+    remain available for diagnosis and reproducible reassembly.
     """
     if not isinstance(design, RecoveryDesign):
         msg = "design must be a RecoveryDesign."
@@ -464,38 +472,42 @@ def finalize_recovery_run(
 
     result_path = run_path / _RECOVERY_RESULT_FILENAME
     if result_path.exists():
-        return merge_recovery_result_fragments(
+        rows = merge_recovery_result_fragments(
             (result_path,),
             design=design,
             benchmark_run_id=benchmark_run_id,
         )
+    else:
+        fragment_directory = run_path / _FRAGMENT_DIRECTORY_NAME
+        fragment_paths = tuple(
+            recovery_fragment_path(fragment_directory, work_unit)
+            for work_unit in recovery_work_units(design)
+        )
+        missing_paths = tuple(path for path in fragment_paths if not path.is_file())
+        if missing_paths:
+            missing_names = tuple(path.name for path in missing_paths)
+            msg = f"Recovery run is missing result fragments: {missing_names}."
+            raise ValueError(msg)
 
-    fragment_directory = run_path / _FRAGMENT_DIRECTORY_NAME
-    fragment_paths = tuple(
-        recovery_fragment_path(fragment_directory, work_unit)
-        for work_unit in recovery_work_units(design)
-    )
-    missing_paths = tuple(path for path in fragment_paths if not path.is_file())
-    if missing_paths:
-        missing_names = tuple(path.name for path in missing_paths)
-        msg = f"Recovery run is missing result fragments: {missing_names}."
-        raise ValueError(msg)
+        rows = merge_recovery_result_fragments(
+            fragment_paths,
+            design=design,
+            benchmark_run_id=benchmark_run_id,
+        )
+        save_recovery_result_fragment(result_path, rows)
+        reloaded_rows = merge_recovery_result_fragments(
+            (result_path,),
+            design=design,
+            benchmark_run_id=benchmark_run_id,
+        )
+        if reloaded_rows != rows:
+            msg = "Final recovery results changed during persistence."
+            raise RuntimeError(msg)
+        rows = reloaded_rows
 
-    rows = merge_recovery_result_fragments(
-        fragment_paths,
-        design=design,
-        benchmark_run_id=benchmark_run_id,
-    )
-    save_recovery_result_fragment(result_path, rows)
-    reloaded_rows = merge_recovery_result_fragments(
-        (result_path,),
-        design=design,
-        benchmark_run_id=benchmark_run_id,
-    )
-    if reloaded_rows != rows:
-        msg = "Final recovery results changed during persistence."
-        raise RuntimeError(msg)
-    return reloaded_rows
+    summary = summarize_recovery_results(rows)
+    save_recovery_summary(run_path / _RECOVERY_SUMMARY_FILENAME, summary)
+    return rows
 
 
 def run_recovery_study(
@@ -791,7 +803,7 @@ def _make_recovery_manifest(
         environment=environment,
         execution=execution,
         base_seed=design.base_seed,
-        result_files=(_RECOVERY_RESULT_FILENAME,),
+        result_files=_RECOVERY_RESULT_FILENAMES,
     )
 
 
@@ -807,7 +819,7 @@ def _validate_recovery_manifest(
         benchmark_run_id,
         design.to_dict(),
         design.base_seed,
-        (_RECOVERY_RESULT_FILENAME,),
+        _RECOVERY_RESULT_FILENAMES,
     )
     actual_fields = (
         manifest.study_name,

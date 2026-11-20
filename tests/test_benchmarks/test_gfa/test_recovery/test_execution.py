@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import torch
 
@@ -30,6 +31,7 @@ from benchmarks.gfa.recovery.persistence import (
     save_recovery_result_fragment,
 )
 from benchmarks.gfa.recovery.results import GFARecoveryResultRow
+from benchmarks.gfa.recovery.summary import summarize_recovery_results
 from latents.gfa.fitting.solvers import CAVI
 
 
@@ -226,9 +228,13 @@ class TestPrepareRecoveryRun:
         assert manifest.study_name == "gfa_recovery"
         assert manifest.study_configuration == _design().to_dict()
         assert manifest.base_seed == _design().base_seed
-        assert manifest.result_files == ("recovery.csv",)
+        assert manifest.result_files == (
+            "recovery.csv",
+            "recovery-summary.csv",
+        )
         assert (tmp_path / "fragments").is_dir()
         assert not (tmp_path / "recovery.csv").exists()
+        assert not (tmp_path / "recovery-summary.csv").exists()
 
     def test_restores_compatible_manifest_without_rewriting(
         self,
@@ -582,7 +588,7 @@ class TestFinalizeRecoveryRun:
         result_rows: tuple[GFARecoveryResultRow, ...],
         tmp_path: Path,
     ) -> None:
-        """Finalization merges every requested row into `recovery.csv`."""
+        """Finalization writes complete raw and condition-level results."""
         _write_complete_recovery_fragments(tmp_path, result_rows[0])
 
         actual = finalize_recovery_run(
@@ -592,8 +598,14 @@ class TestFinalizeRecoveryRun:
         )
 
         result_path = tmp_path / "recovery.csv"
+        summary_path = tmp_path / "recovery-summary.csv"
         assert result_path.is_file()
         assert load_recovery_result_fragment(result_path) == actual
+        pd.testing.assert_frame_equal(
+            pd.read_csv(summary_path),
+            summarize_recovery_results(actual),
+            check_dtype=False,
+        )
         assert tuple(row.sweep for row in actual) == tuple(
             sweep
             for sweep in RECOVERY_SWEEP_NAMES
@@ -646,6 +658,67 @@ class TestFinalizeRecoveryRun:
         )
 
         assert actual == expected
+
+    def test_derives_missing_summary_from_existing_result(
+        self,
+        result_rows: tuple[GFARecoveryResultRow, ...],
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A completed raw table can restore its missing derived summary."""
+        _write_complete_recovery_fragments(tmp_path, result_rows[0])
+        expected = finalize_recovery_run(
+            _design(),
+            run_directory=tmp_path,
+            benchmark_run_id="gfa-recovery-finalization-test",
+        )
+        summary_path = tmp_path / "recovery-summary.csv"
+        summary_path.unlink()
+        monkeypatch.setattr(
+            recovery_execution,
+            "save_recovery_result_fragment",
+            _fail_if_saved,
+        )
+
+        actual = finalize_recovery_run(
+            _design(),
+            run_directory=tmp_path,
+            benchmark_run_id="gfa-recovery-finalization-test",
+        )
+
+        assert actual == expected
+        pd.testing.assert_frame_equal(
+            pd.read_csv(summary_path),
+            summarize_recovery_results(expected),
+            check_dtype=False,
+        )
+
+    def test_replaces_stale_summary_from_existing_result(
+        self,
+        result_rows: tuple[GFARecoveryResultRow, ...],
+        tmp_path: Path,
+    ) -> None:
+        """A stale derived summary is rebuilt from the validated raw table."""
+        _write_complete_recovery_fragments(tmp_path, result_rows[0])
+        expected = finalize_recovery_run(
+            _design(),
+            run_directory=tmp_path,
+            benchmark_run_id="gfa-recovery-finalization-test",
+        )
+        summary_path = tmp_path / "recovery-summary.csv"
+        summary_path.write_text("stale contents\n", encoding="utf-8")
+
+        finalize_recovery_run(
+            _design(),
+            run_directory=tmp_path,
+            benchmark_run_id="gfa-recovery-finalization-test",
+        )
+
+        pd.testing.assert_frame_equal(
+            pd.read_csv(summary_path),
+            summarize_recovery_results(expected),
+            check_dtype=False,
+        )
 
     def test_rejects_missing_fragment_before_writing_result(
         self,
@@ -733,6 +806,7 @@ class TestRunRecoveryStudy:
         assert load_recovery_result_fragment(run_directory / "recovery.csv") == (
             expected_rows
         )
+        assert (run_directory / "recovery-summary.csv").is_file()
 
     def test_records_actual_execution_settings(
         self,

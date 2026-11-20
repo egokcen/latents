@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import fields
 from pathlib import Path
 
+import pandas as pd
+
 from benchmarks.gfa.design import (
     RECOVERY_SWEEP_NAMES,
     RecoveryDesign,
@@ -25,6 +27,57 @@ _RecoveryResultIdentity = tuple[
     int,
     float,
 ]
+
+
+def save_recovery_summary(
+    path: str | os.PathLike[str],
+    summary: pd.DataFrame,
+) -> None:
+    """Atomically write a condition-level recovery summary as CSV.
+
+    Parameters
+    ----------
+    path : str or PathLike
+        Destination CSV file. Its parent directory must already exist.
+    summary : pandas.DataFrame
+        Nonempty condition-level table produced by
+        :func:`~benchmarks.gfa.recovery.summary.summarize_recovery_results`.
+
+    Raises
+    ------
+    TypeError
+        If `summary` is not a pandas data frame.
+    ValueError
+        If `summary` is empty.
+
+    Notes
+    -----
+    The summary is derived from the complete repetition-level results. An
+    existing summary is therefore replaced when its contents differ, while an
+    identical file is left untouched.
+    """
+    if not isinstance(summary, pd.DataFrame):
+        msg = "summary must be a pandas DataFrame."
+        raise TypeError(msg)
+    if summary.empty:
+        msg = "summary must be nonempty."
+        raise ValueError(msg)
+
+    destination = Path(path)
+    file_descriptor, temporary_path = tempfile.mkstemp(
+        dir=destination.parent,
+        prefix=f".{destination.name}.",
+        suffix=".tmp",
+    )
+    os.close(file_descriptor)
+    temporary = Path(temporary_path)
+    try:
+        summary.to_csv(temporary, index=False, lineterminator="\n")
+        if destination.exists() and destination.read_bytes() == temporary.read_bytes():
+            return
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def save_recovery_result_fragment(
