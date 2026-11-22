@@ -170,7 +170,7 @@ class RecoveryDesign:
         (0.03, 0.1, 0.3, 1.0, 3.0, 10.0, 30.0),
     )
     group_count_total_observation_dim: int = 30
-    n_repetitions: int = 10
+    n_repetitions: int = 20
     held_out_n_samples: int = 1_000
     base_seed: int = 42
 

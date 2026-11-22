@@ -1,0 +1,127 @@
+{
+  "benchmark_format_version": 1,
+  "benchmark_run_id": "gfa-recovery-20-4302cd3",
+  "created_at": "2026-11-22T17:01:21.058813+00:00",
+  "study": {
+    "name": "gfa_recovery",
+    "configuration": {
+      "n_samples": {
+        "default": 1000,
+        "values": [
+          100,
+          300,
+          1000,
+          3000,
+          10000,
+          30000,
+          100000
+        ]
+      },
+      "observation_dim_per_group": {
+        "default": 30,
+        "values": [
+          3,
+          5,
+          10,
+          20,
+          30,
+          50,
+          100
+        ]
+      },
+      "generating_latent_dim": {
+        "default": 3,
+        "values": [
+          1,
+          2,
+          3,
+          5,
+          10,
+          20,
+          30
+        ]
+      },
+      "n_groups": {
+        "default": 2,
+        "values": [
+          1,
+          2,
+          3,
+          5,
+          6,
+          10,
+          15,
+          30
+        ]
+      },
+      "signal_to_noise_ratio": {
+        "default": 1.0,
+        "values": [
+          0.03,
+          0.1,
+          0.3,
+          1.0,
+          3.0,
+          10.0,
+          30.0
+        ]
+      },
+      "group_count_total_observation_dim": 30,
+      "n_repetitions": 20,
+      "held_out_n_samples": 1000
+    }
+  },
+  "source": {
+    "git_commit": "4302cd3a2925692e753998f1b5bcf8f170ea237c",
+    "git_dirty": false,
+    "latents_version": "0.1.dev216+g4302cd3a2"
+  },
+  "environment": {
+    "software": {
+      "python": "3.11.18",
+      "torch": "2.14.1+cu130",
+      "numpy": "2.3.5",
+      "scipy": "1.16.3",
+      "joblib": "1.6.0"
+    },
+    "operating_system": {
+      "system": "Linux",
+      "release": "6.8.0-1064-nvidia",
+      "platform": "Linux-6.8.0-1064-nvidia-x86_64-with-glibc2.39"
+    },
+    "hardware": {
+      "machine": "x86_64",
+      "processor": "x86_64",
+      "cpu_count_physical": 30,
+      "cpu_count_logical": 30,
+      "memory_bytes": 238546341888
+    },
+    "device": {
+      "name": "cpu",
+      "type": "cpu"
+    }
+  },
+  "execution": {
+    "solver": {
+      "name": "cavi",
+      "max_iterations": 10000,
+      "relative_tolerance": 1e-06,
+      "absolute_tolerance": 0.0,
+      "minimum_private_variance_fraction": 0.001,
+      "execution": "eager"
+    },
+    "dtype": "float64",
+    "device": "cpu",
+    "n_workers": 28,
+    "threads_per_worker": 1
+  },
+  "randomness": {
+    "base_seed": 42
+  },
+  "results": {
+    "files": [
+      "recovery.csv",
+      "recovery-summary.csv"
+    ]
+  }
+}

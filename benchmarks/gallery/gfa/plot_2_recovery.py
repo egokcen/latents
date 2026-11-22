@@ -1,136 +1,143 @@
 """
-GFA parameter recovery benchmarks
-==================================
+GFA recovery and prediction benchmarks
+======================================
 
-These benchmarks measure how well the fitted model recovers ground truth parameters
-across varying conditions.
+How much evidence does group factor analysis (GFA) need to recover known structure?
+These benchmarks fit GFA to controlled simulations while varying the amount of data,
+the model dimensions, the number of groups, and the signal-to-noise ratio (SNR). The
+same fits also predict held-out observations in each group from the remaining groups.
 
-Each sweep varies one factor while holding others at sensible defaults:
+Each sweep changes one factor while holding the others at these reference values:
+1,000 samples, 30 observed dimensions per group, 3 latent dimensions, 2 groups, and an
+SNR of 1. The group-count sweep instead holds the total observed dimensionality fixed
+at 30. Recovery fits use the generating latent dimensionality so that this study can
+focus on parameter estimation; the separate dimensionality benchmark evaluates
+overcomplete fits and latent selection.
 
-- **n_samples** = 1000, **y_dim** = 30/group, **x_dim** = 3,
-  **n_groups** = 2, **snr** = 1.0
+Every point is the mean across 20 independent simulations and fits. Shaded regions
+show the standard error of the mean. All three panels use error measures, so lower is
+better:
 
-Results show mean ± SEM across 10 independent runs per configuration.
-
-Five metrics are reported:
-
-1. Subspace error (C) — loading subspace recovery
-2. Rel. L2 error (d) — observation mean recovery
-3. Rel. L2 error (noise var.) — noise variance recovery
-4. Rel. L2 error (ARD var.) — automatic relevance determination (ARD) variance recovery
-5. Signal error (1 - R²) — a proxy for latent recovery
+- **Loading subspaces** compare the generating and fitted loading spaces. Omission
+  error asks how much of the generating subspace the fit misses. Symmetric error also
+  accounts for fitted directions outside that subspace.
+- **Observation parameters** report relative errors for offsets, noise variances, and
+  automatic relevance determination (ARD) variances.
+- **Signals and prediction** report one minus the coefficient of determination,
+  ``1 - R²``, as unexplained variance. Denoised-signal recovery evaluates the fitted
+  latent representation of the training samples. Cross-group prediction evaluates
+  independent held-out samples.
 """
-
-# %%
-# Imports and setup
-# -----------------
 
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from benchmarks.plotting import plot_recovery_sweep
+from benchmarks.gfa.recovery.plotting import plot_recovery_sweep
 
-# Paths to pre-computed benchmark data
-DATA_DIR = Path("../data")
-GFA_RECOVERY_DIR = DATA_DIR / "gfa/recovery"
-
-
-def load_recovery_sweep(name: str) -> pd.DataFrame:
-    """Load a recovery sweep CSV."""
-    return pd.read_csv(GFA_RECOVERY_DIR / f"{name}.csv")
+DATA_DIRECTORY = Path("../data/gfa/recovery")
+RECOVERY_SUMMARY = pd.read_csv(DATA_DIRECTORY / "recovery-summary.csv")
 
 
 # %%
-# Recovery vs number of samples
-# -----------------------------
+# More samples improve parameter and subspace recovery
+# ----------------------------------------------------
 #
-# More samples provide more evidence for parameter estimation.
-# All metrics should improve (errors decrease) as sample count grows.
+# This sweep increases :math:`N`, the number of samples, while holding the model
+# dimensions and SNR fixed. Loading-subspace errors (left panel, blue and orange),
+# offset error (center, green), and noise-variance error (center, red) closely follow
+# the gray :math:`N^{-1/2}` reference slopes. This is the usual rate for estimation
+# errors governed by independent samples.
 #
-# ARD variance error plateaus despite increasing N. Each ARD parameter is informed by
-# the D loading entries in its column (per group), not by N samples. Once the loadings
-# are well-estimated, the addition of more samples provides diminishing returns for
-# estimating ARD parameters.
+# ARD variance error changes much less (center, purple). ARD assigns one precision to
+# each latent dimension in each group, and every observed dimension in that group
+# contributes one loading to its estimate. Increasing :math:`N` does not add loading
+# entries; the observation-dimension sweep below varies the quantity that does.
+#
+# The best possible case would recover the generating parameters exactly. Even in that
+# case, observation noise limits conditional reconstruction of the latent signal and
+# prediction of an unobserved group. The dashed colored lines in the right panel show
+# these population error limits. The fitted model approaches both as :math:`N` grows.
 
-df_n_samples = load_recovery_sweep("n_samples")
-plot_recovery_sweep(
-    df_n_samples,
-    title="Recovery vs number of samples (N)",
-    xlabel="Number of samples",
-)
+plot_recovery_sweep(RECOVERY_SUMMARY, sweep="n_samples")
 plt.show()
 
-# %%
-# Recovery vs observed dimensionality
-# ------------------------------------
-#
-# More observed dimensions per group provide more views of the underlying latent
-# structure, improving recovery.
-#
-# ARD variance improves monotonically with D — the complement of the N-sweep result.
-# More dimensions per group means more loading entries informing each alpha, so D is
-# the effective sample size for ARD estimation.
 
-df_y_dim = load_recovery_sweep("y_dim_per_group")
-plot_recovery_sweep(
-    df_y_dim,
-    title="Recovery vs observed dimensionality (D)",
-    xlabel="Observed dims per group",
-)
+# %%
+# More observed dimensions reveal latent structure
+# -------------------------------------------------
+#
+# This sweep increases :math:`D_m`, the number of observed dimensions in each group,
+# while retaining three latent dimensions. With only three or five observations per
+# group, loading-subspace recovery is difficult (left panel). Recovery improves
+# sharply once each group provides more views of the latent structure.
+#
+# Additional dimensions also improve ARD recovery (center, purple): each group-level
+# latent precision is then estimated from more entries in the corresponding loading
+# column. Its trend is close to the gray :math:`D_m^{-1/2}` reference. Denoised-signal
+# recovery benefits strongly from the extra observations available for latent
+# inference (right, brown). Cross-group prediction improves more gradually (pink)
+# because uncertainty remains in both the inferred latent variables and target group.
+
+plot_recovery_sweep(RECOVERY_SUMMARY, sweep="observation_dim_per_group")
 plt.show()
 
-# %%
-# Recovery vs latent dimensionality
-# ----------------------------------
-#
-# Higher latent dimensionality means greater complexity of the underlying signal and
-# more parameters to estimate. Recovery difficulty generally increases with K.
 
-df_x_dim = load_recovery_sweep("x_dim")
-plot_recovery_sweep(
-    df_x_dim,
-    title="Recovery vs latent dimensionality (K)",
-    xlabel="Latent dimensions",
-)
+# %%
+# Higher latent dimensionality makes recovery harder
+# --------------------------------------------------
+#
+# This sweep increases :math:`K`, the number of latent dimensions, while holding the
+# sample count and observed dimensionality fixed. The model must estimate a larger
+# loading space and more latent-group relationships from the same amount of data, so
+# subspace, parameter, and signal-recovery errors increase across the three panels.
+#
+# The subspace curves (left) and noise-variance curve (center, red) bend upward near 10
+# latent dimensions. At that point, each group has roughly three observed dimensions
+# per latent dimension. This mirrors the transition in the observation-dimension sweep
+# near the same ratio. A plausible explanation is that each latent direction has less
+# loading information, while the fixed unitwise SNR is divided among more latent
+# contributions. Prediction error also increases (right, pink), although less steeply
+# than denoised-signal error (brown).
+
+plot_recovery_sweep(RECOVERY_SUMMARY, sweep="generating_latent_dim")
 plt.show()
 
-# %%
-# Recovery vs number of groups
-# -----------------------------
-#
-# This sweep holds total D = 30 constant while varying the number of groups.
-# All but the ARD metrics stay largely flat — total D is constant, so the
-# information about the latent structure is unchanged.
-#
-# ARD error increases sharply because the number of alpha parameters grows as M x K
-# while the per-group dimensionality (D/M) that informs each parameter shrinks. At
-# M = 30, each group has D/M = 1 observed dimension, making the ARD parameters
-# difficult to estimate.
 
-df_n_groups = load_recovery_sweep("n_groups")
-plot_recovery_sweep(
-    df_n_groups,
-    title="Recovery vs number of groups (M)",
-    xlabel="Number of groups",
-)
+# %%
+# More groups primarily challenge ARD recovery
+# --------------------------------------------
+#
+# This sweep increases :math:`M`, the number of groups, while holding the total observed
+# dimensionality at 30. Subspace, offset, noise-variance, signal, and prediction errors
+# remain nearly constant across their respective panels. ARD variance is the clear
+# exception (center, purple): more groups mean fewer observed dimensions and therefore
+# fewer loading entries per group-level latent precision. The resulting trend is close
+# to the gray :math:`M^{1/2}` reference. Cross-group prediction is undefined for the
+# single-group condition, so the pink curve begins at two groups.
+
+plot_recovery_sweep(RECOVERY_SUMMARY, sweep="n_groups")
 plt.show()
 
-# %%
-# Recovery vs signal-to-noise ratio
-# ----------------------------------
-#
-# Higher SNR makes parameters easier to estimate. This sweep holds
-# the signal structure fixed and varies only the noise level.
-#
-# ARD variance shows modest improvement with SNR but does not vanish.
-# As with the N sweep, the bottleneck is D/K, not signal quality.
 
-df_snr = load_recovery_sweep("snr")
-plot_recovery_sweep(
-    df_snr,
-    title="Recovery vs signal-to-noise ratio (SNR)",
-    xlabel="Signal-to-noise ratio",
-)
+# %%
+# Higher SNR improves subspace and signal recovery
+# ------------------------------------------------
+#
+# This sweep retains the same generating loadings, offsets, latent variables, and
+# standardized noise draws across SNR conditions within each repetition; only the
+# observation-noise scale changes. Above an SNR of 0.3, loading-subspace error follows
+# the gray
+# :math:`\mathrm{SNR}^{-1/2}` reference almost exactly (left panel). Offset and
+# denoised-signal recovery also improve (center, green; right, brown). Relative
+# noise-variance error remains approximately constant over most of the range (center,
+# red), so these results do not show a strong dependence of its relative error on SNR.
+#
+# Cross-group prediction improves more slowly than denoised-signal recovery (right,
+# pink). The denoised target excludes observation noise and uses all observed groups.
+# In contrast, prediction withholds the target group, whose observation noise cannot
+# be inferred from the source groups.
+
+plot_recovery_sweep(RECOVERY_SUMMARY, sweep="signal_to_noise_ratio")
 plt.show()
