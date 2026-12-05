@@ -30,7 +30,6 @@ def register(method_parsers: argparse._SubParsersAction) -> None:
     study_parsers = gfa_parser.add_subparsers(dest="study", required=True)
     recovery_cli.register(study_parsers)
     _register_runtime(study_parsers)
-    _register_dimensionality(study_parsers)
 
 
 def _register_runtime(study_parsers: argparse._SubParsersAction) -> None:
@@ -65,36 +64,10 @@ def _register_runtime(study_parsers: argparse._SubParsersAction) -> None:
     parser.set_defaults(benchmark_handler=_run_runtime_command)
 
 
-def _register_dimensionality(study_parsers: argparse._SubParsersAction) -> None:
-    """Register the legacy dimensionality command during its migration."""
-    parser = study_parsers.add_parser(
-        "dimensionality",
-        help="Run dimensionality recovery benchmarks",
-    )
-    parser.add_argument(
-        "--workers",
-        type=int,
-        default=1,
-        help="Number of local worker processes (default: 1)",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=_DEFAULT_OUTPUT_DIRECTORY,
-        help="Output directory (default: benchmarks/results/gfa)",
-    )
-    parser.set_defaults(benchmark_handler=_run_dimensionality_command)
-
-
 def _run_runtime_command(args: argparse.Namespace) -> None:
     """Run the requested legacy runtime sweep or sweeps."""
     sweeps = _RUNTIME_SWEEPS if args.all else (args.sweep,)
     run_runtime(sweeps, args.workers, args.output)
-
-
-def _run_dimensionality_command(args: argparse.Namespace) -> None:
-    """Run the legacy dimensionality recovery study."""
-    run_dimensionality(args.workers, args.output)
 
 
 def run_runtime(
@@ -117,65 +90,14 @@ def run_runtime(
         _run_runtime_sweep(sweep_name, workers, output_directory)
 
 
-def run_dimensionality(workers: int, output_directory: Path) -> None:
-    """Run the legacy dimensionality recovery study.
-
-    Parameters
-    ----------
-    workers : int
-        Number of local worker processes.
-    output_directory : pathlib.Path
-        Directory receiving dimensionality result files.
-    """
-    # Delay these legacy imports so their NumPy-era data dependencies do not
-    # prevent migrated benchmark commands from using the repository CLI.
-    from benchmarks.gfa import dimensionality
-    from benchmarks.gfa.config import DIMENSIONALITY_CONFIG
-
-    config = DIMENSIONALITY_CONFIG
-    logger.info("Running dimensionality benchmark with %d workers", workers)
-
-    results_and_warnings = list(
-        tqdm(
-            Parallel(n_jobs=workers, return_as="generator")(
-                delayed(dimensionality.run_single_run)(config, run_index)
-                for run_index in range(config.n_runs)
-            ),
-            total=config.n_runs,
-            desc="dimensionality",
-        )
-    )
-    all_results = []
-    all_warnings = []
-    for results, warnings in results_and_warnings:
-        all_results.extend(results)
-        all_warnings.extend(warnings)
-    if all_warnings:
-        logger.warning("%d fits had issues", len(all_warnings))
-        for warning in all_warnings:
-            logger.warning(
-                "n_samples=%s, snr=%s, run=%s: %s",
-                warning["n_samples"],
-                warning["snr"],
-                warning["run_idx"],
-                warning["issues"],
-            )
-
-    dimensionality_directory = output_directory / "dimensionality"
-    dimensionality_directory.mkdir(parents=True, exist_ok=True)
-    result_path = dimensionality_directory / "n_samples_snr.csv"
-    dimensionality.aggregate_results(all_results).to_csv(result_path, index=False)
-    logger.info("Saved results to %s", result_path)
-
-
 def _run_runtime_sweep(
     sweep_name: str,
     n_workers: int,
     output_directory: Path,
 ) -> None:
     """Run one legacy runtime scaling sweep."""
-    # Delay these legacy imports for the same migration boundary described in
-    # `run_dimensionality`.
+    # Delay these legacy imports so NumPy-era runtime dependencies do not
+    # prevent migrated benchmark commands from using the repository CLI.
     from benchmarks.gfa import runtime
     from benchmarks.gfa.config import RUNTIME_CONFIG
 

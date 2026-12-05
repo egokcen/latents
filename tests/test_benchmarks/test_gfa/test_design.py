@@ -192,12 +192,16 @@ class TestDimensionalityDesign:
             ({"n_samples": (100, 100)}, "unique"),
             ({"signal_to_noise_ratio": (1.0, 1.0)}, "unique"),
             ({"group_dims": ()}, "positive"),
+            ({"group_dims": (25, 25)}, "requires one group"),
             ({"generating_latent_dim": 0}, "positive"),
             (
                 {"generating_latent_dim": 10, "fitted_latent_dim": 10},
                 "exceed",
             ),
             ({"n_repetitions": 0}, "positive"),
+            ({"shared_variance_threshold": 0.0}, "finite"),
+            ({"signal_to_noise_ratio_threshold": -1.0}, "nonnegative"),
+            ({"analysis_method": "unsupported"}, "analysis_method"),
             ({"base_seed": -1}, "nonnegative"),
         ],
     )
@@ -217,5 +221,8 @@ class TestDimensionalityDesign:
         assert actual["group_dims"] == [50]
         assert actual["generating_latent_dim"] == 10
         assert actual["fitted_latent_dim"] == 20
+        assert actual["shared_variance_threshold"] == 0.02
+        assert actual["signal_to_noise_ratio_threshold"] == 0.001
+        assert actual["analysis_method"] == "posterior_predictive"
         assert "base_seed" not in actual
         json.dumps(actual)

@@ -12,6 +12,7 @@ RecoverySweepName = Literal[
     "n_groups",
     "signal_to_noise_ratio",
 ]
+DimensionalityAnalysisMethod = Literal["posterior_predictive", "posterior_mean"]
 
 RECOVERY_SWEEP_NAMES: tuple[RecoverySweepName, ...] = (
     "n_samples",
@@ -260,7 +261,7 @@ class RecoveryCondition:
     n_samples : int
         Number of training samples.
     group_dims : tuple of int
-        Observation dimensionality of each group.
+        Observation dimensionality of the study's single group.
     generating_latent_dim : int
         Latent dimensionality of the generating model.
     signal_to_noise_ratio : float
@@ -425,6 +426,14 @@ class DimensionalityDesign:
         Initial latent dimensionality of the deliberately overcomplete fitted model.
     n_repetitions : int
         Number of independent simulation repetitions per condition.
+    shared_variance_threshold : float
+        Inclusive shared-variance fraction threshold used to select latent
+        dimensions.
+    signal_to_noise_ratio_threshold : float
+        Inclusive groupwise signal-to-noise ratio threshold used to select any
+        latent dimensions.
+    analysis_method : {"posterior_predictive", "posterior_mean"}
+        Posterior summary used to calculate loading and noise variance.
     base_seed : int
         Nonnegative seed from which study random streams are derived.
     """
@@ -435,6 +444,9 @@ class DimensionalityDesign:
     generating_latent_dim: int = 10
     fitted_latent_dim: int = 20
     n_repetitions: int = 10
+    shared_variance_threshold: float = 0.02
+    signal_to_noise_ratio_threshold: float = 0.001
+    analysis_method: DimensionalityAnalysisMethod = "posterior_predictive"
     base_seed: int = 42
 
     def __post_init__(self) -> None:
@@ -450,6 +462,9 @@ class DimensionalityDesign:
             msg = "signal_to_noise_ratio must contain unique values."
             raise ValueError(msg)
         _validate_positive_integer_tuple("group_dims", self.group_dims)
+        if len(self.group_dims) != 1:
+            msg = "The dimensionality study currently requires one group."
+            raise ValueError(msg)
         for name in (
             "generating_latent_dim",
             "fitted_latent_dim",
@@ -458,6 +473,33 @@ class DimensionalityDesign:
             _validate_positive_integer(name, getattr(self, name))
         if self.fitted_latent_dim <= self.generating_latent_dim:
             msg = "fitted_latent_dim must exceed generating_latent_dim."
+            raise ValueError(msg)
+        if type(self.shared_variance_threshold) is not float:
+            msg = "shared_variance_threshold must be a float."
+            raise TypeError(msg)
+        if (
+            not math.isfinite(self.shared_variance_threshold)
+            or not 0 < self.shared_variance_threshold <= 1
+        ):
+            msg = "shared_variance_threshold must be finite and in (0, 1]."
+            raise ValueError(msg)
+        if type(self.signal_to_noise_ratio_threshold) is not float:
+            msg = "signal_to_noise_ratio_threshold must be a float."
+            raise TypeError(msg)
+        if (
+            not math.isfinite(self.signal_to_noise_ratio_threshold)
+            or self.signal_to_noise_ratio_threshold < 0
+        ):
+            msg = "signal_to_noise_ratio_threshold must be finite and nonnegative."
+            raise ValueError(msg)
+        if not isinstance(self.analysis_method, str):
+            msg = "analysis_method must be a string."
+            raise TypeError(msg)
+        if self.analysis_method not in ("posterior_predictive", "posterior_mean"):
+            msg = (
+                "analysis_method must be either 'posterior_predictive' or "
+                "'posterior_mean'."
+            )
             raise ValueError(msg)
         if type(self.base_seed) is not int:
             msg = "base_seed must be an integer."
@@ -479,6 +521,9 @@ class DimensionalityDesign:
             "generating_latent_dim": self.generating_latent_dim,
             "fitted_latent_dim": self.fitted_latent_dim,
             "n_repetitions": self.n_repetitions,
+            "shared_variance_threshold": self.shared_variance_threshold,
+            "signal_to_noise_ratio_threshold": (self.signal_to_noise_ratio_threshold),
+            "analysis_method": self.analysis_method,
         }
 
 

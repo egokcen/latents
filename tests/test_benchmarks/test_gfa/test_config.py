@@ -3,7 +3,6 @@
 import pytest
 
 from benchmarks.gfa.config import (
-    DIMENSIONALITY_CONFIG,
     RECOVERY_CONFIG,
     RUNTIME_CONFIG,
     SweepConfig,
@@ -159,69 +158,6 @@ class TestBenchmarkConfig:
             RUNTIME_CONFIG.n_runs = 5
 
 
-class TestDimensionalityConfig:
-    """Tests for DimensionalityConfig dataclass."""
-
-    def test_frozen(self):
-        """DimensionalityConfig should be immutable."""
-        with pytest.raises(AttributeError):
-            DIMENSIONALITY_CONFIG.n_runs = 5
-
-    def test_max_n_samples(self):
-        """max_n_samples should return maximum of n_samples_values."""
-        assert DIMENSIONALITY_CONFIG.max_n_samples == 10_000
-
-    def test_y_dims_shape(self):
-        """y_dims should be array of length n_groups."""
-        y_dims = DIMENSIONALITY_CONFIG.y_dims
-        assert y_dims.shape == (1,)
-        assert y_dims[0] == 50
-
-    def test_default_values(self):
-        """Check default preset values."""
-        c = DIMENSIONALITY_CONFIG
-        assert c.x_dim_true == 10
-        assert c.x_dim_init == 20
-        assert c.n_groups == 1
-        assert c.y_dim_per_group == 50
-        assert c.n_runs == 10
-
-    # --- Seed determinism ---
-
-    def test_data_seed_deterministic(self):
-        """Same run_idx should produce same data seed."""
-        seed1 = DIMENSIONALITY_CONFIG.get_data_seed(0)
-        seed2 = DIMENSIONALITY_CONFIG.get_data_seed(0)
-        assert seed1 == seed2
-
-    def test_data_seed_differs_by_run(self):
-        """Different run indices should produce different data seeds."""
-        seed0 = DIMENSIONALITY_CONFIG.get_data_seed(0)
-        seed1 = DIMENSIONALITY_CONFIG.get_data_seed(1)
-        assert seed0 != seed1
-
-    def test_obs_seed_differs_by_snr(self):
-        """Different SNR indices should produce different obs seeds."""
-        seed0 = DIMENSIONALITY_CONFIG.get_obs_seed(0, 0)
-        seed1 = DIMENSIONALITY_CONFIG.get_obs_seed(0, 1)
-        assert seed0 != seed1
-
-    def test_fit_seed_differs_by_n_samples(self):
-        """Different n_samples indices should produce different fit seeds."""
-        seed0 = DIMENSIONALITY_CONFIG.get_fit_seed(0, 0, 0)
-        seed1 = DIMENSIONALITY_CONFIG.get_fit_seed(0, 0, 1)
-        assert seed0 != seed1
-
-    def test_data_obs_fit_seeds_differ(self):
-        """Data, obs, and fit seeds should differ for same run."""
-        data = DIMENSIONALITY_CONFIG.get_data_seed(0)
-        obs = DIMENSIONALITY_CONFIG.get_obs_seed(0, 0)
-        fit = DIMENSIONALITY_CONFIG.get_fit_seed(0, 0, 0)
-        assert data != obs
-        assert data != fit
-        assert obs != fit
-
-
 class TestPresetConfigs:
     """Tests for preset configuration instances."""
 
@@ -232,7 +168,3 @@ class TestPresetConfigs:
     def test_recovery_config_snr_swept(self):
         """RECOVERY_CONFIG should have SNR swept."""
         assert RECOVERY_CONFIG.snr.is_swept is True
-
-    def test_dimensionality_config_overspecified(self):
-        """DIMENSIONALITY_CONFIG x_dim_init should exceed x_dim_true."""
-        assert DIMENSIONALITY_CONFIG.x_dim_init > DIMENSIONALITY_CONFIG.x_dim_true
