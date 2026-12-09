@@ -417,9 +417,9 @@ class DimensionalityDesign:
     n_samples : tuple of int
         Training-sample counts.
     signal_to_noise_ratio : tuple of float
-        Target SNRs evaluated at every sample count.
+        Target signal-to-noise ratios (SNRs) evaluated at every sample count.
     group_dims : tuple of int
-        Observation dimensionality of each group.
+        Observation dimensionality of the study's single group.
     generating_latent_dim : int
         Latent dimensionality of the generating model.
     fitted_latent_dim : int

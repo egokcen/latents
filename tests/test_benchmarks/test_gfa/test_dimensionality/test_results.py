@@ -1,4 +1,4 @@
-"""Tests for typed GFA dimensionality result rows."""
+"""Tests for typed group factor analysis dimensionality result rows."""
 
 from dataclasses import replace
 

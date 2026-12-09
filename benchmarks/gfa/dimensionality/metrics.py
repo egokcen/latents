@@ -1,4 +1,4 @@
-"""Dimensionality and selected-subspace metrics for GFA benchmark fits."""
+"""Dimensionality metrics for group factor analysis (GFA) benchmark fits."""
 
 from dataclasses import dataclass
 

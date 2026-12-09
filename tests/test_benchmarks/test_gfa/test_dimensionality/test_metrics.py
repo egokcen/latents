@@ -1,4 +1,4 @@
-"""Tests for GFA benchmark dimensionality metrics."""
+"""Tests for group factor analysis benchmark dimensionality metrics."""
 
 from dataclasses import replace
 
