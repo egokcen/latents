@@ -23,6 +23,31 @@ RECOVERY_SWEEP_NAMES: tuple[RecoverySweepName, ...] = (
 )
 
 
+def validate_repetition(repetition: int, n_repetitions: int) -> None:
+    """Require an index within a study's configured repetitions.
+
+    Parameters
+    ----------
+    repetition : int
+        Zero-based repetition index to check.
+    n_repetitions : int
+        Positive repetition count from a validated study design.
+
+    Raises
+    ------
+    TypeError
+        If `repetition` has a type other than `int`.
+    ValueError
+        If `repetition` is outside `[0, n_repetitions)`.
+    """
+    if type(repetition) is not int:
+        msg = "repetition must be an integer."
+        raise TypeError(msg)
+    if repetition < 0 or repetition >= n_repetitions:
+        msg = f"repetition must be in [0, {n_repetitions})."
+        raise ValueError(msg)
+
+
 def _validate_positive_integer(name: str, value: object) -> None:
     """Require one positive integer design value."""
     if type(value) is not int:
@@ -428,7 +453,7 @@ class DimensionalityDesign:
         Number of independent simulation repetitions per condition.
     shared_variance_threshold : float
         Inclusive shared-variance fraction threshold used to select latent
-        dimensions.
+        dimensions. Each generating latent variable must also meet this threshold.
     signal_to_noise_ratio_threshold : float
         Inclusive groupwise signal-to-noise ratio threshold used to select any
         latent dimensions.

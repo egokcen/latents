@@ -13,10 +13,8 @@ from benchmarks._common.metrics import (
 from benchmarks.gfa.design import DimensionalityDesign, RecoveryDesign, Sweep
 from benchmarks.gfa.dimensionality.metrics import dimensionality_metrics
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
-from benchmarks.gfa.simulation import (
-    simulate_dimensionality_grid,
-    simulate_recovery_sweep,
-)
+from benchmarks.gfa.dimensionality.simulation import simulate_dimensionality_grid
+from benchmarks.gfa.recovery.simulation import simulate_recovery_sweep
 from latents.gfa.analysis import analyze_dimensionality
 from latents.gfa.fitting.solvers import CAVI
 

@@ -22,9 +22,9 @@ from benchmarks.gfa.recovery.metrics import (
     recovery_limits,
     recovery_metrics,
 )
-from benchmarks.gfa.simulation import (
+from benchmarks.gfa.dimensionality.simulation import simulate_dimensionality_grid
+from benchmarks.gfa.recovery.simulation import (
     RecoveryConditionSimulation,
-    simulate_dimensionality_grid,
     simulate_recovery_sweep,
 )
 from latents.gfa.fitting.solvers import CAVI

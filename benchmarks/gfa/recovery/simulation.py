@@ -1,4 +1,4 @@
-"""Condition-level pairing policies for GFA benchmark simulations."""
+"""Paired simulations for the group factor analysis recovery study."""
 
 from dataclasses import dataclass
 
@@ -6,18 +6,23 @@ import torch
 
 from benchmarks._common.random import RandomStreamRole, torch_generator
 from benchmarks.gfa.design import (
-    DimensionalityCondition,
-    DimensionalityDesign,
     RecoveryCondition,
     RecoveryDesign,
     RecoverySweepName,
-    dimensionality_conditions,
     recovery_conditions,
+    validate_repetition,
 )
-from benchmarks.gfa.simulation.dataset import SimulatedDataset, sample_dataset
+from benchmarks.gfa.simulation.dataset import (
+    SimulatedDataset,
+    rebuild_dataset_observations,
+    sample_dataset,
+    subset_dataset_samples,
+    validate_dataset_against_model,
+    validate_training_dataset,
+)
 from benchmarks.gfa.simulation.generating_model import (
     GeneratingModel,
-    adjust_unitwise_signal_to_noise_ratio,
+    adjust_generating_model_signal_to_noise_ratio,
     sample_generating_model,
 )
 from latents.data import GroupLayout
@@ -25,13 +30,9 @@ from latents.observation.gaussian import (
     BayesianGaussianObservationPrior,
     BayesianGaussianObservationSample,
     GaussianObservationParams,
-    conditional_mean,
 )
 
-_BenchmarkCondition = RecoveryCondition | DimensionalityCondition
-
 _RECOVERY_STUDY_ID = 0
-_DIMENSIONALITY_STUDY_ID = 1
 _RECOVERY_SWEEP_IDS: dict[RecoverySweepName, int] = {
     "n_samples": 0,
     "observation_dim_per_group": 1,
@@ -73,51 +74,17 @@ class RecoveryConditionSimulation:
         if not isinstance(self.condition, RecoveryCondition):
             msg = "condition must be a RecoveryCondition."
             raise TypeError(msg)
-        _validate_condition_simulation(
-            self.condition,
+        validate_training_dataset(
             self.generating_model,
             self.training,
+            group_dims=self.condition.group_dims,
+            generating_latent_dim=self.condition.generating_latent_dim,
+            n_samples=self.condition.n_samples,
         )
         if not isinstance(self.held_out, SimulatedDataset):
             msg = "held_out must be a SimulatedDataset."
             raise TypeError(msg)
-        _validate_dataset_against_model(self.held_out, self.generating_model)
-
-
-@dataclass(frozen=True, slots=True, eq=False)
-class DimensionalityConditionSimulation:
-    """Store generating quantities for one dimensionality-study condition.
-
-    Parameters
-    ----------
-    condition : DimensionalityCondition
-        Complete controlled values for this condition.
-    generating_model : GeneratingModel
-        Prior and concrete parameters used for simulation.
-    training : SimulatedDataset
-        Dataset used to fit the overcomplete model.
-
-    Raises
-    ------
-    TypeError
-        If a field has an incompatible type.
-    ValueError
-        If the dataset or generating model is incompatible with the condition.
-    """
-
-    condition: DimensionalityCondition
-    generating_model: GeneratingModel
-    training: SimulatedDataset
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.condition, DimensionalityCondition):
-            msg = "condition must be a DimensionalityCondition."
-            raise TypeError(msg)
-        _validate_condition_simulation(
-            self.condition,
-            self.generating_model,
-            self.training,
-        )
+        validate_dataset_against_model(self.held_out, self.generating_model)
 
 
 def simulate_recovery_sweep(
@@ -166,7 +133,7 @@ def simulate_recovery_sweep(
     if not isinstance(design, RecoveryDesign):
         msg = "design must be a RecoveryDesign."
         raise TypeError(msg)
-    _validate_repetition(repetition, design.n_repetitions)
+    validate_repetition(repetition, design.n_repetitions)
     conditions = recovery_conditions(design, sweep=sweep)
     simulation_device = torch.device(device)
     shared_identifiers = (
@@ -189,7 +156,7 @@ def simulate_recovery_sweep(
             RecoveryConditionSimulation(
                 condition=condition,
                 generating_model=generating_model,
-                training=_subset_dataset_samples(training, condition.n_samples),
+                training=subset_dataset_samples(training, condition.n_samples),
                 held_out=held_out,
             )
             for condition in conditions
@@ -265,168 +232,6 @@ def simulate_recovery_sweep(
     return tuple(simulations)
 
 
-def simulate_dimensionality_grid(
-    design: DimensionalityDesign,
-    *,
-    repetition: int,
-    dtype: torch.dtype = torch.float64,
-    device: torch.device | str = "cpu",
-) -> tuple[DimensionalityConditionSimulation, ...]:
-    """Simulate one paired repetition of the dimensionality-study grid.
-
-    Parameters
-    ----------
-    design : DimensionalityDesign
-        Dimensionality study defining conditions, repetitions, and the base seed.
-    repetition : int
-        Zero-based independent repetition index.
-    dtype : torch.dtype, default torch.float64
-        Floating-point data type of the generated quantities.
-    device : torch.device or str, default "cpu"
-        Device of the generated quantities and random streams.
-
-    Returns
-    -------
-    tuple of DimensionalityConditionSimulation
-        Condition simulations ordered first by sample count and then by SNR.
-
-    Raises
-    ------
-    TypeError
-        If an argument has an incompatible type.
-    ValueError
-        If `repetition` lies outside the configured range.
-
-    Notes
-    -----
-    Every condition shares one maximum-size latent-variable draw and standardized
-    noise draw. Sample-count conditions use leading subsets, while SNR conditions
-    rescale the same standardized noise.
-    """
-    if not isinstance(design, DimensionalityDesign):
-        msg = "design must be a DimensionalityDesign."
-        raise TypeError(msg)
-    _validate_repetition(repetition, design.n_repetitions)
-    conditions = dimensionality_conditions(design)
-    base_condition = max(conditions, key=lambda condition: condition.n_samples)
-    simulation_device = torch.device(device)
-    identifiers = (_DIMENSIONALITY_STUDY_ID, repetition)
-
-    generating_model = sample_generating_model(
-        base_condition,
-        generator=torch_generator(
-            design.base_seed,
-            role=RandomStreamRole.GENERATING_PARAMETERS,
-            identifiers=identifiers,
-            device=simulation_device,
-        ),
-        dtype=dtype,
-        device=simulation_device,
-    )
-    maximum_training = sample_dataset(
-        generating_model,
-        base_condition.n_samples,
-        latent_generator=torch_generator(
-            design.base_seed,
-            role=RandomStreamRole.TRAINING_LATENTS,
-            identifiers=identifiers,
-            device=simulation_device,
-        ),
-        noise_generator=torch_generator(
-            design.base_seed,
-            role=RandomStreamRole.TRAINING_NOISE,
-            identifiers=identifiers,
-            device=simulation_device,
-        ),
-    )
-
-    # Construct each SNR realization once, then reuse it across nested sample
-    # counts. The dictionaries preserve object sharing without exposing caches to
-    # downstream fitting code.
-    models_by_signal_to_noise_ratio: dict[float, GeneratingModel] = {}
-    datasets_by_signal_to_noise_ratio: dict[float, SimulatedDataset] = {}
-    simulations = []
-    for condition in conditions:
-        signal_to_noise_ratio = condition.signal_to_noise_ratio
-        if signal_to_noise_ratio not in models_by_signal_to_noise_ratio:
-            adjusted_model = _adjust_generating_model_signal_to_noise_ratio(
-                generating_model,
-                signal_to_noise_ratio,
-            )
-            models_by_signal_to_noise_ratio[signal_to_noise_ratio] = adjusted_model
-            datasets_by_signal_to_noise_ratio[signal_to_noise_ratio] = (
-                _observations_for_generating_model(maximum_training, adjusted_model)
-            )
-
-        adjusted_model = models_by_signal_to_noise_ratio[signal_to_noise_ratio]
-        training = _subset_dataset_samples(
-            datasets_by_signal_to_noise_ratio[signal_to_noise_ratio],
-            condition.n_samples,
-        )
-        simulations.append(
-            DimensionalityConditionSimulation(
-                condition=condition,
-                generating_model=adjusted_model,
-                training=training,
-            )
-        )
-    return tuple(simulations)
-
-
-def _validate_repetition(repetition: int, n_repetitions: int) -> None:
-    """Require an index within a study's configured repetitions."""
-    if type(repetition) is not int:
-        msg = "repetition must be an integer."
-        raise TypeError(msg)
-    if repetition < 0 or repetition >= n_repetitions:
-        msg = f"repetition must be in [0, {n_repetitions})."
-        raise ValueError(msg)
-
-
-def _validate_condition_simulation(
-    condition: _BenchmarkCondition,
-    generating_model: GeneratingModel,
-    training: SimulatedDataset,
-) -> None:
-    """Validate the model and training data attached to one condition."""
-    if not isinstance(generating_model, GeneratingModel):
-        msg = "generating_model must be a GeneratingModel."
-        raise TypeError(msg)
-    if not isinstance(training, SimulatedDataset):
-        msg = "training must be a SimulatedDataset."
-        raise TypeError(msg)
-    if generating_model.parameters.group_layout.dims != condition.group_dims:
-        msg = "generating_model group dimensions must match condition."
-        raise ValueError(msg)
-    if generating_model.parameters.latent_dim != condition.generating_latent_dim:
-        msg = "generating_model latent dimension must match condition."
-        raise ValueError(msg)
-    if training.observations.shape[0] != condition.n_samples:
-        msg = "training sample count must match condition."
-        raise ValueError(msg)
-    _validate_dataset_against_model(training, generating_model)
-
-
-def _validate_dataset_against_model(
-    dataset: SimulatedDataset,
-    generating_model: GeneratingModel,
-) -> None:
-    """Validate feature dimensions and tensor options against a model."""
-    params = generating_model.parameters.params
-    if dataset.latent_variables.shape[-1] != params.latent_dim:
-        msg = "dataset latent dimension must match generating_model."
-        raise ValueError(msg)
-    if dataset.observations.shape[-1] != params.observation_dim:
-        msg = "dataset observation dimension must match generating_model."
-        raise ValueError(msg)
-    if dataset.observations.dtype != params.loading.dtype:
-        msg = "dataset and generating_model must have the same dtype."
-        raise ValueError(msg)
-    if dataset.observations.device != params.loading.device:
-        msg = "dataset and generating_model must be on the same device."
-        raise ValueError(msg)
-
-
 def _sample_recovery_base(
     condition: RecoveryCondition,
     *,
@@ -481,20 +286,6 @@ def _sample_recovery_base(
         ),
     )
     return generating_model, training, held_out
-
-
-def _subset_dataset_samples(
-    dataset: SimulatedDataset,
-    n_samples: int,
-) -> SimulatedDataset:
-    """Return the leading samples of one maximum-size simulation."""
-    if n_samples == dataset.observations.shape[0]:
-        return dataset
-    return SimulatedDataset(
-        latent_variables=dataset.latent_variables[:n_samples],
-        standardized_noise=dataset.standardized_noise[:n_samples],
-        observations=dataset.observations[:n_samples],
-    )
 
 
 def _observation_indices(
@@ -622,50 +413,20 @@ def _subset_recovery_observations(
     )
 
 
-def _adjust_generating_model_signal_to_noise_ratio(
-    generating_model: GeneratingModel,
-    target_signal_to_noise_ratio: float,
-) -> GeneratingModel:
-    """Return a model with adjusted unitwise noise precisions."""
-    return GeneratingModel(
-        prior=generating_model.prior,
-        parameters=adjust_unitwise_signal_to_noise_ratio(
-            generating_model.parameters,
-            target_signal_to_noise_ratio,
-        ),
-    )
-
-
-def _observations_for_generating_model(
-    dataset: SimulatedDataset,
-    generating_model: GeneratingModel,
-) -> SimulatedDataset:
-    """Recompute observations from retained latent and noise draws."""
-    params = generating_model.parameters.params
-    observations = conditional_mean(dataset.latent_variables, params) + (
-        dataset.standardized_noise * params.noise_precision.rsqrt()
-    )
-    return SimulatedDataset(
-        latent_variables=dataset.latent_variables,
-        standardized_noise=dataset.standardized_noise,
-        observations=observations,
-    )
-
-
 def _rescale_recovery_simulation(
     condition: RecoveryCondition,
     generating_model: GeneratingModel,
     training: SimulatedDataset,
     held_out: SimulatedDataset,
 ) -> RecoveryConditionSimulation:
-    """Construct one SNR condition from shared standardized random draws."""
-    adjusted_model = _adjust_generating_model_signal_to_noise_ratio(
+    """Change the signal-to-noise ratio using the same latent and noise draws."""
+    adjusted_model = adjust_generating_model_signal_to_noise_ratio(
         generating_model,
         condition.signal_to_noise_ratio,
     )
     return RecoveryConditionSimulation(
         condition=condition,
         generating_model=adjusted_model,
-        training=_observations_for_generating_model(training, adjusted_model),
-        held_out=_observations_for_generating_model(held_out, adjusted_model),
+        training=rebuild_dataset_observations(training, adjusted_model),
+        held_out=rebuild_dataset_observations(held_out, adjusted_model),
     )

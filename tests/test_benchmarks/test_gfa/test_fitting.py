@@ -4,11 +4,9 @@ import pytest
 import torch
 
 from benchmarks.gfa.design import DimensionalityDesign, RecoveryDesign, Sweep
+from benchmarks.gfa.dimensionality.simulation import simulate_dimensionality_grid
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
-from benchmarks.gfa.simulation import (
-    simulate_dimensionality_grid,
-    simulate_recovery_sweep,
-)
+from benchmarks.gfa.recovery.simulation import simulate_recovery_sweep
 from latents.gfa.fitting.solvers import CAVI
 
 

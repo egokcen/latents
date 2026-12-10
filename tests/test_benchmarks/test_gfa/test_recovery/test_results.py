@@ -16,7 +16,7 @@ from benchmarks.gfa.recovery.results import (
     GFARecoveryResultRow,
     build_recovery_result_row,
 )
-from benchmarks.gfa.simulation import simulate_recovery_sweep
+from benchmarks.gfa.recovery.simulation import simulate_recovery_sweep
 from latents.gfa.fitting.solvers import CAVI
 
 

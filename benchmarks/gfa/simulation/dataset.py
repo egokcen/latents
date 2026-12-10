@@ -146,3 +146,149 @@ def sample_dataset(
         standardized_noise=standardized_noise,
         observations=observations,
     )
+
+
+def subset_dataset_samples(
+    dataset: SimulatedDataset,
+    n_samples: int,
+) -> SimulatedDataset:
+    """Return the leading samples of one maximum-size simulation.
+
+    Parameters
+    ----------
+    dataset : SimulatedDataset
+        Dataset containing the full sequence of simulated samples.
+    n_samples : int
+        Number of leading samples to retain. Must be positive and at most the
+        number of samples in `dataset`.
+
+    Returns
+    -------
+    SimulatedDataset
+        Dataset whose tensors are leading views of the input tensors, or the
+        original dataset when retaining every sample.
+    """
+    if n_samples == dataset.observations.shape[0]:
+        return dataset
+    return SimulatedDataset(
+        latent_variables=dataset.latent_variables[:n_samples],
+        standardized_noise=dataset.standardized_noise[:n_samples],
+        observations=dataset.observations[:n_samples],
+    )
+
+
+def rebuild_dataset_observations(
+    dataset: SimulatedDataset,
+    generating_model: GeneratingModel,
+) -> SimulatedDataset:
+    """Recompute observations from retained latent and noise draws.
+
+    Parameters
+    ----------
+    dataset : SimulatedDataset
+        Source of the latent-variable and standardized-noise draws.
+    generating_model : GeneratingModel
+        Model whose parameters determine the new observations. Its latent and
+        observation dimensions, data type, and device must match `dataset`.
+
+    Returns
+    -------
+    SimulatedDataset
+        The original latent variables and standardized noise with newly
+        computed observations. The new observation tensor has the same shape
+        as `dataset.observations`.
+    """
+    params = generating_model.parameters.params
+    observations = conditional_mean(dataset.latent_variables, params) + (
+        dataset.standardized_noise * params.noise_precision.rsqrt()
+    )
+    return SimulatedDataset(
+        latent_variables=dataset.latent_variables,
+        standardized_noise=dataset.standardized_noise,
+        observations=observations,
+    )
+
+
+def validate_training_dataset(
+    generating_model: GeneratingModel,
+    training: SimulatedDataset,
+    *,
+    group_dims: tuple[int, ...],
+    generating_latent_dim: int,
+    n_samples: int,
+) -> None:
+    """Validate the model and training data attached to one condition.
+
+    Parameters
+    ----------
+    generating_model : GeneratingModel
+        Model used to generate the training dataset.
+    training : SimulatedDataset
+        Training dataset to check against the model and condition.
+    group_dims : tuple of int
+        Observation dimension of each group in the condition.
+    generating_latent_dim : int
+        Number of latent variables specified by the condition.
+    n_samples : int
+        Number of training samples specified by the condition.
+
+    Raises
+    ------
+    TypeError
+        If `generating_model` or `training` has an incompatible type.
+    ValueError
+        If the model disagrees with the condition's group or latent dimensions,
+        the training sample count differs from `n_samples`, or the dataset and
+        model differ in feature dimensions, data type, or device.
+    """
+    if not isinstance(generating_model, GeneratingModel):
+        msg = "generating_model must be a GeneratingModel."
+        raise TypeError(msg)
+    if not isinstance(training, SimulatedDataset):
+        msg = "training must be a SimulatedDataset."
+        raise TypeError(msg)
+    if generating_model.parameters.group_layout.dims != group_dims:
+        msg = "generating_model group dimensions must match condition."
+        raise ValueError(msg)
+    if generating_model.parameters.latent_dim != generating_latent_dim:
+        msg = "generating_model latent dimension must match condition."
+        raise ValueError(msg)
+    if training.observations.shape[0] != n_samples:
+        msg = "training sample count must match condition."
+        raise ValueError(msg)
+    validate_dataset_against_model(training, generating_model)
+
+
+def validate_dataset_against_model(
+    dataset: SimulatedDataset,
+    generating_model: GeneratingModel,
+) -> None:
+    """Check that a simulated dataset is compatible with a generating model.
+
+    Parameters
+    ----------
+    dataset : SimulatedDataset
+        Validated dataset with latent variables and observations to check.
+    generating_model : GeneratingModel
+        Validated model with the expected feature dimensions, data type, and
+        device.
+
+    Raises
+    ------
+    ValueError
+        If the latent dimension, observation dimension, data type, or device
+        differs between the dataset and model.
+    """
+    params = generating_model.parameters.params
+    if dataset.latent_variables.shape[-1] != params.latent_dim:
+        msg = "dataset latent dimension must match generating_model."
+        raise ValueError(msg)
+    if dataset.observations.shape[-1] != params.observation_dim:
+        msg = "dataset observation dimension must match generating_model."
+        raise ValueError(msg)
+    if dataset.observations.dtype != params.loading.dtype:
+        msg = "dataset and generating_model must have the same dtype."
+        raise ValueError(msg)
+    if dataset.observations.device != params.loading.device:
+        msg = "dataset and generating_model must be on the same device."
+        raise ValueError(msg)

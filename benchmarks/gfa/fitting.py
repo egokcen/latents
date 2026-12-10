@@ -4,10 +4,8 @@ from dataclasses import dataclass
 
 import torch
 
-from benchmarks.gfa.simulation import (
-    DimensionalityConditionSimulation,
-    RecoveryConditionSimulation,
-)
+from benchmarks.gfa.dimensionality.simulation import DimensionalityConditionSimulation
+from benchmarks.gfa.recovery.simulation import RecoveryConditionSimulation
 from latents.gfa import GFAModel
 from latents.gfa.fitting.result import GFAFitResult
 from latents.gfa.fitting.solvers import CAVI

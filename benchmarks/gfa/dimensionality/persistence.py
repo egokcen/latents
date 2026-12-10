@@ -7,64 +7,11 @@ from collections.abc import Sequence
 from dataclasses import fields
 from pathlib import Path
 
-import pandas as pd
-
 from benchmarks.gfa.design import DimensionalityDesign, dimensionality_conditions
 from benchmarks.gfa.dimensionality.results import GFADimensionalityResultRow
 
 _RESULT_COLUMNS = tuple(field.name for field in fields(GFADimensionalityResultRow))
 _DimensionalityResultIdentity = tuple[int, float, int]
-
-
-def save_dimensionality_summary(
-    path: str | os.PathLike[str],
-    summary: pd.DataFrame,
-) -> None:
-    """Atomically write a condition-level dimensionality summary as CSV.
-
-    Parameters
-    ----------
-    path : str or PathLike
-        Destination CSV file. Its parent directory must already exist.
-    summary : pandas.DataFrame
-        Nonempty condition-level table produced by
-        :func:`~benchmarks.gfa.dimensionality.summary.summarize_dimensionality_results`.
-
-    Raises
-    ------
-    TypeError
-        If `summary` is not a pandas data frame.
-    ValueError
-        If `summary` is empty.
-
-    Notes
-    -----
-    The summary is derived from complete repetition-level results. An existing
-    summary is replaced when its contents differ, while an identical file is left
-    untouched.
-    """
-    if not isinstance(summary, pd.DataFrame):
-        msg = "summary must be a pandas DataFrame."
-        raise TypeError(msg)
-    if summary.empty:
-        msg = "summary must be nonempty."
-        raise ValueError(msg)
-
-    destination = Path(path)
-    file_descriptor, temporary_path = tempfile.mkstemp(
-        dir=destination.parent,
-        prefix=f".{destination.name}.",
-        suffix=".tmp",
-    )
-    os.close(file_descriptor)
-    temporary = Path(temporary_path)
-    try:
-        summary.to_csv(temporary, index=False, lineterminator="\n")
-        if destination.exists() and destination.read_bytes() == temporary.read_bytes():
-            return
-        os.replace(temporary, destination)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def save_dimensionality_result_fragment(

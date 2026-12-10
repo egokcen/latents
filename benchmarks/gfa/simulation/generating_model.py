@@ -147,6 +147,42 @@ def adjust_unitwise_signal_to_noise_ratio(
     )
 
 
+def adjust_generating_model_signal_to_noise_ratio(
+    generating_model: GeneratingModel,
+    target_signal_to_noise_ratio: float,
+) -> GeneratingModel:
+    """Set a generating model's signal-to-noise ratio per observation unit.
+
+    Parameters
+    ----------
+    generating_model : GeneratingModel
+        Model containing the prior and one observation-parameter draw.
+    target_signal_to_noise_ratio : float
+        Positive finite ratio to apply to every observation unit.
+
+    Returns
+    -------
+    GeneratingModel
+        Model with the original prior and parameter draw with rescaled noise
+        precisions.
+
+    Raises
+    ------
+    TypeError
+        If `target_signal_to_noise_ratio` has a type other than `float`.
+    ValueError
+        If the target ratio is nonpositive or non-finite, or an observation
+        unit has zero loading energy.
+    """
+    return GeneratingModel(
+        prior=generating_model.prior,
+        parameters=adjust_unitwise_signal_to_noise_ratio(
+            generating_model.parameters,
+            target_signal_to_noise_ratio,
+        ),
+    )
+
+
 def sample_generating_model(
     condition: _BenchmarkCondition,
     *,

@@ -11,7 +11,7 @@ from benchmarks._common.metrics import (
     symmetric_subspace_error,
 )
 from benchmarks.gfa.fitting import GFAConditionFit
-from benchmarks.gfa.simulation import RecoveryConditionSimulation
+from benchmarks.gfa.recovery.simulation import RecoveryConditionSimulation
 from latents.gfa.prediction import (
     PredictionMetrics,
     leave_group_out_predictive_performance,

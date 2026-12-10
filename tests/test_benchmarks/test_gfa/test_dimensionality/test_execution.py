@@ -641,10 +641,10 @@ class TestFinalizeDimensionalityRun:
     ) -> None:
         """A rerun completes derived output after the full table is durable."""
         expected = _write_complete_fragments(tmp_path)
-        original_save = dimensionality_execution.save_dimensionality_summary
+        original_save = dimensionality_execution.save_summary_csv
         monkeypatch.setattr(
             dimensionality_execution,
-            "save_dimensionality_summary",
+            "save_summary_csv",
             _fail_summary_save,
         )
 
@@ -662,7 +662,7 @@ class TestFinalizeDimensionalityRun:
 
         monkeypatch.setattr(
             dimensionality_execution,
-            "save_dimensionality_summary",
+            "save_summary_csv",
             original_save,
         )
         actual = finalize_dimensionality_run(

@@ -5,17 +5,23 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 import torch
-from joblib import Parallel, delayed, parallel_config
 
 from benchmarks._common.manifest import (
     BenchmarkManifest,
     load_manifest,
     save_manifest,
 )
+from benchmarks._common.persistence import save_summary_csv
 from benchmarks._common.random import RandomStreamRole, torch_generator
+from benchmarks.gfa._execution import (
+    completed_work_units,
+    execution_manifest_settings,
+    validate_execution_options,
+)
 from benchmarks.gfa.design import (
     DimensionalityDesign,
     dimensionality_conditions,
@@ -24,15 +30,14 @@ from benchmarks.gfa.dimensionality.persistence import (
     load_dimensionality_result_fragment,
     merge_dimensionality_result_fragments,
     save_dimensionality_result_fragment,
-    save_dimensionality_summary,
 )
 from benchmarks.gfa.dimensionality.results import (
     GFADimensionalityResultRow,
     build_dimensionality_result_row,
 )
+from benchmarks.gfa.dimensionality.simulation import simulate_dimensionality_grid
 from benchmarks.gfa.dimensionality.summary import summarize_dimensionality_results
 from benchmarks.gfa.fitting import fit_condition
-from benchmarks.gfa.simulation import simulate_dimensionality_grid
 from latents.gfa.fitting.solvers import CAVI
 
 _DIMENSIONALITY_STUDY_ID = 1
@@ -531,10 +536,7 @@ def finalize_dimensionality_run(
         rows = reloaded_rows
 
     summary = summarize_dimensionality_results(rows)
-    save_dimensionality_summary(
-        run_path / _DIMENSIONALITY_SUMMARY_FILENAME,
-        summary,
-    )
+    save_summary_csv(run_path / _DIMENSIONALITY_SUMMARY_FILENAME, summary)
     return rows
 
 
@@ -598,15 +600,17 @@ def run_dimensionality_study(
     fragments are validated and reused. A valid full result returns without
     dispatching further work.
     """
-    resolved_device = _validate_study_execution(
-        design,
+    if not isinstance(design, DimensionalityDesign):
+        msg = "design must be a DimensionalityDesign."
+        raise TypeError(msg)
+    resolved_device = validate_execution_options(
         solver=solver,
         n_workers=n_workers,
         threads_per_worker=threads_per_worker,
         dtype=dtype,
         device=device,
     )
-    execution = _dimensionality_execution_settings(
+    execution = execution_manifest_settings(
         solver,
         n_workers=n_workers,
         threads_per_worker=threads_per_worker,
@@ -634,56 +638,25 @@ def run_dimensionality_study(
     fragment_directory = run_path / _FRAGMENT_DIRECTORY_NAME
     total_work_units = len(work_units)
     logger.info("Dimensionality execution contains %d work units", total_work_units)
-    if n_workers == 1:
-        previous_threads = torch.get_num_threads()
-        try:
-            torch.set_num_threads(threads_per_worker)
-            for completed, work_unit in enumerate(work_units, start=1):
-                rows = execute_dimensionality_work_unit(
-                    design,
-                    work_unit,
-                    fragment_directory=fragment_directory,
-                    benchmark_run_id=benchmark_run_id,
-                    solver=solver,
-                    dtype=dtype,
-                    device=resolved_device,
-                )
-                _report_dimensionality_progress(
-                    rows,
-                    completed=completed,
-                    total=total_work_units,
-                )
-        finally:
-            torch.set_num_threads(previous_threads)
-    else:
-        # Joblib limits native-library thread pools, while the initializer applies
-        # the same policy explicitly to PyTorch's intra-operation thread pool.
-        work_arguments = (
-            delayed(execute_dimensionality_work_unit)(
-                design,
-                work_unit,
-                fragment_directory=fragment_directory,
-                benchmark_run_id=benchmark_run_id,
-                solver=solver,
-                dtype=dtype,
-                device=resolved_device,
+    execute_work_unit = partial(
+        execute_dimensionality_work_unit,
+        design,
+        fragment_directory=fragment_directory,
+        benchmark_run_id=benchmark_run_id,
+        solver=solver,
+        dtype=dtype,
+        device=resolved_device,
+    )
+    with completed_work_units(
+        work_units,
+        execute_work_unit,
+        n_workers=n_workers,
+        threads_per_worker=threads_per_worker,
+    ) as results:
+        for completed, rows in enumerate(results, start=1):
+            _report_dimensionality_progress(
+                rows, completed=completed, total=total_work_units
             )
-            for work_unit in work_units
-        )
-        with parallel_config(
-            backend="loky",
-            n_jobs=n_workers,
-            inner_max_num_threads=threads_per_worker,
-            initializer=_configure_dimensionality_worker,
-            initargs=(threads_per_worker,),
-        ):
-            completed_rows = Parallel(return_as="generator_unordered")(work_arguments)
-            for completed, rows in enumerate(completed_rows, start=1):
-                _report_dimensionality_progress(
-                    rows,
-                    completed=completed,
-                    total=total_work_units,
-                )
 
     return finalize_dimensionality_run(
         design,
@@ -760,81 +733,6 @@ def _validate_dimensionality_manifest(
     if actual_fields != expected_fields:
         msg = "Benchmark manifest is incompatible with this dimensionality run."
         raise ValueError(msg)
-
-
-def _validate_study_execution(
-    design: DimensionalityDesign,
-    *,
-    solver: CAVI,
-    n_workers: int,
-    threads_per_worker: int,
-    dtype: torch.dtype,
-    device: torch.device | str,
-) -> torch.device:
-    """Validate local execution settings before creating run artifacts."""
-    if not isinstance(design, DimensionalityDesign):
-        msg = "design must be a DimensionalityDesign."
-        raise TypeError(msg)
-    if not isinstance(solver, CAVI):
-        msg = "solver must be a CAVI object."
-        raise TypeError(msg)
-    for name, value in (
-        ("n_workers", n_workers),
-        ("threads_per_worker", threads_per_worker),
-    ):
-        if type(value) is not int:
-            msg = f"{name} must be an integer."
-            raise TypeError(msg)
-        if value <= 0:
-            msg = f"{name} must be positive."
-            raise ValueError(msg)
-    if not isinstance(dtype, torch.dtype):
-        msg = "dtype must be a torch.dtype."
-        raise TypeError(msg)
-    if not dtype.is_floating_point:
-        msg = "dtype must be floating point."
-        raise ValueError(msg)
-    try:
-        resolved_device = torch.device(device)
-    except (TypeError, RuntimeError) as error:
-        msg = "device must identify a valid PyTorch device."
-        raise TypeError(msg) from error
-    if n_workers > 1 and resolved_device.type != "cpu":
-        msg = "Multiple dimensionality workers currently require a CPU device."
-        raise ValueError(msg)
-    return resolved_device
-
-
-def _dimensionality_execution_settings(
-    solver: CAVI,
-    *,
-    n_workers: int,
-    threads_per_worker: int,
-    dtype: torch.dtype,
-    device: torch.device,
-) -> dict[str, object]:
-    """Return manifest settings derived from the actual invocation."""
-    return {
-        "solver": {
-            "name": "cavi",
-            "max_iterations": solver.max_iterations,
-            "relative_tolerance": solver.relative_tolerance,
-            "absolute_tolerance": solver.absolute_tolerance,
-            "minimum_private_variance_fraction": (
-                solver.minimum_private_variance_fraction
-            ),
-            "execution": solver.execution,
-        },
-        "dtype": str(dtype).removeprefix("torch."),
-        "device": str(device),
-        "n_workers": n_workers,
-        "threads_per_worker": threads_per_worker,
-    }
-
-
-def _configure_dimensionality_worker(threads_per_worker: int) -> None:
-    """Apply the recorded PyTorch thread policy in a worker process."""
-    torch.set_num_threads(threads_per_worker)
 
 
 def _validate_work_request(

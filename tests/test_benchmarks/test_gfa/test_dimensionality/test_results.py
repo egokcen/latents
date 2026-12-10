@@ -13,7 +13,7 @@ from benchmarks.gfa.dimensionality.results import (
     build_dimensionality_result_row,
 )
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
-from benchmarks.gfa.simulation import simulate_dimensionality_grid
+from benchmarks.gfa.dimensionality.simulation import simulate_dimensionality_grid
 from latents.gfa.fitting.solvers import CAVI
 
 

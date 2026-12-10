@@ -2,7 +2,6 @@
 
 import argparse
 import logging
-from pathlib import Path
 
 import torch
 
@@ -10,6 +9,7 @@ from benchmarks._common.provenance import (
     collect_environment_provenance,
     collect_source_provenance,
 )
+from benchmarks.gfa._cli_options import add_study_options
 from benchmarks.gfa.design import RecoveryDesign, Sweep
 from benchmarks.gfa.recovery.execution import run_recovery_study
 from latents.gfa.fitting.solvers import CAVI
@@ -29,51 +29,7 @@ def register(study_parsers: argparse._SubParsersAction) -> None:
         "recovery",
         help="Run the GFA recovery study",
     )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        required=True,
-        help="Run directory for the manifest, fragments, and final result",
-    )
-    parser.add_argument(
-        "--run-id",
-        default=None,
-        help="Run identifier (default: output directory name)",
-    )
-    parser.add_argument(
-        "--smoke",
-        action="store_true",
-        help="Run a compact diagnostic design instead of the full study",
-    )
-    parser.add_argument(
-        "--workers",
-        type=_positive_integer,
-        default=1,
-        help="Number of local worker processes (default: 1)",
-    )
-    parser.add_argument(
-        "--threads-per-worker",
-        type=_positive_integer,
-        default=1,
-        help="PyTorch threads available to each worker (default: 1)",
-    )
-    parser.add_argument(
-        "--dtype",
-        choices=("float32", "float64"),
-        default="float64",
-        help="Floating-point data type (default: float64)",
-    )
-    parser.add_argument(
-        "--device",
-        default="cpu",
-        help="PyTorch device (default: cpu)",
-    )
-    parser.add_argument(
-        "--execution",
-        choices=("eager", "compiled"),
-        default="eager",
-        help="CAVI numerical execution mode (default: eager)",
-    )
+    add_study_options(parser)
     parser.set_defaults(benchmark_handler=run)
 
 
@@ -137,12 +93,3 @@ def _smoke_recovery_design() -> RecoveryDesign:
         held_out_n_samples=50,
         base_seed=42,
     )
-
-
-def _positive_integer(value: str) -> int:
-    """Parse one positive command-line integer."""
-    parsed = int(value)
-    if parsed <= 0:
-        msg = "value must be a positive integer"
-        raise argparse.ArgumentTypeError(msg)
-    return parsed

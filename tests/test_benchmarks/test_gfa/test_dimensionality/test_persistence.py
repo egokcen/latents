@@ -3,7 +3,6 @@
 from dataclasses import replace
 from pathlib import Path
 
-import pandas as pd
 import pytest
 
 from benchmarks.gfa.design import DimensionalityDesign, dimensionality_conditions
@@ -11,7 +10,6 @@ from benchmarks.gfa.dimensionality.persistence import (
     load_dimensionality_result_fragment,
     merge_dimensionality_result_fragments,
     save_dimensionality_result_fragment,
-    save_dimensionality_summary,
 )
 from benchmarks.gfa.dimensionality.results import GFADimensionalityResultRow
 
@@ -163,43 +161,6 @@ class TestDimensionalityResultFragmentPersistence:
 
         with pytest.raises(ValueError, match="benchmark_run_id"):
             save_dimensionality_result_fragment(path, rows)
-
-
-class TestDimensionalitySummaryPersistence:
-    """Test atomic persistence of condition-level summaries."""
-
-    def test_round_trip_preserves_columns_and_values(self, tmp_path: Path) -> None:
-        """The saved CSV can recreate the complete summary table."""
-        summary = pd.DataFrame(
-            {
-                "n_samples": [100, 1_000],
-                "dimensionality_error_mean": [-1.0, 0.5],
-            }
-        )
-        path = tmp_path / "dimensionality-summary.csv"
-
-        save_dimensionality_summary(path, summary)
-        actual = pd.read_csv(path)
-
-        pd.testing.assert_frame_equal(actual, summary)
-
-    @pytest.mark.parametrize(
-        ("summary", "exception", "message"),
-        [
-            ({}, TypeError, "DataFrame"),
-            (pd.DataFrame(), ValueError, "nonempty"),
-        ],
-    )
-    def test_rejects_invalid_summary(
-        self,
-        tmp_path: Path,
-        summary: object,
-        exception: type[Exception],
-        message: str,
-    ) -> None:
-        """Only a nonempty pandas data frame can be persisted."""
-        with pytest.raises(exception, match=message):
-            save_dimensionality_summary(tmp_path / "summary.csv", summary)
 
 
 class TestMergeDimensionalityResultFragments:
