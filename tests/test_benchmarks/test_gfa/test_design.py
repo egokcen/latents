@@ -216,11 +216,13 @@ class TestDimensionalityDesign:
 
     def test_serializes_as_manifest_configuration(self) -> None:
         """The complete design uses only JSON-compatible values."""
-        actual = DimensionalityDesign().to_dict()
+        design = DimensionalityDesign()
+        actual = design.to_dict()
 
         assert actual["group_dims"] == [50]
         assert actual["generating_latent_dim"] == 10
         assert actual["fitted_latent_dim"] == 20
+        assert actual["n_repetitions"] == 20
         assert actual["shared_variance_threshold"] == 0.02
         assert actual["signal_to_noise_ratio_threshold"] == 0.001
         assert actual["analysis_method"] == "posterior_predictive"

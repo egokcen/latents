@@ -443,7 +443,7 @@ class DimensionalityDesign:
     group_dims: tuple[int, ...] = (50,)
     generating_latent_dim: int = 10
     fitted_latent_dim: int = 20
-    n_repetitions: int = 10
+    n_repetitions: int = 20
     shared_variance_threshold: float = 0.02
     signal_to_noise_ratio_threshold: float = 0.001
     analysis_method: DimensionalityAnalysisMethod = "posterior_predictive"
