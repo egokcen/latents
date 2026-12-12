@@ -8,7 +8,7 @@ from benchmarks._common.metrics import (
     energy_outside_subspace_fraction,
     symmetric_subspace_error,
 )
-from benchmarks.gfa.design import DimensionalityDesign
+from benchmarks.gfa.dimensionality.design import DimensionalityDesign
 from benchmarks.gfa.dimensionality.simulation import DimensionalityConditionSimulation
 from benchmarks.gfa.fitting import GFAConditionFit
 from latents.gfa.analysis import analyze_dimensionality

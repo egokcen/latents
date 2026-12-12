@@ -3,29 +3,20 @@
 import pytest
 import torch
 
-from benchmarks.gfa.design import DimensionalityCondition, RecoveryCondition
 from benchmarks.gfa.simulation import (
     GeneratingModel,
     adjust_unitwise_signal_to_noise_ratio,
     generating_shared_variance_fraction,
     sample_generating_model,
 )
+from latents.data import GroupLayout
 from latents.observation.gaussian import (
     BayesianGaussianObservationSample,
     GaussianObservationParams,
 )
 
 
-def _recovery_condition() -> RecoveryCondition:
-    """Construct one compact recovery condition for simulation tests."""
-    return RecoveryCondition(
-        sweep="n_samples",
-        value_index=0,
-        n_samples=12,
-        group_dims=(3, 3),
-        generating_latent_dim=2,
-        signal_to_noise_ratio=1.5,
-    )
+_TARGET_SIGNAL_TO_NOISE_RATIO = 1.5
 
 
 def _sample_generating_model(
@@ -35,7 +26,9 @@ def _sample_generating_model(
 ) -> GeneratingModel:
     """Sample a compact generating model with a local random stream."""
     return sample_generating_model(
-        _recovery_condition(),
+        GroupLayout((3, 3)),
+        generating_latent_dim=2,
+        signal_to_noise_ratio=_TARGET_SIGNAL_TO_NOISE_RATIO,
         generator=torch.Generator().manual_seed(seed),
         dtype=dtype,
     )
@@ -49,7 +42,7 @@ class TestGeneratingModel:
         self,
         dtype: torch.dtype,
     ) -> None:
-        """A condition determines all parameter dimensions and tensor options."""
+        """The requested dimensions and tensor options shape the parameters."""
         generating_model = _sample_generating_model(dtype=dtype)
         prior = generating_model.prior
         parameters = generating_model.parameters
@@ -90,20 +83,12 @@ class TestGeneratingModel:
         )
         assert torch.all(prior.loading_mask)
 
-    def test_accepts_dimensionality_condition(self) -> None:
-        """Both benchmark study condition types use the same simulation path."""
-        condition = DimensionalityCondition(
-            sample_count_index=0,
-            signal_to_noise_ratio_index=0,
-            n_samples=100,
-            signal_to_noise_ratio=2.0,
-            group_dims=(5,),
-            generating_latent_dim=3,
-            fitted_latent_dim=6,
-        )
-
+    def test_accepts_a_single_group(self) -> None:
+        """The generating model also supports a single observation group."""
         actual = sample_generating_model(
-            condition,
+            GroupLayout((5,)),
+            generating_latent_dim=3,
+            signal_to_noise_ratio=2.0,
             generator=torch.Generator().manual_seed(0),
         )
 
@@ -160,7 +145,7 @@ class TestGeneratingModel:
         """Equal unitwise SNRs imply the requested aggregate SNR in each group."""
         generating_model = _sample_generating_model()
         parameters = generating_model.parameters
-        target = _recovery_condition().signal_to_noise_ratio
+        target = _TARGET_SIGNAL_TO_NOISE_RATIO
         signal_variance = parameters.params.loading.square().sum(dim=-1)
         noise_variance = parameters.params.noise_precision.reciprocal()
 

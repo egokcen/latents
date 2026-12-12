@@ -5,7 +5,8 @@ from dataclasses import replace
 import pytest
 import torch
 
-from benchmarks.gfa.design import RecoveryDesign, Sweep
+from benchmarks._common.design import Sweep
+from benchmarks.gfa.recovery.design import RecoveryDesign
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
 from benchmarks.gfa.recovery.metrics import (
     held_out_prediction_metrics,

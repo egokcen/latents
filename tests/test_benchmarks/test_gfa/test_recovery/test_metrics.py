@@ -10,11 +10,9 @@ from benchmarks._common.metrics import (
     relative_l2_error,
     symmetric_subspace_error,
 )
-from benchmarks.gfa.design import (
-    DimensionalityDesign,
-    RecoveryDesign,
-    Sweep,
-)
+from benchmarks._common.design import Sweep
+from benchmarks.gfa.dimensionality.design import DimensionalityDesign
+from benchmarks.gfa.recovery.design import RecoveryDesign
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
 from benchmarks.gfa.recovery.metrics import (
     held_out_prediction_metrics,

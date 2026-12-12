@@ -4,12 +4,12 @@ from dataclasses import dataclass
 
 import torch
 
+from benchmarks._common.design import validate_repetition
 from benchmarks._common.random import RandomStreamRole, torch_generator
-from benchmarks.gfa.design import (
+from benchmarks.gfa.dimensionality.design import (
     DimensionalityCondition,
     DimensionalityDesign,
     dimensionality_conditions,
-    validate_repetition,
 )
 from benchmarks.gfa.simulation.dataset import (
     SimulatedDataset,
@@ -24,6 +24,7 @@ from benchmarks.gfa.simulation.generating_model import (
     generating_shared_variance_fraction,
     sample_generating_model,
 )
+from latents.data import GroupLayout
 
 _DIMENSIONALITY_STUDY_ID = 1
 
@@ -116,7 +117,9 @@ def simulate_dimensionality_grid(
     identifiers = (_DIMENSIONALITY_STUDY_ID, repetition)
 
     generating_model = sample_generating_model(
-        base_condition,
+        GroupLayout(base_condition.group_dims),
+        base_condition.generating_latent_dim,
+        signal_to_noise_ratio=base_condition.signal_to_noise_ratio,
         generator=torch_generator(
             design.base_seed,
             role=RandomStreamRole.GENERATING_PARAMETERS,

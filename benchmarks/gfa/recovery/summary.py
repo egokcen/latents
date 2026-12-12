@@ -7,7 +7,7 @@ from statistics import median
 
 import pandas as pd
 
-from benchmarks.gfa.design import RECOVERY_SWEEP_NAMES
+from benchmarks.gfa.recovery.design import RECOVERY_SWEEP_NAMES
 from benchmarks.gfa.recovery.results import GFARecoveryResultRow
 
 _CONDITION_FIELDS = (

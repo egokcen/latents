@@ -7,7 +7,8 @@ import pytest
 import torch
 
 from benchmarks.cli import build_parser, main
-from benchmarks.gfa.design import RecoveryDesign, Sweep
+from benchmarks._common.design import Sweep
+from benchmarks.gfa.recovery.design import RecoveryDesign
 import benchmarks.gfa.recovery.cli as recovery_cli
 from latents.gfa.fitting.solvers import CAVI
 

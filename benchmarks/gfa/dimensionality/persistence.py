@@ -7,7 +7,10 @@ from collections.abc import Sequence
 from dataclasses import fields
 from pathlib import Path
 
-from benchmarks.gfa.design import DimensionalityDesign, dimensionality_conditions
+from benchmarks.gfa.dimensionality.design import (
+    DimensionalityDesign,
+    dimensionality_conditions,
+)
 from benchmarks.gfa.dimensionality.results import GFADimensionalityResultRow
 
 _RESULT_COLUMNS = tuple(field.name for field in fields(GFADimensionalityResultRow))

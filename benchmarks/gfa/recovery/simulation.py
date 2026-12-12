@@ -4,13 +4,13 @@ from dataclasses import dataclass
 
 import torch
 
+from benchmarks._common.design import validate_repetition
 from benchmarks._common.random import RandomStreamRole, torch_generator
-from benchmarks.gfa.design import (
+from benchmarks.gfa.recovery.design import (
     RecoveryCondition,
     RecoveryDesign,
     RecoverySweepName,
     recovery_conditions,
-    validate_repetition,
 )
 from benchmarks.gfa.simulation.dataset import (
     SimulatedDataset,
@@ -243,7 +243,9 @@ def _sample_recovery_base(
 ) -> tuple[GeneratingModel, SimulatedDataset, SimulatedDataset]:
     """Sample one model with independent training and held-out datasets."""
     generating_model = sample_generating_model(
-        condition,
+        GroupLayout(condition.group_dims),
+        condition.generating_latent_dim,
+        signal_to_noise_ratio=condition.signal_to_noise_ratio,
         generator=torch_generator(
             base_seed,
             role=RandomStreamRole.GENERATING_PARAMETERS,

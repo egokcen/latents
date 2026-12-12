@@ -9,7 +9,10 @@ import torch
 
 import benchmarks.gfa.dimensionality.execution as dimensionality_execution
 from benchmarks._common.manifest import load_manifest
-from benchmarks.gfa.design import DimensionalityDesign, dimensionality_conditions
+from benchmarks.gfa.dimensionality.design import (
+    DimensionalityDesign,
+    dimensionality_conditions,
+)
 from benchmarks.gfa.dimensionality.execution import (
     DimensionalityWorkUnit,
     dimensionality_fragment_path,

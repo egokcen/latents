@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from benchmarks.cli import build_parser, main
-from benchmarks.gfa.design import DimensionalityDesign
+from benchmarks.gfa.dimensionality.design import DimensionalityDesign
 import benchmarks.gfa.dimensionality.cli as dimensionality_cli
 from latents.gfa.fitting.solvers import CAVI
 

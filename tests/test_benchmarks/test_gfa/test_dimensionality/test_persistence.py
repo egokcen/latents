@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.gfa.design import DimensionalityDesign, dimensionality_conditions
+from benchmarks.gfa.dimensionality.design import (
+    DimensionalityDesign,
+    dimensionality_conditions,
+)
 from benchmarks.gfa.dimensionality.persistence import (
     load_dimensionality_result_fragment,
     merge_dimensionality_result_fragments,

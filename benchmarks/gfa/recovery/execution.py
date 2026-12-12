@@ -22,13 +22,13 @@ from benchmarks.gfa._execution import (
     execution_manifest_settings,
     validate_execution_options,
 )
-from benchmarks.gfa.design import (
+from benchmarks.gfa.fitting import fit_condition
+from benchmarks.gfa.recovery.design import (
     RECOVERY_SWEEP_NAMES,
     RecoveryDesign,
     RecoverySweepName,
     recovery_conditions,
 )
-from benchmarks.gfa.fitting import fit_condition
 from benchmarks.gfa.recovery.persistence import (
     load_recovery_result_fragment,
     merge_recovery_result_fragments,

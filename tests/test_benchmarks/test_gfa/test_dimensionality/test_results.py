@@ -6,7 +6,7 @@ import pytest
 import torch
 from torch.testing import assert_close
 
-from benchmarks.gfa.design import DimensionalityDesign
+from benchmarks.gfa.dimensionality.design import DimensionalityDesign
 from benchmarks.gfa.dimensionality.metrics import dimensionality_metrics
 from benchmarks.gfa.dimensionality.results import (
     GFADimensionalityResultRow,

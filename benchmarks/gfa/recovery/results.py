@@ -7,11 +7,8 @@ from typing import Literal, Self
 
 import torch
 
-from benchmarks.gfa.design import (
-    RECOVERY_SWEEP_NAMES,
-    RecoverySweepName,
-)
 from benchmarks.gfa.fitting import GFAConditionFit
+from benchmarks.gfa.recovery.design import RECOVERY_SWEEP_NAMES, RecoverySweepName
 from benchmarks.gfa.recovery.metrics import (
     held_out_prediction_metrics,
     recovery_limits,

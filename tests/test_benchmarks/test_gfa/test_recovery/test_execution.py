@@ -9,10 +9,10 @@ import torch
 
 import benchmarks.gfa.recovery.execution as recovery_execution
 from benchmarks._common.manifest import load_manifest
-from benchmarks.gfa.design import (
+from benchmarks._common.design import Sweep
+from benchmarks.gfa.recovery.design import (
     RECOVERY_SWEEP_NAMES,
     RecoveryDesign,
-    Sweep,
     recovery_conditions,
 )
 from benchmarks.gfa.recovery.execution import (

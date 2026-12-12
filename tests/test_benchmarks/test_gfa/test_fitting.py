@@ -3,7 +3,9 @@
 import pytest
 import torch
 
-from benchmarks.gfa.design import DimensionalityDesign, RecoveryDesign, Sweep
+from benchmarks._common.design import Sweep
+from benchmarks.gfa.dimensionality.design import DimensionalityDesign
+from benchmarks.gfa.recovery.design import RecoveryDesign
 from benchmarks.gfa.dimensionality.simulation import simulate_dimensionality_grid
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
 from benchmarks.gfa.recovery.simulation import simulate_recovery_sweep

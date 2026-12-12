@@ -5,7 +5,6 @@ from dataclasses import dataclass
 
 import torch
 
-from benchmarks.gfa.design import DimensionalityCondition, RecoveryCondition
 from latents.data import GroupLayout
 from latents.observation.gaussian import (
     BayesianGaussianObservationPrior,
@@ -18,12 +17,10 @@ from latents.observation.gaussian import (
 _ARD_SHAPE = 100.0
 _ARD_RATE = 100.0
 _OFFSET_PRECISION = 1.0
-# These values complete the prior. Benchmark noise precisions are replaced after
-# sampling so that every observation unit reaches the requested SNR.
+# These values complete the prior. Each study sets its noise level after drawing
+# the generating parameters.
 _NOISE_PRECISION_SHAPE = 1.0
 _NOISE_PRECISION_RATE = 1.0
-
-_BenchmarkCondition = RecoveryCondition | DimensionalityCondition
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -183,19 +180,63 @@ def adjust_generating_model_signal_to_noise_ratio(
     )
 
 
-def sample_generating_model(
-    condition: _BenchmarkCondition,
+def make_generating_prior(
+    group_layout: GroupLayout,
+    latent_dim: int,
     *,
+    dtype: torch.dtype = torch.float64,
+    device: torch.device | str = "cpu",
+) -> BayesianGaussianObservationPrior:
+    """Construct the dense generating prior shared by the benchmark studies.
+
+    Parameters
+    ----------
+    group_layout : GroupLayout
+        Observation groups for the generating model.
+    latent_dim : int
+        Number of generating latent dimensions.
+    dtype : torch.dtype, default torch.float64
+        Data type of the prior hyperparameters.
+    device : torch.device or str, default "cpu"
+        Device of the prior hyperparameters.
+
+    Returns
+    -------
+    BayesianGaussianObservationPrior
+        Homogeneous prior with all loadings active.
+    """
+    return BayesianGaussianObservationPrior.homogeneous(
+        group_layout,
+        latent_dim,
+        ard_shape=_ARD_SHAPE,
+        ard_rate=_ARD_RATE,
+        offset_precision=_OFFSET_PRECISION,
+        noise_precision_shape=_NOISE_PRECISION_SHAPE,
+        noise_precision_rate=_NOISE_PRECISION_RATE,
+        dtype=dtype,
+        device=device,
+    )
+
+
+def sample_generating_model(
+    group_layout: GroupLayout,
+    generating_latent_dim: int,
+    *,
+    signal_to_noise_ratio: float,
     generator: torch.Generator,
     dtype: torch.dtype = torch.float64,
     device: torch.device | str = "cpu",
 ) -> GeneratingModel:
-    """Sample benchmark parameters and enforce the condition's unitwise SNR.
+    """Sample benchmark parameters and set each feature's signal-to-noise ratio.
 
     Parameters
     ----------
-    condition : RecoveryCondition or DimensionalityCondition
-        Benchmark condition defining group, latent, and SNR settings.
+    group_layout : GroupLayout
+        Observation groups for the generating model.
+    generating_latent_dim : int
+        Number of generating latent dimensions.
+    signal_to_noise_ratio : float
+        Positive finite target signal-to-noise ratio for each observation feature.
     generator : torch.Generator
         Random-number generator used for the parameter draw. Its device must
         match `device`.
@@ -213,29 +254,24 @@ def sample_generating_model(
     ------
     TypeError
         If an argument has an incompatible type.
+    ValueError
+        If a dimension or target signal-to-noise ratio is invalid, or a feature
+        has no loading energy.
     """
-    if not isinstance(condition, (RecoveryCondition, DimensionalityCondition)):
-        msg = "condition must be a recovery or dimensionality condition."
-        raise TypeError(msg)
     if not isinstance(generator, torch.Generator):
         msg = "generator must be a torch.Generator."
         raise TypeError(msg)
 
-    prior = BayesianGaussianObservationPrior.homogeneous(
-        GroupLayout(condition.group_dims),
-        condition.generating_latent_dim,
-        ard_shape=_ARD_SHAPE,
-        ard_rate=_ARD_RATE,
-        offset_precision=_OFFSET_PRECISION,
-        noise_precision_shape=_NOISE_PRECISION_SHAPE,
-        noise_precision_rate=_NOISE_PRECISION_RATE,
+    prior = make_generating_prior(
+        group_layout,
+        generating_latent_dim,
         dtype=dtype,
         device=device,
     )
     sampled_parameters = prior.sample(generator=generator)
     parameters = adjust_unitwise_signal_to_noise_ratio(
         sampled_parameters,
-        condition.signal_to_noise_ratio,
+        signal_to_noise_ratio,
     )
     return GeneratingModel(prior=prior, parameters=parameters)
 

@@ -3,7 +3,8 @@
 import pytest
 import torch
 
-from benchmarks.gfa.design import RecoveryDesign, RecoverySweepName, Sweep
+from benchmarks._common.design import Sweep
+from benchmarks.gfa.recovery.design import RecoveryDesign, RecoverySweepName
 from benchmarks.gfa.recovery.simulation import (
     RecoveryConditionSimulation,
     simulate_recovery_sweep,

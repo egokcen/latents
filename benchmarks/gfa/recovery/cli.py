@@ -5,12 +5,13 @@ import logging
 
 import torch
 
+from benchmarks._common.design import Sweep
 from benchmarks._common.provenance import (
     collect_environment_provenance,
     collect_source_provenance,
 )
 from benchmarks.gfa._cli_options import add_study_options
-from benchmarks.gfa.design import RecoveryDesign, Sweep
+from benchmarks.gfa.recovery.design import RecoveryDesign
 from benchmarks.gfa.recovery.execution import run_recovery_study
 from latents.gfa.fitting.solvers import CAVI
 

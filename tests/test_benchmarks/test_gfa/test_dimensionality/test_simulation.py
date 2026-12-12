@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from benchmarks.gfa.design import DimensionalityDesign
+from benchmarks.gfa.dimensionality.design import DimensionalityDesign
 from benchmarks.gfa.dimensionality.simulation import (
     DimensionalityConditionSimulation,
     simulate_dimensionality_grid,

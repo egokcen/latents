@@ -10,7 +10,9 @@ from benchmarks._common.metrics import (
     energy_outside_subspace_fraction,
     symmetric_subspace_error,
 )
-from benchmarks.gfa.design import DimensionalityDesign, RecoveryDesign, Sweep
+from benchmarks._common.design import Sweep
+from benchmarks.gfa.dimensionality.design import DimensionalityDesign
+from benchmarks.gfa.recovery.design import RecoveryDesign
 from benchmarks.gfa.dimensionality.metrics import dimensionality_metrics
 from benchmarks.gfa.fitting import GFAConditionFit, fit_condition
 from benchmarks.gfa.dimensionality.simulation import simulate_dimensionality_grid

@@ -6,7 +6,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from benchmarks.gfa.design import RECOVERY_SWEEP_NAMES, RecoverySweepName
+from benchmarks.gfa.recovery.design import RECOVERY_SWEEP_NAMES, RecoverySweepName
 
 _SWEEP_LABELS: dict[RecoverySweepName, str] = {
     "n_samples": "Number of samples",

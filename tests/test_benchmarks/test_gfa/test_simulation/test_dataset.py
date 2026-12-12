@@ -2,12 +2,12 @@
 
 import torch
 
-from benchmarks.gfa.design import RecoveryCondition
 from benchmarks.gfa.simulation import (
     GeneratingModel,
     sample_dataset,
     sample_generating_model,
 )
+from latents.data import GroupLayout
 from latents.observation.gaussian import conditional_mean
 
 
@@ -16,16 +16,10 @@ def _sample_generating_model(
     dtype: torch.dtype = torch.float64,
 ) -> GeneratingModel:
     """Sample a compact generating model with a local random stream."""
-    condition = RecoveryCondition(
-        sweep="n_samples",
-        value_index=0,
-        n_samples=12,
-        group_dims=(3, 3),
+    return sample_generating_model(
+        GroupLayout((3, 3)),
         generating_latent_dim=2,
         signal_to_noise_ratio=1.5,
-    )
-    return sample_generating_model(
-        condition,
         generator=torch.Generator().manual_seed(0),
         dtype=dtype,
     )

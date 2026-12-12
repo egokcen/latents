@@ -10,7 +10,7 @@ from benchmarks._common.provenance import (
     collect_source_provenance,
 )
 from benchmarks.gfa._cli_options import add_study_options
-from benchmarks.gfa.design import DimensionalityDesign
+from benchmarks.gfa.dimensionality.design import DimensionalityDesign
 from benchmarks.gfa.dimensionality.execution import run_dimensionality_study
 from latents.gfa.fitting.solvers import CAVI
 

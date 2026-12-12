@@ -7,7 +7,7 @@ from typing import Literal, Self
 
 import torch
 
-from benchmarks.gfa.design import (
+from benchmarks.gfa.dimensionality.design import (
     DimensionalityAnalysisMethod,
     DimensionalityDesign,
 )

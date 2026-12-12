@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import fields
 from pathlib import Path
 
-from benchmarks.gfa.design import (
+from benchmarks.gfa.recovery.design import (
     RECOVERY_SWEEP_NAMES,
     RecoveryDesign,
     RecoverySweepName,

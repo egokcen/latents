@@ -22,7 +22,7 @@ from benchmarks.gfa._execution import (
     execution_manifest_settings,
     validate_execution_options,
 )
-from benchmarks.gfa.design import (
+from benchmarks.gfa.dimensionality.design import (
     DimensionalityDesign,
     dimensionality_conditions,
 )
