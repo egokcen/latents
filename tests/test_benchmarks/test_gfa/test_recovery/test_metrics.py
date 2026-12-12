@@ -8,7 +8,6 @@ from torch.testing import assert_close
 
 from benchmarks._common.metrics import (
     relative_l2_error,
-    subspace_omission_error,
     symmetric_subspace_error,
 )
 from benchmarks.gfa.design import (
@@ -161,13 +160,6 @@ class TestRecoveryMetrics:
         actual = recovery_metrics(recovery_fit)
 
         assert_close(
-            actual.loading_subspace_omission_error,
-            subspace_omission_error(
-                generating_params.loading,
-                fitted_params.loading,
-            ),
-        )
-        assert_close(
             actual.loading_subspace_symmetric_error,
             symmetric_subspace_error(
                 generating_params.loading,
@@ -253,7 +245,6 @@ class TestRecoveryMetrics:
         actual = recovery_metrics(condition_fit)
 
         values = (
-            actual.loading_subspace_omission_error,
             actual.loading_subspace_symmetric_error,
             actual.offset_relative_error,
             actual.noise_variance_relative_error,

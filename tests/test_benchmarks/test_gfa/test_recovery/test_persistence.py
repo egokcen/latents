@@ -40,7 +40,6 @@ def _result_row(**changes: object) -> GFARecoveryResultRow:
         completed_iterations=2,
         elbo_decreased=False,
         private_variance_floor_applied=False,
-        loading_subspace_omission_error=0.1,
         loading_subspace_symmetric_error=0.2,
         offset_relative_error=0.3,
         noise_variance_relative_error=0.4,
@@ -171,7 +170,7 @@ class TestRecoveryResultFragmentPersistence:
         path = tmp_path / "nonfinite.csv"
         expected = replace(
             result_row,
-            loading_subspace_omission_error=math.nan,
+            loading_subspace_symmetric_error=math.nan,
             offset_relative_error=math.inf,
             denoised_signal_r2=-math.inf,
         )
@@ -179,7 +178,7 @@ class TestRecoveryResultFragmentPersistence:
         save_recovery_result_fragment(path, (expected,))
         (actual,) = load_recovery_result_fragment(path)
 
-        assert math.isnan(actual.loading_subspace_omission_error)
+        assert math.isnan(actual.loading_subspace_symmetric_error)
         assert actual.offset_relative_error == math.inf
         assert actual.denoised_signal_r2 == -math.inf
 

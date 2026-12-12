@@ -15,7 +15,6 @@ def _recovery_summary(*, sweep: str = "n_samples") -> pd.DataFrame:
         sweep: x,
     }
     metrics = {
-        "loading_subspace_omission_error": np.array([0.4, 0.2]),
         "loading_subspace_symmetric_error": np.array([0.5, 0.3]),
         "offset_relative_error": np.array([0.3, 0.1]),
         "noise_variance_relative_error": np.array([0.2, 0.1]),
@@ -35,7 +34,8 @@ def test_plots_recovery_metrics_and_sample_limits() -> None:
     """The panels preserve metric meanings and the sample-sweep limits."""
     figure, axes = plot_recovery_sweep(_recovery_summary(), sweep="n_samples")
 
-    np.testing.assert_allclose(axes[0].lines[0].get_ydata(), [0.4, 0.2])
+    subspace_error, _ = axes[0].lines
+    np.testing.assert_allclose(subspace_error.get_ydata(), [0.5, 0.3])
     np.testing.assert_allclose(axes[1].lines[2].get_ydata(), [0.6, 0.5])
     np.testing.assert_allclose(axes[2].lines[0].get_ydata(), [0.3, 0.2])
     np.testing.assert_allclose(axes[2].lines[1].get_ydata(), [0.6, 0.5])

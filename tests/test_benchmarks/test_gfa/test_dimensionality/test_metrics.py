@@ -7,7 +7,7 @@ import torch
 from torch.testing import assert_close
 
 from benchmarks._common.metrics import (
-    subspace_omission_error,
+    energy_outside_subspace_fraction,
     symmetric_subspace_error,
 )
 from benchmarks.gfa.design import DimensionalityDesign, RecoveryDesign, Sweep
@@ -68,7 +68,7 @@ class TestDimensionalityMetrics:
         self,
         dimensionality_case: tuple[DimensionalityDesign, GFAConditionFit],
     ) -> None:
-        """Analysis settings select the fitted basis used for both errors."""
+        """Analysis settings select the fitted loadings used for subspace metrics."""
         design, condition_fit = dimensionality_case
         posterior = condition_fit.model.observation_posterior
         analysis = analyze_dimensionality(
@@ -95,30 +95,25 @@ class TestDimensionalityMetrics:
             actual.estimated_signal_to_noise_ratio,
             analysis.signal_to_noise_ratio[0],
         )
-        if selected_loading.shape[1] == 0:
-            assert_close(
-                actual.loading_subspace_omission_error,
-                generating_loading.new_tensor(1.0),
-            )
-            assert_close(
-                actual.loading_subspace_symmetric_error,
-                generating_loading.new_tensor(1.0),
-            )
-        else:
-            assert_close(
-                actual.loading_subspace_omission_error,
-                subspace_omission_error(generating_loading, selected_loading),
-            )
-            assert_close(
-                actual.loading_subspace_symmetric_error,
-                symmetric_subspace_error(generating_loading, selected_loading),
-            )
+        assert selected_loading.shape[1] > 0
+        assert_close(
+            actual.generating_energy_outside_fitted_fraction,
+            energy_outside_subspace_fraction(generating_loading, selected_loading),
+        )
+        assert_close(
+            actual.fitted_energy_outside_generating_fraction,
+            energy_outside_subspace_fraction(selected_loading, generating_loading),
+        )
+        assert_close(
+            actual.loading_subspace_symmetric_error,
+            symmetric_subspace_error(generating_loading, selected_loading),
+        )
 
-    def test_zero_selected_dimensions_have_unit_subspace_errors(
+    def test_zero_selected_dimensions_have_no_fitted_loading_energy(
         self,
         dimensionality_case: tuple[DimensionalityDesign, GFAConditionFit],
     ) -> None:
-        """Selecting no fitted columns represents complete subspace failure."""
+        """The zero subspace misses all generating energy and has none of its own."""
         design, condition_fit = dimensionality_case
         # No finite fitted SNR can reach the dtype's largest finite value, so
         # the group-level threshold deliberately suppresses every dimension.
@@ -135,13 +130,14 @@ class TestDimensionalityMetrics:
 
         assert actual.estimated_dimensionality.item() == 0
         assert_close(
-            actual.loading_subspace_omission_error,
+            actual.generating_energy_outside_fitted_fraction,
             torch.tensor(1.0, dtype=condition_fit.model.dtype),
         )
         assert_close(
             actual.loading_subspace_symmetric_error,
             torch.tensor(1.0, dtype=condition_fit.model.dtype),
         )
+        assert torch.isnan(actual.fitted_energy_outside_generating_fraction)
 
     def test_preserves_float32_dtype_and_device(self) -> None:
         """Continuous metrics follow a float32 fit's tensor options."""
@@ -151,7 +147,8 @@ class TestDimensionalityMetrics:
 
         continuous_values = (
             actual.estimated_signal_to_noise_ratio,
-            actual.loading_subspace_omission_error,
+            actual.generating_energy_outside_fitted_fraction,
+            actual.fitted_energy_outside_generating_fraction,
             actual.loading_subspace_symmetric_error,
         )
         assert all(value.dtype == torch.float32 for value in continuous_values)

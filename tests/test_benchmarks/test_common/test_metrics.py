@@ -5,9 +5,9 @@ import torch
 from torch.testing import assert_close
 
 from benchmarks._common.metrics import (
+    energy_outside_subspace_fraction,
     match_latent_dimensions,
     relative_l2_error,
-    subspace_omission_error,
     symmetric_subspace_error,
 )
 
@@ -48,11 +48,11 @@ class TestRelativeL2Error:
             relative_l2_error(torch.ones(2), torch.ones(2, 1))
 
 
-class TestSubspaceOmissionError:
-    """Test asymmetric reference-subspace recovery."""
+class TestEnergyOutsideSubspaceFraction:
+    """Test the loading energy outside a comparison subspace."""
 
     def test_is_invariant_to_equivalent_column_bases(self) -> None:
-        """Equivalent bases have zero omission error."""
+        """Equivalent bases leave no loading energy outside their span."""
         reference = torch.tensor(
             [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
             dtype=torch.float64,
@@ -64,52 +64,60 @@ class TestSubspaceOmissionError:
         )
         estimate = reference @ basis_change
 
-        error = subspace_omission_error(reference, estimate)
+        fraction = energy_outside_subspace_fraction(reference, estimate)
 
-        assert_close(error, torch.tensor(0.0, dtype=torch.float64))
+        assert_close(fraction, torch.tensor(0.0, dtype=torch.float64))
 
-    def test_known_omitted_direction(self) -> None:
-        """Omitting one of two orthogonal directions gives the known error."""
+    def test_directional_fractions_measure_squared_loading_norms(self) -> None:
+        """A missing direction with one fifth of the energy contributes one fifth."""
         reference = torch.tensor(
-            [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
+            [[2.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
             dtype=torch.float64,
         )
         estimate = torch.tensor([[1.0], [0.0], [0.0]], dtype=torch.float64)
 
-        error = subspace_omission_error(reference, estimate)
+        forward = energy_outside_subspace_fraction(reference, estimate)
+        reverse = energy_outside_subspace_fraction(estimate, reference)
 
-        assert_close(error, torch.tensor(1.0 / 2.0**0.5, dtype=torch.float64))
+        assert_close(forward, reference.new_tensor(0.2))
+        assert_close(reverse, reference.new_tensor(0.0))
 
-    def test_does_not_penalize_extra_directions(self) -> None:
-        """Extra estimated directions do not increase omission error."""
-        reference = torch.tensor([[1.0], [0.0], [0.0]], dtype=torch.float64)
-        estimate = torch.tensor(
-            [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
-            dtype=torch.float64,
-        )
-
-        error = subspace_omission_error(reference, estimate)
-
-        assert_close(error, torch.tensor(0.0, dtype=torch.float64))
-
-    def test_orthogonal_subspaces_have_unit_error(self) -> None:
-        """Orthogonal subspaces have unit omission error."""
+    def test_orthogonal_subspaces_have_unit_fraction(self) -> None:
+        """All loading energy lies outside an orthogonal subspace."""
         reference = torch.tensor([[1.0], [0.0]], dtype=torch.float64)
         estimate = torch.tensor([[0.0], [1.0]], dtype=torch.float64)
 
-        error = subspace_omission_error(reference, estimate)
+        fraction = energy_outside_subspace_fraction(reference, estimate)
 
-        assert_close(error, torch.tensor(1.0, dtype=torch.float64))
+        assert_close(fraction, torch.tensor(1.0, dtype=torch.float64))
+
+    def test_empty_basis_has_unit_fraction(self) -> None:
+        """All positive loading energy lies outside the zero subspace."""
+        loadings = torch.tensor([[2.0], [0.0]], dtype=torch.float64)
+        basis = loadings[:, :0]
+
+        assert_close(
+            energy_outside_subspace_fraction(loadings, basis),
+            loadings.new_tensor(1.0),
+        )
+
+    @pytest.mark.parametrize("n_columns", [0, 1])
+    def test_zero_loading_energy_is_undefined(self, n_columns: int) -> None:
+        """Both an empty matrix and zero loading columns give an undefined ratio."""
+        loadings = torch.zeros(2, n_columns, dtype=torch.float64)
+        basis = torch.eye(2, dtype=torch.float64)
+
+        assert torch.isnan(energy_outside_subspace_fraction(loadings, basis))
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:
         """The scalar result remains on the input data type and device."""
         reference = torch.tensor([[1.0], [0.0]], dtype=dtype)
 
-        error = subspace_omission_error(reference, reference)
+        fraction = energy_outside_subspace_fraction(reference, reference)
 
-        assert error.dtype == reference.dtype
-        assert error.device == reference.device
+        assert fraction.dtype == reference.dtype
+        assert fraction.device == reference.device
 
 
 class TestSymmetricSubspaceError:
@@ -238,7 +246,7 @@ class TestMetricValidation:
     def test_rejects_integer_tensors(self) -> None:
         """Metrics reject tensors that cannot represent continuous values."""
         with pytest.raises(TypeError, match="floating-point"):
-            subspace_omission_error(
+            energy_outside_subspace_fraction(
                 torch.ones(2, 1),
                 torch.ones(2, 1, dtype=torch.int64),
             )

@@ -113,19 +113,39 @@ class TestBuildDimensionalityResultRow:
         expected = torch.stack(
             (
                 metrics.estimated_signal_to_noise_ratio,
-                metrics.loading_subspace_omission_error,
+                metrics.generating_energy_outside_fitted_fraction,
+                metrics.fitted_energy_outside_generating_fraction,
                 metrics.loading_subspace_symmetric_error,
             )
         ).cpu()
         actual = torch.tensor(
             (
                 result_row.estimated_signal_to_noise_ratio,
-                result_row.loading_subspace_omission_error,
+                result_row.generating_energy_outside_fitted_fraction,
+                result_row.fitted_energy_outside_generating_fraction,
                 result_row.loading_subspace_symmetric_error,
             ),
             dtype=expected.dtype,
         )
         assert_close(actual, expected)
+
+    def test_leaves_undefined_fitted_energy_fraction_missing(
+        self,
+        dimensionality_case: tuple[DimensionalityDesign, GFAConditionFit],
+    ) -> None:
+        """A zero-dimensional fit stores no fitted energy fraction."""
+        design, condition_fit = dimensionality_case
+        # The largest finite value excludes all dimensions in this fitted model.
+        threshold = torch.finfo(condition_fit.model.dtype).max
+        row = build_dimensionality_result_row(
+            condition_fit,
+            design=replace(design, signal_to_noise_ratio_threshold=threshold),
+            benchmark_run_id="gfa-dimensionality-test",
+            repetition=0,
+        )
+
+        assert row.estimated_dimensionality == 0
+        assert row.fitted_energy_outside_generating_fraction is None
 
 
 class TestGFADimensionalityResultRow:

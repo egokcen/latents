@@ -30,9 +30,6 @@ def _validate_matrix_pair(reference: Tensor, estimate: Tensor) -> None:
     if reference.shape[0] != estimate.shape[0]:
         msg = "reference and estimate must have the same ambient dimension."
         raise ValueError(msg)
-    if reference.shape[1] == 0 or estimate.shape[1] == 0:
-        msg = "reference and estimate must contain at least one column."
-        raise ValueError(msg)
 
 
 def relative_l2_error(reference: Tensor, estimate: Tensor) -> Tensor:
@@ -74,21 +71,22 @@ def relative_l2_error(reference: Tensor, estimate: Tensor) -> Tensor:
     )
 
 
-def subspace_omission_error(reference: Tensor, estimate: Tensor) -> Tensor:
-    r"""Measure how much of a reference subspace an estimate omits.
+def energy_outside_subspace_fraction(loadings: Tensor, basis: Tensor) -> Tensor:
+    r"""Measure the fraction of loading energy outside a column space.
 
     Parameters
     ----------
-    reference : Tensor of shape (ambient_dim, reference_dim)
-        Matrix whose columns span the reference subspace.
-    estimate : Tensor of shape (ambient_dim, estimate_dim)
-        Matrix whose columns span the estimated subspace.
+    loadings : Tensor of shape (ambient_dim, loading_dim)
+        Loading matrix whose squared entries define the total energy.
+    basis : Tensor of shape (ambient_dim, basis_dim)
+        Matrix whose columns span the comparison subspace. A matrix with zero
+        columns represents the zero subspace.
 
     Returns
     -------
     Tensor
-        Scalar error between zero and one on the input data type and device.
-        Zero means that the estimated subspace contains the reference subspace.
+        Scalar fraction on the input data type and device. Returns NaN when
+        the total loading energy is zero.
 
     Notes
     -----
@@ -96,28 +94,22 @@ def subspace_omission_error(reference: Tensor, estimate: Tensor) -> Tensor:
 
     .. math::
 
-        \frac{\lVert A - \hat{P}A \rVert_F}{\lVert A \rVert_F},
+        \frac{\lVert A - P_B A \rVert_F^2}{\lVert A \rVert_F^2},
         \qquad
-        \hat{P} = \hat{A}\hat{A}^{+},
+        P_B = BB^{+},
 
-    where :math:`\hat{A}^{+}` is the Moore-Penrose pseudoinverse. The metric
-    does not penalize extra directions in the estimated subspace. A zero
-    reference matrix has no directions to omit and therefore returns zero.
+    Here A is the loading matrix and B⁺ is the Moore-Penrose pseudoinverse of
+    the comparison matrix. Swapping the inputs measures energy in the opposite
+    direction. The square root of a defined fraction gives the relative norm
+    of the residual.
     """
-    _validate_matrix_pair(reference, estimate)
+    _validate_matrix_pair(loadings, basis)
 
-    # Apply the estimated projector without forming its ambient-by-ambient matrix.
-    projected_reference = estimate @ (torch.linalg.pinv(estimate) @ reference)
-    residual_norm = torch.linalg.matrix_norm(
-        reference - projected_reference,
-        ord="fro",
-    )
-    reference_norm = torch.linalg.matrix_norm(reference, ord="fro")
-    return torch.where(
-        reference_norm > 0,
-        residual_norm / reference_norm,
-        torch.zeros_like(reference_norm),
-    )
+    # Apply the projector without forming an ambient-by-ambient matrix.
+    projected = basis @ (torch.linalg.pinv(basis) @ loadings)
+    residual_norm = torch.linalg.matrix_norm(loadings - projected)
+    loading_norm = torch.linalg.matrix_norm(loadings)
+    return (residual_norm / loading_norm).square()
 
 
 def symmetric_subspace_error(reference: Tensor, estimate: Tensor) -> Tensor:
@@ -148,9 +140,9 @@ def symmetric_subspace_error(reference: Tensor, estimate: Tensor) -> Tensor:
              {\sqrt{\operatorname{rank}(A) +
                     \operatorname{rank}(\hat{A})}}.
 
-    Unlike `subspace_omission_error`, the metric penalizes both missing and
-    extra directions. Dividing by the square root of the summed ranks bounds
-    the error between zero and one.
+    The metric gives equal weight to each direction in either subspace.
+    Dividing by the square root of the summed ranks bounds the error between
+    zero and one. Two zero subspaces have zero error.
     """
     _validate_matrix_pair(reference, estimate)
 

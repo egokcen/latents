@@ -111,7 +111,6 @@ class TestBuildRecoveryResultRow:
         assert limits.prediction_r2 is not None
 
         expected = (
-            recovery.loading_subspace_omission_error,
             recovery.loading_subspace_symmetric_error,
             recovery.offset_relative_error,
             recovery.noise_variance_relative_error,
@@ -123,7 +122,6 @@ class TestBuildRecoveryResultRow:
             prediction.mean_squared_error,
         )
         actual = (
-            result_row.loading_subspace_omission_error,
             result_row.loading_subspace_symmetric_error,
             result_row.offset_relative_error,
             result_row.noise_variance_relative_error,
@@ -180,7 +178,6 @@ class TestGFARecoveryResultRow:
             "completed_iterations",
             "elbo_decreased",
             "private_variance_floor_applied",
-            "loading_subspace_omission_error",
             "loading_subspace_symmetric_error",
             "offset_relative_error",
             "noise_variance_relative_error",

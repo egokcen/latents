@@ -70,9 +70,11 @@ class GFADimensionalityResultRow:
         Categorical interpretation of `dimensionality_error`.
     estimated_signal_to_noise_ratio : float
         Fitted group signal-to-noise ratio used by the analysis.
-    loading_subspace_omission_error : float
-        Fraction of the generating loading subspace omitted by selected fitted
-        loading columns.
+    generating_energy_outside_fitted_fraction : float
+        Fraction of generating loading energy outside the selected fitted span.
+    fitted_energy_outside_generating_fraction : float or None
+        Fraction of selected fitted loading energy outside the generating span.
+        Missing if the selected fitted loadings have zero energy.
     loading_subspace_symmetric_error : float
         Symmetric disagreement between the generating and selected fitted loading
         subspaces.
@@ -108,7 +110,8 @@ class GFADimensionalityResultRow:
     dimensionality_error: int
     dimensionality_outcome: Literal["underestimated", "exact", "overestimated"]
     estimated_signal_to_noise_ratio: float
-    loading_subspace_omission_error: float
+    generating_energy_outside_fitted_fraction: float
+    fitted_energy_outside_generating_fraction: float | None
     loading_subspace_symmetric_error: float
 
     def __post_init__(self) -> None:
@@ -199,10 +202,18 @@ class GFADimensionalityResultRow:
             self.estimated_signal_to_noise_ratio,
         )
         for name in (
-            "loading_subspace_omission_error",
+            "generating_energy_outside_fitted_fraction",
             "loading_subspace_symmetric_error",
         ):
             _validate_nonnegative_finite_float(name, getattr(self, name))
+        if self.fitted_energy_outside_generating_fraction is not None:
+            _validate_nonnegative_finite_float(
+                "fitted_energy_outside_generating_fraction",
+                self.fitted_energy_outside_generating_fraction,
+            )
+            if self.estimated_dimensionality == 0:
+                msg = "Fitted energy fraction must be missing at zero dimensionality."
+                raise ValueError(msg)
 
     @classmethod
     def from_dict(cls, value: Mapping[str, str]) -> Self:
@@ -295,9 +306,13 @@ class GFADimensionalityResultRow:
                 "estimated_signal_to_noise_ratio",
                 value["estimated_signal_to_noise_ratio"],
             ),
-            loading_subspace_omission_error=_parse_float(
-                "loading_subspace_omission_error",
-                value["loading_subspace_omission_error"],
+            generating_energy_outside_fitted_fraction=_parse_float(
+                "generating_energy_outside_fitted_fraction",
+                value["generating_energy_outside_fitted_fraction"],
+            ),
+            fitted_energy_outside_generating_fraction=_parse_optional_float(
+                "fitted_energy_outside_generating_fraction",
+                value["fitted_energy_outside_generating_fraction"],
             ),
             loading_subspace_symmetric_error=_parse_float(
                 "loading_subspace_symmetric_error",
@@ -348,11 +363,12 @@ def build_dimensionality_result_row(
     _validate_nonempty_string("benchmark_run_id", benchmark_run_id)
     _validate_nonnegative_integer("repetition", repetition)
     metrics = dimensionality_metrics(condition_fit, design=design)
-    continuous_values = (
+    fitted_snr, generating_outside, fitted_outside, symmetric_error = (
         torch.stack(
             (
                 metrics.estimated_signal_to_noise_ratio,
-                metrics.loading_subspace_omission_error,
+                metrics.generating_energy_outside_fitted_fraction,
+                metrics.fitted_energy_outside_generating_fraction,
                 metrics.loading_subspace_symmetric_error,
             )
         )
@@ -391,9 +407,12 @@ def build_dimensionality_result_row(
         estimated_dimensionality=estimated_dimensionality,
         dimensionality_error=dimensionality_error,
         dimensionality_outcome=_dimensionality_outcome(dimensionality_error),
-        estimated_signal_to_noise_ratio=continuous_values[0],
-        loading_subspace_omission_error=continuous_values[1],
-        loading_subspace_symmetric_error=continuous_values[2],
+        estimated_signal_to_noise_ratio=fitted_snr,
+        generating_energy_outside_fitted_fraction=generating_outside,
+        fitted_energy_outside_generating_fraction=(
+            None if math.isnan(fitted_outside) else fitted_outside
+        ),
+        loading_subspace_symmetric_error=symmetric_error,
     )
 
 
@@ -494,6 +513,11 @@ def _parse_float(name: str, value: str) -> float:
     except ValueError as error:
         msg = f"{name} must encode a float."
         raise ValueError(msg) from error
+
+
+def _parse_optional_float(name: str, value: str) -> float | None:
+    """Parse a float or interpret an empty CSV field as missing."""
+    return _parse_float(name, value) if value else None
 
 
 def _parse_boolean(name: str, value: str) -> bool:

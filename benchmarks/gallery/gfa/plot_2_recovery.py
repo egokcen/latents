@@ -18,9 +18,8 @@ Every point is the mean across 20 independent simulations and fits. Shaded regio
 show the standard error of the mean. All three panels use error measures, so lower is
 better:
 
-- **Loading subspaces** compare the generating and fitted loading spaces. Omission
-  error asks how much of the generating subspace the fit misses. Symmetric error also
-  accounts for fitted directions outside that subspace.
+- **Loading subspaces** use a symmetric error metric to compare the generating and
+  fitted loading spaces. The error increases with both missing and extra directions.
 - **Observation parameters** report relative errors for offsets, noise variances, and
   automatic relevance determination (ARD) variances.
 - **Signals and prediction** report one minus the coefficient of determination,
@@ -45,7 +44,7 @@ RECOVERY_SUMMARY = pd.read_csv(DATA_DIRECTORY / "recovery-summary.csv")
 # ----------------------------------------------------
 #
 # This sweep increases :math:`N`, the number of samples, while holding the model
-# dimensions and SNR fixed. Loading-subspace errors (left panel, blue and orange),
+# dimensions and SNR fixed. Loading-subspace error (left panel, blue),
 # offset error (center, green), and noise-variance error (center, red) closely follow
 # the gray :math:`N^{-1/2}` reference slopes. This is the usual rate for estimation
 # errors governed by independent samples.
@@ -93,7 +92,7 @@ plt.show()
 # loading space and more latent-group relationships from the same amount of data, so
 # subspace, parameter, and signal-recovery errors increase across the three panels.
 #
-# The subspace curves (left) and noise-variance curve (center, red) bend upward near 10
+# The subspace curve (left) and noise-variance curve (center, red) bend upward near 10
 # latent dimensions. At that point, each group has roughly three observed dimensions
 # per latent dimension. This mirrors the transition in the observation-dimension sweep
 # near the same ratio. A plausible explanation is that each latent direction has less
@@ -128,8 +127,7 @@ plt.show()
 # This sweep retains the same generating loadings, offsets, latent variables, and
 # standardized noise draws across SNR conditions within each repetition; only the
 # observation-noise scale changes. Above an SNR of 0.3, loading-subspace error follows
-# the gray
-# :math:`\mathrm{SNR}^{-1/2}` reference almost exactly (left panel). Offset and
+# the gray :math:`\mathrm{SNR}^{-1/2}` reference closely (left panel). Offset and
 # denoised-signal recovery also improve (center, green; right, brown). Relative
 # noise-variance error remains approximately constant over most of the range (center,
 # red), so these results do not show a strong dependence of its relative error on SNR.

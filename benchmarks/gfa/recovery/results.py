@@ -60,8 +60,6 @@ class GFARecoveryResultRow:
         tolerance during fitting.
     private_variance_floor_applied : bool
         Whether fitting reached the configured private-variance bound.
-    loading_subspace_omission_error : float
-        Fraction of the generating loading subspace omitted by the fit.
     loading_subspace_symmetric_error : float
         Symmetric disagreement between generating and fitted loading subspaces.
     offset_relative_error : float
@@ -116,7 +114,6 @@ class GFARecoveryResultRow:
     completed_iterations: int
     elbo_decreased: bool
     private_variance_floor_applied: bool
-    loading_subspace_omission_error: float
     loading_subspace_symmetric_error: float
     offset_relative_error: float
     noise_variance_relative_error: float
@@ -188,7 +185,6 @@ class GFARecoveryResultRow:
         )
 
         for name in (
-            "loading_subspace_omission_error",
             "loading_subspace_symmetric_error",
             "offset_relative_error",
             "noise_variance_relative_error",
@@ -292,10 +288,6 @@ class GFARecoveryResultRow:
                 "private_variance_floor_applied",
                 value["private_variance_floor_applied"],
             ),
-            loading_subspace_omission_error=_parse_float(
-                "loading_subspace_omission_error",
-                value["loading_subspace_omission_error"],
-            ),
             loading_subspace_symmetric_error=_parse_float(
                 "loading_subspace_symmetric_error",
                 value["loading_subspace_symmetric_error"],
@@ -353,7 +345,6 @@ class GFARecoveryResultRow:
             "completed_iterations": self.completed_iterations,
             "elbo_decreased": self.elbo_decreased,
             "private_variance_floor_applied": self.private_variance_floor_applied,
-            "loading_subspace_omission_error": (self.loading_subspace_omission_error),
             "loading_subspace_symmetric_error": (self.loading_subspace_symmetric_error),
             "offset_relative_error": self.offset_relative_error,
             "noise_variance_relative_error": self.noise_variance_relative_error,
@@ -405,7 +396,6 @@ def build_recovery_result_row(
     limits = recovery_limits(condition_fit.simulation)
     prediction = held_out_prediction_metrics(condition_fit)
     tensor_values = [
-        recovery.loading_subspace_omission_error,
         recovery.loading_subspace_symmetric_error,
         recovery.offset_relative_error,
         recovery.noise_variance_relative_error,
@@ -423,9 +413,9 @@ def build_recovery_result_row(
     # All metric tensors share a dtype and device. Transfer them together so a
     # result row introduces one accelerator synchronization rather than one per field.
     values = torch.stack(tensor_values).detach().cpu().tolist()
-    prediction_r2 = values[7] if prediction is not None else None
-    prediction_r2_limit = values[8] if prediction is not None else None
-    prediction_mean_squared_error = values[9] if prediction is not None else None
+    prediction_r2 = values[6] if prediction is not None else None
+    prediction_r2_limit = values[7] if prediction is not None else None
+    prediction_mean_squared_error = values[8] if prediction is not None else None
 
     condition = condition_fit.simulation.condition
     status = condition_fit.result.status
@@ -446,13 +436,12 @@ def build_recovery_result_row(
         completed_iterations=status.completed_iterations,
         elbo_decreased=status.elbo_decreased,
         private_variance_floor_applied=status.private_variance_floor_applied,
-        loading_subspace_omission_error=values[0],
-        loading_subspace_symmetric_error=values[1],
-        offset_relative_error=values[2],
-        noise_variance_relative_error=values[3],
-        ard_variance_relative_error=values[4],
-        denoised_signal_r2=values[5],
-        denoised_signal_r2_limit=values[6],
+        loading_subspace_symmetric_error=values[0],
+        offset_relative_error=values[1],
+        noise_variance_relative_error=values[2],
+        ard_variance_relative_error=values[3],
+        denoised_signal_r2=values[4],
+        denoised_signal_r2_limit=values[5],
         prediction_r2=prediction_r2,
         prediction_r2_limit=prediction_r2_limit,
         prediction_mean_squared_error=prediction_mean_squared_error,

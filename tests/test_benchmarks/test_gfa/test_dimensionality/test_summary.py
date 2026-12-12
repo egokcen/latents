@@ -49,7 +49,12 @@ def _result_row(
         dimensionality_error=dimensionality_error,
         dimensionality_outcome=dimensionality_outcome,
         estimated_signal_to_noise_ratio=metric_value,
-        loading_subspace_omission_error=metric_value + 0.1,
+        generating_energy_outside_fitted_fraction=(
+            0.1 if estimated_dimensionality > 0 else 1.0
+        ),
+        fitted_energy_outside_generating_fraction=(
+            0.05 if estimated_dimensionality > 0 else None
+        ),
         loading_subspace_symmetric_error=metric_value + 0.2,
     )
 
@@ -148,7 +153,43 @@ class TestSummarizeDimensionalityResults:
         actual = summarize_dimensionality_results((_result_row(repetition=0),)).iloc[0]
 
         assert pd.isna(actual["dimensionality_error_standard_error"])
-        assert pd.isna(actual["loading_subspace_omission_error_standard_error"])
+        assert pd.isna(
+            actual["generating_energy_outside_fitted_fraction_standard_error"]
+        )
+
+    def test_aggregates_only_defined_fitted_energy_fractions(self) -> None:
+        """Two defined fractions give the mean and SEM across two contributing fits."""
+        rows = (
+            _result_row(repetition=0, dimensionality_error=-2),
+            replace(
+                _result_row(repetition=1),
+                fitted_energy_outside_generating_fraction=0.25,
+            ),
+            replace(
+                _result_row(repetition=2),
+                fitted_energy_outside_generating_fraction=0.75,
+            ),
+        )
+
+        actual = summarize_dimensionality_results(rows).iloc[0]
+
+        assert actual["n_fits_with_fitted_loading_energy"] == 2
+        assert actual["fitted_energy_outside_generating_fraction_mean"] == 0.5
+        assert (
+            actual["fitted_energy_outside_generating_fraction_standard_error"] == 0.25
+        )
+
+    def test_no_fitted_energy_fractions_leaves_missing_summary(self) -> None:
+        """A condition without fitted loading energy has no mean or uncertainty."""
+        row = _result_row(repetition=0, dimensionality_error=-2)
+
+        actual = summarize_dimensionality_results((row,)).iloc[0]
+
+        assert actual["n_fits_with_fitted_loading_energy"] == 0
+        assert pd.isna(actual["fitted_energy_outside_generating_fraction_mean"])
+        assert pd.isna(
+            actual["fitted_energy_outside_generating_fraction_standard_error"]
+        )
 
     @pytest.mark.parametrize(
         ("rows", "message"),

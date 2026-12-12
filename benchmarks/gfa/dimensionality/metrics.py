@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import torch
 
 from benchmarks._common.metrics import (
-    subspace_omission_error,
+    energy_outside_subspace_fraction,
     symmetric_subspace_error,
 )
 from benchmarks.gfa.design import DimensionalityDesign
@@ -24,9 +24,11 @@ class GFADimensionalityMetrics:
         Number of fitted latent dimensions selected by the configured analysis.
     estimated_signal_to_noise_ratio : Tensor of float, scalar
         Fitted group signal-to-noise ratio used by the dimensionality analysis.
-    loading_subspace_omission_error : Tensor of float, scalar
-        Fraction of the generating loading subspace omitted by the selected
-        fitted loading columns.
+    generating_energy_outside_fitted_fraction : Tensor of float, scalar
+        Fraction of generating loading energy outside the selected fitted span.
+    fitted_energy_outside_generating_fraction : Tensor of float, scalar
+        Fraction of selected fitted loading energy outside the generating span.
+        NaN if the selected fitted loadings have zero energy.
     loading_subspace_symmetric_error : Tensor of float, scalar
         Symmetric disagreement between the generating loading subspace and the
         subspace spanned by the selected fitted loading columns.
@@ -42,7 +44,8 @@ class GFADimensionalityMetrics:
 
     estimated_dimensionality: torch.Tensor
     estimated_signal_to_noise_ratio: torch.Tensor
-    loading_subspace_omission_error: torch.Tensor
+    generating_energy_outside_fitted_fraction: torch.Tensor
+    fitted_energy_outside_generating_fraction: torch.Tensor
     loading_subspace_symmetric_error: torch.Tensor
 
     def __post_init__(self) -> None:
@@ -62,8 +65,12 @@ class GFADimensionalityMetrics:
                 self.estimated_signal_to_noise_ratio,
             ),
             (
-                "loading_subspace_omission_error",
-                self.loading_subspace_omission_error,
+                "generating_energy_outside_fitted_fraction",
+                self.generating_energy_outside_fitted_fraction,
+            ),
+            (
+                "fitted_energy_outside_generating_fraction",
+                self.fitted_energy_outside_generating_fraction,
             ),
             (
                 "loading_subspace_symmetric_error",
@@ -124,9 +131,9 @@ def dimensionality_metrics(
     structural recovery requires per-group or group-membership results rather
     than this study's single dimensionality estimate.
 
-    If no fitted loading columns are selected, both subspace errors are defined
-    as one. The fitted model then recovers none of the nonempty generating
-    subspace.
+    If no fitted loading columns are selected, the symmetric error and the
+    fraction of generating energy outside the fitted subspace are both one.
+    The fraction of fitted energy outside the generating subspace is undefined.
     """
     simulation = _dimensionality_simulation_from_fit(condition_fit)
     if not isinstance(design, DimensionalityDesign):
@@ -158,26 +165,21 @@ def dimensionality_metrics(
     generating_loading = simulation.generating_model.parameters.params.loading
     fitted_loading = condition_fit.model.observation_posterior.mean_parameters.loading
     selected_loading = fitted_loading[:, selected_mask]
-    if selected_loading.shape[1] == 0:
-        # The shared metrics require a nonempty estimated basis. Unit error is
-        # the study convention when no generating direction is recovered.
-        omission_error = generating_loading.new_tensor(1.0)
-        symmetric_error = generating_loading.new_tensor(1.0)
-    else:
-        omission_error = subspace_omission_error(
-            generating_loading,
-            selected_loading,
-        )
-        symmetric_error = symmetric_subspace_error(
-            generating_loading,
-            selected_loading,
-        )
-
     return GFADimensionalityMetrics(
         estimated_dimensionality=estimated_dimensionality,
         estimated_signal_to_noise_ratio=analysis.signal_to_noise_ratio[0],
-        loading_subspace_omission_error=omission_error,
-        loading_subspace_symmetric_error=symmetric_error,
+        generating_energy_outside_fitted_fraction=energy_outside_subspace_fraction(
+            generating_loading,
+            selected_loading,
+        ),
+        fitted_energy_outside_generating_fraction=energy_outside_subspace_fraction(
+            selected_loading,
+            generating_loading,
+        ),
+        loading_subspace_symmetric_error=symmetric_subspace_error(
+            generating_loading,
+            selected_loading,
+        ),
     )
 
 

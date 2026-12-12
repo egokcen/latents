@@ -66,19 +66,10 @@ def plot_recovery_sweep(
         axes[0],
         x,
         sweep_summary,
-        metric="loading_subspace_omission_error",
-        label="Omission",
+        metric="loading_subspace_symmetric_error",
+        label="Symmetric error",
         color="C0",
         marker="o",
-    )
-    _plot_summary_metric(
-        axes[0],
-        x,
-        sweep_summary,
-        metric="loading_subspace_symmetric_error",
-        label="Symmetric",
-        color="C1",
-        marker="s",
     )
 
     _plot_summary_metric(
@@ -133,7 +124,8 @@ def plot_recovery_sweep(
         _plot_reference_slope(
             axes[0],
             x,
-            anchor=0.65 * sweep_summary["loading_subspace_omission_error_mean"].iloc[0],
+            anchor=0.65
+            * sweep_summary["loading_subspace_symmetric_error_mean"].iloc[0],
             slope=-0.5,
             label="$N^{-1/2}$",
         )
@@ -192,7 +184,7 @@ def plot_recovery_sweep(
             anchor=0.7
             * sweep_summary.loc[
                 high_snr,
-                "loading_subspace_omission_error_mean",
+                "loading_subspace_symmetric_error_mean",
             ].iloc[0],
             slope=-0.5,
             label=r"$\mathrm{SNR}^{-1/2}$",

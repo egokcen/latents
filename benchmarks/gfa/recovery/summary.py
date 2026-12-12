@@ -23,7 +23,6 @@ _CONDITION_FIELDS = (
     "solver",
 )
 _METRIC_FIELDS = (
-    "loading_subspace_omission_error",
     "loading_subspace_symmetric_error",
     "offset_relative_error",
     "noise_variance_relative_error",

@@ -39,8 +39,7 @@ def _result_row(
         completed_iterations=10 + repetition,
         elbo_decreased=False,
         private_variance_floor_applied=False,
-        loading_subspace_omission_error=metric_value,
-        loading_subspace_symmetric_error=metric_value + 0.1,
+        loading_subspace_symmetric_error=metric_value,
         offset_relative_error=metric_value + 0.2,
         noise_variance_relative_error=metric_value + 0.3,
         ard_variance_relative_error=metric_value + 0.4,
@@ -87,8 +86,8 @@ class TestSummarizeRecoveryResults:
         first = actual.iloc[0]
         assert first["n_repetitions"] == 2
         assert first["n_converged"] == 2
-        assert first["loading_subspace_omission_error_mean"] == 2.0
-        assert first["loading_subspace_omission_error_standard_error"] == 1.0
+        assert first["loading_subspace_symmetric_error_mean"] == 2.0
+        assert first["loading_subspace_symmetric_error_standard_error"] == 1.0
         assert first["completed_iterations_median"] == 10.5
         assert first["completed_iterations_min"] == 10
         assert first["completed_iterations_max"] == 11

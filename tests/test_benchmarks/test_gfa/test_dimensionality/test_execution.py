@@ -133,7 +133,8 @@ def _result_row(**changes: object) -> GFADimensionalityResultRow:
         dimensionality_error=0,
         dimensionality_outcome="exact",
         estimated_signal_to_noise_ratio=0.9,
-        loading_subspace_omission_error=0.1,
+        generating_energy_outside_fitted_fraction=0.1,
+        fitted_energy_outside_generating_fraction=0.05,
         loading_subspace_symmetric_error=0.2,
     )
     return replace(row, **changes)

@@ -7,7 +7,6 @@ import torch
 from benchmarks._common.metrics import (
     match_latent_dimensions,
     relative_l2_error,
-    subspace_omission_error,
     symmetric_subspace_error,
 )
 from benchmarks.gfa.fitting import GFAConditionFit
@@ -26,9 +25,6 @@ class GFARecoveryMetrics:
 
     Parameters
     ----------
-    loading_subspace_omission_error : Tensor of float, scalar
-        Fraction of the generating loading subspace omitted by the fitted
-        posterior-mean loading matrix.
     loading_subspace_symmetric_error : Tensor of float, scalar
         Symmetric disagreement between the generating and fitted loading
         subspaces.
@@ -52,7 +48,6 @@ class GFARecoveryMetrics:
         If fields are not scalars with identical data types and devices.
     """
 
-    loading_subspace_omission_error: torch.Tensor
     loading_subspace_symmetric_error: torch.Tensor
     offset_relative_error: torch.Tensor
     noise_variance_relative_error: torch.Tensor
@@ -61,7 +56,6 @@ class GFARecoveryMetrics:
 
     def __post_init__(self) -> None:
         fields = (
-            ("loading_subspace_omission_error", self.loading_subspace_omission_error),
             (
                 "loading_subspace_symmetric_error",
                 self.loading_subspace_symmetric_error,
@@ -71,7 +65,7 @@ class GFARecoveryMetrics:
             ("ard_variance_relative_error", self.ard_variance_relative_error),
             ("denoised_signal_r2", self.denoised_signal_r2),
         )
-        reference = self.loading_subspace_omission_error
+        reference = self.loading_subspace_symmetric_error
         for name, value in fields:
             if not isinstance(value, torch.Tensor) or not value.is_floating_point():
                 msg = f"{name} must be a floating-point tensor."
@@ -193,10 +187,6 @@ def recovery_metrics(condition_fit: GFAConditionFit) -> GFARecoveryMetrics:
     fitted_signal = conditional_mean(fitted_latents, fitted_params)
 
     return GFARecoveryMetrics(
-        loading_subspace_omission_error=subspace_omission_error(
-            generating_params.loading,
-            fitted_params.loading,
-        ),
         loading_subspace_symmetric_error=symmetric_subspace_error(
             generating_params.loading,
             fitted_params.loading,

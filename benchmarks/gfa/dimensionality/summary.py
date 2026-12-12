@@ -26,7 +26,8 @@ _CONDITION_FIELDS = (
 _METRIC_FIELDS = (
     "dimensionality_error",
     "estimated_signal_to_noise_ratio",
-    "loading_subspace_omission_error",
+    "generating_energy_outside_fitted_fraction",
+    "fitted_energy_outside_generating_fraction",
     "loading_subspace_symmetric_error",
 )
 _DIMENSIONALITY_OUTCOMES = ("underestimated", "exact", "overestimated")
@@ -49,7 +50,9 @@ def summarize_dimensionality_results(
         One row per sample-count and signal-to-noise-ratio condition. The table
         retains condition metadata, fit-diagnostic counts, dimensionality-outcome
         counts, iteration ranges, and each continuous metric's mean and standard
-        error of the mean (SEM).
+        error of the mean (SEM). The fitted energy fraction uses only fits
+        with positive selected loading energy, counted in
+        `n_fits_with_fitted_loading_energy`.
 
     Raises
     ------
@@ -62,7 +65,7 @@ def summarize_dimensionality_results(
     Notes
     -----
     SEM uses the sample standard deviation with one degree of freedom. It is
-    therefore non-finite when only one repetition is available.
+    therefore missing (NaN) when fewer than two values contribute.
     """
     validated_rows = _validate_summary_rows(rows)
     ordered_rows = sorted(validated_rows, key=_summary_sort_key)
@@ -99,8 +102,12 @@ def summarize_dimensionality_results(
             values = pd.Series(
                 (getattr(row, metric) for row in condition_rows),
                 dtype="float64",
+            ).dropna()
+            if metric == "fitted_energy_outside_generating_fraction":
+                record["n_fits_with_fitted_loading_energy"] = len(values)
+            record[f"{metric}_mean"] = (
+                float(values.mean()) if not values.empty else math.nan
             )
-            record[f"{metric}_mean"] = float(values.mean())
             record[f"{metric}_standard_error"] = (
                 float(values.sem()) if len(values) > 1 else math.nan
             )
