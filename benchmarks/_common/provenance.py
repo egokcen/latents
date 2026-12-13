@@ -11,6 +11,7 @@ import torch
 import latents
 
 _REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+_CPU_INFO_PATH = Path("/proc/cpuinfo")
 
 
 def collect_source_provenance() -> dict[str, object]:
@@ -62,6 +63,7 @@ def collect_environment_provenance(
     -------
     dict of str to object
         JSON-compatible software, operating-system, hardware, and device details.
+        The central processing unit (CPU) model is `None` when unavailable.
     """
     resolved_device = torch.device(device)
     return {
@@ -79,13 +81,28 @@ def collect_environment_provenance(
         },
         "hardware": {
             "machine": platform.machine(),
-            "processor": platform.processor(),
+            "cpu_model": _cpu_model(),
             "cpu_count_physical": psutil.cpu_count(logical=False),
             "cpu_count_logical": psutil.cpu_count(logical=True),
             "memory_bytes": psutil.virtual_memory().total,
         },
         "device": _device_provenance(resolved_device),
     }
+
+
+def _cpu_model() -> str | None:
+    """Read the CPU model name reported by Linux when available."""
+    # platform.processor() can report the architecture in place of a model name.
+    try:
+        cpu_info = _CPU_INFO_PATH.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+    for line in cpu_info.splitlines():
+        field, _, value = line.partition(":")
+        if field.strip() == "model name" and value.strip():
+            return value.strip()
+    return None
 
 
 def _device_provenance(device: torch.device) -> dict[str, object]:

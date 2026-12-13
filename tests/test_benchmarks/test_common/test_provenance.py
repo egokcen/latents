@@ -3,7 +3,9 @@
 import importlib.metadata
 import json
 import platform
+from pathlib import Path
 
+import pytest
 import torch
 
 import latents
@@ -11,6 +13,7 @@ from benchmarks._common.provenance import (
     collect_environment_provenance,
     collect_source_provenance,
 )
+import benchmarks._common.provenance as provenance
 
 
 class TestSourceProvenance:
@@ -45,3 +48,28 @@ class TestEnvironmentProvenance:
         assert actual["hardware"]["cpu_count_logical"] is not None
         assert actual["hardware"]["memory_bytes"] > 0
         json.dumps(actual)
+
+    def test_records_cpu_model_alongside_architecture(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A Linux model name and machine architecture are recorded separately."""
+        cpu_info_path = tmp_path / "cpuinfo"
+        cpu_info_path.write_text(
+            "processor\t: 0\nmodel name\t: Example CPU Model\n", encoding="utf-8"
+        )
+        monkeypatch.setattr(provenance, "_CPU_INFO_PATH", cpu_info_path)
+
+        hardware = collect_environment_provenance(device="cpu")["hardware"]
+
+        assert hardware["machine"] == platform.machine()
+        assert hardware["cpu_model"] == "Example CPU Model"
+
+    def test_records_null_when_cpu_model_is_unavailable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unavailable model name is represented by a JSON null."""
+        monkeypatch.setattr(provenance, "_CPU_INFO_PATH", tmp_path / "missing")
+
+        hardware = collect_environment_provenance(device="cpu")["hardware"]
+
+        assert hardware["cpu_model"] is None

@@ -8,6 +8,7 @@ from joblib import Parallel, delayed
 from tqdm import tqdm
 
 from benchmarks.gfa.dimensionality import cli as dimensionality_cli
+from benchmarks.gfa.performance import cli as performance_cli
 from benchmarks.gfa.recovery import cli as recovery_cli
 
 _RUNTIME_SWEEPS = ("n_samples", "y_dim_per_group", "x_dim", "n_groups")
@@ -31,6 +32,7 @@ def register(method_parsers: argparse._SubParsersAction) -> None:
     study_parsers = gfa_parser.add_subparsers(dest="study", required=True)
     recovery_cli.register(study_parsers)
     dimensionality_cli.register(study_parsers)
+    performance_cli.register(study_parsers)
     _register_runtime(study_parsers)
 
 
