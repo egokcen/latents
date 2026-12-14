@@ -86,8 +86,8 @@ def test_ppca_namespace():
     from latents import ppca
 
     # Check primary exports
-    assert "pPCAModel" in dir(ppca)
-    assert "pPCAFitConfig" in dir(ppca)
+    assert "PPCAModel" in dir(ppca)
+    assert "PPCAFitConfig" in dir(ppca)
 
 
 def test_data_namespace():

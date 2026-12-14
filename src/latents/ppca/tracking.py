@@ -1,4 +1,4 @@
-"""Fit tracking and serialization for pPCA models."""
+"""Fit tracking and serialization for PPCA models."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from safetensors import safe_open
 
 from latents._internal.serialization import save_tensors
 from latents.observation import ObsParamsPoint
-from latents.ppca.config import pPCAFitConfig
+from latents.ppca.config import PPCAFitConfig
 from latents.state import LatentsPosteriorStatic
 from latents.tracking import FitFlags, FitTracker
 
@@ -20,40 +20,40 @@ from latents.tracking import FitFlags, FitTracker
 # ----------------------------------------------------------------
 
 
-class pPCAFitTracker(FitTracker):
-    """Quantities tracked during a pPCA model fit.
+class PPCAFitTracker(FitTracker):
+    """Quantities tracked during a PPCA model fit.
 
     Attributes
     ----------
     lb : ndarray of float, shape (num_iter,)
-        log-likelihood lower bound at each iteration
+        Marginal (data) log likelihood at each EM iteration. Exact EM optimizes
+        the log likelihood itself, not a lower bound; the ``lb`` name follows
+        the shared tracker convention.
     iter_time : ndarray of float, shape (num_iter)
         Runtime on each iteration.
     lb_base : float or None
-        Baseline lower bound for convergence checking
+        Baseline log likelihood for convergence checking.
     """
 
     pass
 
 
 @dataclass
-class pPCAFitFlags(FitFlags):
-    """Status flags from a pPCA model fit.
+class PPCAFitFlags(FitFlags):
+    """Status flags from a PPCA model fit.
 
     Parameters
     ----------
     converged : bool, default False
-        True if lower bound converged before reaching max_iter
-    decrasing_lb : bool, default False
-        True if lower bound decreased during fitting
-    private_var_floor : bool, default False
-        Stays false, non-applicable to pPCA
+        True if the log likelihood converged before reaching max_iter.
+    decreasing_lb : bool, default False
+        True if the log likelihood decreased during fitting.
     """
 
     def display(self) -> None:
         """Print the fit flags."""
-        super().display()
-        print("private_var_floor non-applicable for pPCA")
+        print(f"Converged: {self.converged}")
+        print(f"Decreasing log likelihood: {self.decreasing_lb}")
 
 
 # ----------------------------------------------------------------
@@ -62,37 +62,52 @@ class pPCAFitFlags(FitFlags):
 
 
 @dataclass
-class pPCAFitContext:
-    """Context passed to callbacks during pPCA fitting.
+class PPCAFitContext:
+    """Context passed to callbacks during PPCA fitting.
 
     Provides read-only access to fitting state and a save() method for
-    checkpointing. Checkpoints can be loaded via :meth:`pPCAModel.load`.
+    checkpointing. Checkpoints can be loaded via :meth:`PPCAModel.load`.
 
     Parameters
     ----------
-    config : pPCAFitConfig
+    config : PPCAFitConfig
         Fitting configuration.
     obs_params : ObsParamsPoint
         Observation model parameters.
     latents_posterior : LatentsPosteriorStatic
         Latent variable posterior.
-    tracker : pPCAFitTracker
+    tracker : PPCAFitTracker
         Fitting progress tracker.
-    flags : pPCAFitFlags
+    flags : PPCAFitFlags
         Fitting status flags.
     """
 
-    config: pPCAFitConfig
+    config: PPCAFitConfig
     obs_params: ObsParamsPoint
     latents_posterior: LatentsPosteriorStatic
-    tracker: pPCAFitTracker
-    flags: pPCAFitFlags
+    tracker: PPCAFitTracker
+    flags: PPCAFitFlags
+
+    @property
+    def n_samples(self) -> int:
+        """Number of data samples, from the latent posterior mean."""
+        return self.latents_posterior.n_samples
+
+    @property
+    def y_dims(self) -> np.ndarray:
+        """Observed dimensionality of each group."""
+        return self.obs_params.y_dims
+
+    @property
+    def x_dim(self) -> int:
+        """Current number of latent dimensions."""
+        return self.obs_params.x_dim
 
     def save(self, path: str | os.PathLike[str]) -> None:
         """Save current state to a checkpoint file.
 
-        The checkpoint can be loaded as a :class:`pPCAModel` via
-        :meth:`pPCAModel.load`.
+        The checkpoint can be loaded as a :class:`PPCAModel` via
+        :meth:`PPCAModel.load`.
 
         Parameters
         ----------
@@ -116,13 +131,13 @@ class pPCAFitContext:
 
 def save_ppca_state(
     path: str | os.PathLike[str],
-    config: pPCAFitConfig,
+    config: PPCAFitConfig,
     obs_params: ObsParamsPoint | None = None,
     latents_posterior: LatentsPosteriorStatic | None = None,
-    tracker: pPCAFitTracker | None = None,
-    flags: pPCAFitFlags | None = None,
+    tracker: PPCAFitTracker | None = None,
+    flags: PPCAFitFlags | None = None,
 ) -> None:
-    """Save pPCA model state to a safetensors file.
+    """Save PPCA model state to a safetensors file.
 
     Uses safetensors format for secure serialization (no arbitrary code
     execution on load). Arrays are stored as tensors; scalars and config
@@ -132,15 +147,15 @@ def save_ppca_state(
     ----------
     path : str or PathLike
         Output file path (conventionally ends in .safetensors).
-    config : pPCAFitConfig
+    config : PPCAFitConfig
         Fitting configuration.
     obs_params : ObsParamsPoint or None, default None
         Observation model parameters (None if unfitted).
     latents_posterior : LatentsPosteriorStatic or None, default None
         Latent variable posterior (None if not saved).
-    tracker : pPCAFitTracker or None, default None
+    tracker : PPCAFitTracker or None, default None
         Fitting progress tracker (None if not tracked).
-    flags : pPCAFitFlags or None, default None
+    flags : PPCAFitFlags or None, default None
         Fitting status flags (None if unfitted).
     """
     tensors: dict[str, np.ndarray] = {}
@@ -188,13 +203,13 @@ def save_ppca_state(
 def load_ppca_state(
     path: str | os.PathLike[str],
 ) -> tuple[
-    pPCAFitConfig,
+    PPCAFitConfig,
     ObsParamsPoint | None,
     LatentsPosteriorStatic | None,
-    pPCAFitTracker | None,
-    pPCAFitFlags | None,
+    PPCAFitTracker | None,
+    PPCAFitFlags | None,
 ]:
-    """Load pPCA model state from a safetensors file.
+    """Load PPCA model state from a safetensors file.
 
     Parameters
     ----------
@@ -203,15 +218,15 @@ def load_ppca_state(
 
     Returns
     -------
-    config : pPCAFitConfig
+    config : PPCAFitConfig
         Fitting configuration.
     obs_params : ObsParamsPoint or None
         Observation model parameters, or None if not present.
     latents_posterior : LatentsPosteriorStatic or None
         Latent variable posterior, or None if not present.
-    tracker : pPCAFitTracker or None
+    tracker : PPCAFitTracker or None
         Fitting progress tracker, or None if not present.
-    flags : pPCAFitFlags or None
+    flags : PPCAFitFlags or None
         Fitting status flags, or None if not present.
     """
     with safe_open(path, framework="numpy") as f:
@@ -219,7 +234,7 @@ def load_ppca_state(
         tensors = {key: f.get_tensor(key) for key in f.keys()}  # noqa: SIM118
 
     # Config (always present)
-    config = pPCAFitConfig(**json.loads(metadata["config"]))
+    config = PPCAFitConfig(**json.loads(metadata["config"]))
 
     # Observation parameters
     obs_params = None
@@ -244,7 +259,7 @@ def load_ppca_state(
     # Tracker
     tracker = None
     if "tracker.lb" in tensors or "tracker.lb_base" in metadata:
-        tracker = pPCAFitTracker(
+        tracker = PPCAFitTracker(
             lb=tensors.get("tracker.lb"),
             iter_time=tensors.get("tracker.iter_time"),
             lb_base=(
@@ -257,6 +272,6 @@ def load_ppca_state(
     # Flags
     flags = None
     if "flags" in metadata:
-        flags = pPCAFitFlags(**json.loads(metadata["flags"]))
+        flags = PPCAFitFlags(**json.loads(metadata["flags"]))
 
     return config, obs_params, latents_posterior, tracker, flags

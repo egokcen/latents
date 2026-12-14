@@ -1,14 +1,14 @@
-"""pPCAModel class for probabilistic Principal Component Analysis."""
+"""PPCAModel class for probabilistic Principal Component Analysis."""
 
 from __future__ import annotations
 
 import os
 
-_NOT_IMPLEMENTED_MSG = "pPCA not yet implemented"
+_NOT_IMPLEMENTED_MSG = "PPCA not yet implemented"
 
 
-class pPCAModel:
-    """High-level interface for pPCA.
+class PPCAModel:
+    """High-level interface for PPCA.
 
     Raises
     ------
@@ -25,7 +25,7 @@ class pPCAModel:
         Raises
         ------
         NotImplementedError
-            pPCA is not yet implemented.
+            PPCA is not yet implemented.
         """
         raise NotImplementedError(_NOT_IMPLEMENTED_MSG)
 
@@ -35,7 +35,7 @@ class pPCAModel:
         Raises
         ------
         NotImplementedError
-            pPCA is not yet implemented.
+            PPCA is not yet implemented.
         """
         raise NotImplementedError(_NOT_IMPLEMENTED_MSG)
 
@@ -50,12 +50,12 @@ class pPCAModel:
         Raises
         ------
         NotImplementedError
-            pPCA is not yet implemented.
+            PPCA is not yet implemented.
         """
         raise NotImplementedError(_NOT_IMPLEMENTED_MSG)
 
     @classmethod
-    def load(cls, path: str | os.PathLike[str]) -> pPCAModel:
+    def load(cls, path: str | os.PathLike[str]) -> PPCAModel:
         """Load model from a safetensors file.
 
         Parameters
@@ -65,12 +65,12 @@ class pPCAModel:
 
         Returns
         -------
-        pPCAModel
+        PPCAModel
             Loaded model, ready for inference or continued fitting.
 
         Raises
         ------
         NotImplementedError
-            pPCA is not yet implemented.
+            PPCA is not yet implemented.
         """
         raise NotImplementedError(_NOT_IMPLEMENTED_MSG)

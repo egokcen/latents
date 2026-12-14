@@ -1,71 +1,22 @@
-"""Configuration classes for pPCA model fitting and simulation."""
+"""Configuration classes for PPCA model fitting and simulation."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-
-def _validate_random_seed(seed: int | Sequence[int] | None) -> None:
-    """Validate random_seed field value.
-
-    Parameters
-    ----------
-    seed : int, sequence of int, or None
-        The seed value to validate.
-
-    Raises
-    ------
-    TypeError
-        If seed is not an int, sequence of ints, or None.
-    ValueError
-        If seed is negative, sequence is empty, or sequence contains negatives.
-    """
-    if seed is None:
-        return
-
-    if isinstance(seed, int):
-        if seed < 0:
-            msg = f"random_seed must be non-negative, got {seed}"
-            raise ValueError(msg)
-    elif isinstance(seed, str):
-        # Strings are Sequences but not valid seeds
-        msg = f"random_seed must be an int, sequence of ints, or None, got {seed!r}"
-        raise TypeError(msg)
-    elif isinstance(seed, Sequence):
-        if len(seed) == 0:
-            msg = "random_seed sequence must not be empty"
-            raise ValueError(msg)
-        for i, val in enumerate(seed):
-            if not isinstance(val, int):
-                msg = (
-                    f"random_seed sequence must contain integers, "
-                    f"got {type(val).__name__} at index {i}"
-                )
-                raise TypeError(msg)
-            if val < 0:
-                msg = (
-                    f"random_seed sequence values must be non-negative, "
-                    f"got {val} at index {i}"
-                )
-                raise ValueError(msg)
-    else:
-        msg = (
-            f"random_seed must be an int, sequence of ints, or None, "
-            f"got {type(seed).__name__}"
-        )
-        raise TypeError(msg)
+from latents._internal.validation import validate_random_seed
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class pPCASimConfig:
-    """Experimental design parameters for pPCA simulation.
+class PPCASimConfig:
+    """Experimental design parameters for PPCA simulation.
 
     Defines the structure and reproducibility settings for generating synthetic
-    pPCA data.
+    PPCA data.
 
-    All parameters except 'random_seed' are required. Instances are immutable
-    (frozen).
+    All parameters except 'snr' and 'random_seed' are required. Instances are
+    immutable (frozen).
 
     Parameters
     ----------
@@ -74,9 +25,9 @@ class pPCASimConfig:
     x_dim : int
         Number of latent dimensions. Must be >= 1.
     y_dim : int
-        Dimensionality of observed group.
-    snr : float
-        Signal-to-noise ratio. scalar. Must be > 0.
+        Number of observed dimensions. Must be >= x_dim.
+    snr : float, default 1.0
+        Signal-to-noise ratio. Must be > 0.
     random_seed : int, sequence of int, or None
         RNG seed for reproducibility. Accepts a single non-negative integer,
         a non-empty sequence of non-negative integers (for structured seeding
@@ -85,7 +36,7 @@ class pPCASimConfig:
 
     Examples
     --------
-    >>> config = pPCASimConfig(
+    >>> config = PPCASimConfig(
     ...     n_samples=100,
     ...     x_dim=5,
     ...     y_dim=10,
@@ -97,7 +48,7 @@ class pPCASimConfig:
     n_samples: int
     x_dim: int
     y_dim: int
-    snr: float | int
+    snr: float | int = 1.0
     random_seed: int | Sequence[int] | None = None
 
     def __post_init__(self) -> None:
@@ -113,11 +64,11 @@ class pPCASimConfig:
             raise ValueError(msg)
 
         # Validate y_dim
-        if not isinstance(self.y_dim, int):
-            msg = f"y_dim must be integer, got {type(self.y_dim).__name__}"
-            raise TypeError(msg)
-        if (self.y_dim < self.x_dim) or self.y_dim <= 1:
-            msg = "y_dim must be >= x_dim >= 1"
+        if not isinstance(self.y_dim, int) or self.y_dim < self.x_dim:
+            msg = (
+                f"y_dim must be an integer >= x_dim, "
+                f"got y_dim={self.y_dim!r}, x_dim={self.x_dim}"
+            )
             raise ValueError(msg)
 
         # validate snr: float, must be > 0
@@ -130,12 +81,12 @@ class pPCASimConfig:
             msg = f"snr must be float or int, got {type(self.snr).__name__}"
             raise TypeError(msg)
 
-        _validate_random_seed(self.random_seed)
+        validate_random_seed(self.random_seed)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class pPCAFitConfig:
-    """Configuration for pPCA model fitting.
+class PPCAFitConfig:
+    """Configuration for PPCA model fitting.
 
     All parameters have sensible defaults. Create with keyword arguments only.
     Instances are immutable (frozen).
@@ -145,29 +96,26 @@ class pPCAFitConfig:
     x_dim : int
         Number of latent dimensions. Must be >= 1.
     fit_tol : float
-        Convergence tolerance for ELBO relative change. Must be > 0.
+        Convergence tolerance on the relative change in the marginal (data)
+        log likelihood between EM iterations. Must be > 0.
     max_iter : int
-        Maximum EM iterations. Must be >= 1.
+        Maximum number of EM iterations. Must be >= 1.
     save_x : bool
         If True, save posterior latent estimates.
-    save_c_cov : bool
-        If True, save loading covariances.
     save_fit_progress : bool
-        If True, track ELBO and runtime per iteration.
+        If True, track the marginal log likelihood and runtime per iteration.
     random_seed : int, sequence of int, or None
         RNG seed for reproducibility. Accepts a single non-negative integer,
         a non-empty sequence of non-negative integers (for structured seeding
         in parallel experiments), or None for random initialization.
-    min_var_frac : float
-        Noise variance floor as fraction of data variance. Must be in (0, 1).
 
     Examples
     --------
-    >>> config = pPCAFitConfig(x_dim=5)
+    >>> config = PPCAFitConfig(x_dim=5)
     >>> config.x_dim
     5
     >>> # Configs are immutable
-    >>> config.x_dim = 20 # Raises FrozenInstanceError
+    >>> config.x_dim = 20  # Raises FrozenInstanceError
     Traceback (most recent call last):
         ...
     dataclasses.FrozenInstanceError: cannot assign to field 'x_dim'
@@ -182,14 +130,10 @@ class pPCAFitConfig:
 
     # Output control
     save_x: bool = False
-    save_c_cov: bool = False
     save_fit_progress: bool = True
 
     # Reproducibility
     random_seed: int | Sequence[int] | None = None
-
-    # Numerical stability
-    min_var_frac: float = 0.001
 
     def __post_init__(self) -> None:
         """Validate configuration values."""
@@ -208,9 +152,4 @@ class pPCAFitConfig:
             msg = f"max_iter must be an integer >= 1, got {self.max_iter!r}"
             raise ValueError(msg)
 
-        # Validate min_var_frac
-        if not 0 < self.min_var_frac < 1:
-            msg = f"min_var_frac must be in (0, 1), got {self.min_var_frac}"
-            raise ValueError(msg)
-
-        _validate_random_seed(self.random_seed)
+        validate_random_seed(self.random_seed)

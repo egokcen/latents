@@ -103,8 +103,6 @@ class FitFlags:
         True if the lower bound converged before reaching max_iter.
     decreasing_lb : bool, default False
         True if lower bound decreased during fitting.
-    private_var_floor : bool, default False
-        True if the private variance floor was used on any values of phi.
 
     Examples
     --------
@@ -116,10 +114,8 @@ class FitFlags:
 
     converged: bool = False
     decreasing_lb: bool = False
-    private_var_floor: bool = False
 
     def display(self) -> None:
         """Print the fit flags."""
         print(f"Converged: {self.converged}")
         print(f"Decreasing lower bound: {self.decreasing_lb}")
-        print(f"Private variance floor: {self.private_var_floor}")

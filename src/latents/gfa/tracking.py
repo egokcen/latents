@@ -59,11 +59,13 @@ class GFAFitFlags(FitFlags):
         Number of latent dimensions removed due to low variance.
     """
 
+    private_var_floor: bool = False
     x_dims_removed: int = 0
 
     def display(self) -> None:
         """Print the fit flags."""
         super().display()
+        print(f"Private variance floor: {self.private_var_floor}")
         print(f"Latent dimensions removed: {self.x_dims_removed}")
 
 
@@ -101,6 +103,21 @@ class GFAFitContext:
     latents_posterior: LatentsPosteriorStatic
     tracker: GFAFitTracker
     flags: GFAFitFlags
+
+    @property
+    def n_samples(self) -> int:
+        """Number of data samples, from the latent posterior mean."""
+        return self.latents_posterior.n_samples
+
+    @property
+    def y_dims(self) -> np.ndarray:
+        """Observed dimensionality of each group."""
+        return self.obs_posterior.y_dims
+
+    @property
+    def x_dim(self) -> int:
+        """Current number of latent dimensions."""
+        return self.obs_posterior.x_dim
 
     def save(self, path: str | os.PathLike[str]) -> None:
         """Save current state to a checkpoint file.
