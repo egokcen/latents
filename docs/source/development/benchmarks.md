@@ -169,9 +169,10 @@ and explain the scientific or computational conclusions. This separation makes i
 possible to inspect the underlying values, revise a visualization without rerunning an
 experiment, and reuse the same results in another analysis.
 
-Commit the compact, reviewed summaries needed to render the benchmark gallery, together
-with their configuration and provenance. Full per-repetition tables, generated datasets,
-profiler traces, and other large intermediate artifacts should not be committed by
-default. Review those underlying results before aggregation. The rendered page should
-state the conditions being compared, show meaningful variability, and discuss
-limitations that affect interpretation.
+Commit the compact, reviewed summaries needed to render the benchmark gallery with a
+copy of the run's `manifest.json`. The paths in `results.files` refer to the original
+run directory, even when the Gallery includes only the summary. Full per-repetition
+tables, generated datasets, profiler traces, and other large intermediate artifacts
+should not be committed by default. Review those underlying results before aggregation.
+The rendered page should state the conditions being compared, show meaningful
+variability, and discuss limitations that affect interpretation.

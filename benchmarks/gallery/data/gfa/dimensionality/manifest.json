@@ -1,7 +1,7 @@
 {
   "benchmark_format_version": 1,
-  "benchmark_run_id": "gfa-dimensionality-20-dc067c1",
-  "created_at": "2026-12-12T00:07:04.264473+00:00",
+  "benchmark_run_id": "gfa-dimensionality-20-403987f",
+  "created_at": "2026-12-14T04:16:04.620422+00:00",
   "study": {
     "name": "gfa_dimensionality",
     "configuration": {
@@ -31,9 +31,9 @@
     }
   },
   "source": {
-    "git_commit": "dc067c1647c89c3dc764c4de5cde44f02d5bba5e",
+    "git_commit": "403987fd225fe6ff8ef1018eada5d8b02514e695",
     "git_dirty": false,
-    "latents_version": "0.1.dev222+gdc067c164"
+    "latents_version": "0.1.dev224+g403987fd2"
   },
   "environment": {
     "software": {
@@ -50,10 +50,10 @@
     },
     "hardware": {
       "machine": "x86_64",
-      "processor": "x86_64",
+      "cpu_model": "AMD EPYC 7H12 64-Core Processor",
       "cpu_count_physical": 30,
       "cpu_count_logical": 30,
-      "memory_bytes": 232205578240
+      "memory_bytes": 237485924352
     },
     "device": {
       "name": "cpu",
