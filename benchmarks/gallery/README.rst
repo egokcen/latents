@@ -1,21 +1,11 @@
 Benchmarks
 ==========
 
-Runtime and statistical performance benchmarks for Latents methods.
+How long will a model take to fit, and what can it recover from the data you have?
+Latents benchmarks measure fitting time and use controlled simulations to show how
+estimation and prediction change with data size, model dimensions, and noise.
+The current studies examine group factor analysis (GFA).
 
-These benchmarks serve two purposes:
-
-1. **User guidance** — Help users understand computational scaling and
-   data requirements for each method.
-
-2. **Correctness verification** — Transparent proof that implementations
-   recover ground truth parameters across a range of conditions.
-
-Benchmarks are organized by method. Results are generated from pre-computed
-data to keep documentation builds fast.
-
-.. note::
-
-   The scripts in this gallery require data files and dependencies not included
-   in standalone downloads. To run benchmarks or regenerate results, see the
-   :doc:`/development/benchmarks` page in the developer guide for setup instructions.
+The gallery renders saved results from the repository. The
+:doc:`benchmark guide </development/benchmarks>` explains how to set up a local
+checkout, run the scripts, and regenerate the results.

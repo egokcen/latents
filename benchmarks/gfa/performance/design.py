@@ -131,13 +131,7 @@ def scaling_cases(design: ScalingDesign) -> tuple[ScalingCase, ...]:
     tuple of ScalingCase
         The shared baseline followed by the varied workloads in sweep order.
     """
-    baseline = GFAWorkload(
-        n_samples=design.n_samples.default,
-        group_dims=_balanced_group_dims(
-            design.observation_dim.default, design.n_groups.default
-        ),
-        fitted_latent_dim=design.fitted_latent_dim.default,
-    )
+    baseline = _scaling_baseline_workload(design)
     cases = []
     for n_samples in design.n_samples.values:
         cases.append(ScalingCase("n_samples", replace(baseline, n_samples=n_samples)))
@@ -160,6 +154,63 @@ def scaling_cases(design: ScalingDesign) -> tuple[ScalingCase, ...]:
     return (
         ScalingCase("baseline", baseline),
         *(case for case in cases if case.workload != baseline),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class FitTimingCase:
+    """Name a representative workload for complete-fit timing.
+
+    Parameters
+    ----------
+    name : str
+        Workload label used in reports.
+    workload : GFAWorkload
+        Dimensions of the fitting problem.
+    """
+
+    name: str
+    workload: GFAWorkload
+
+
+def fit_timing_cases(*, smoke: bool = False) -> tuple[FitTimingCase, ...]:
+    """Return the three workloads for timing complete fits.
+
+    Parameters
+    ----------
+    smoke : bool, default False
+        Use small workloads with the same pairing as the full study.
+
+    Returns
+    -------
+    tuple of FitTimingCase
+        A Gallery-sized fit, the scaling baseline, and a fit with more samples.
+    """
+    if smoke:
+        gallery = GFAWorkload(16, (3, 3, 3), 5)
+        baseline = GFAWorkload(24, (4, 4, 4, 4), 6)
+    else:
+        # Match the training dimensions of the Gallery's fitting example.
+        gallery = GFAWorkload(100, (10, 10, 10), 10)
+        baseline = _scaling_baseline_workload(ScalingDesign())
+
+    return (
+        FitTimingCase("gallery_sized", gallery),
+        FitTimingCase("scaling_baseline", baseline),
+        FitTimingCase(
+            "more_samples", replace(baseline, n_samples=4 * baseline.n_samples)
+        ),
+    )
+
+
+def _scaling_baseline_workload(design: ScalingDesign) -> GFAWorkload:
+    """Build the workload at the default of each scaling sweep."""
+    return GFAWorkload(
+        n_samples=design.n_samples.default,
+        group_dims=_balanced_group_dims(
+            design.observation_dim.default, design.n_groups.default
+        ),
+        fitted_latent_dim=design.fitted_latent_dim.default,
     )
 
 

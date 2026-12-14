@@ -1,0 +1,4 @@
+benchmark_run_id,workload,n_samples,observation_dim,n_groups,fitted_latent_dim,n_repetitions,completed_iterations,stop_reason,median_elapsed_seconds,min_elapsed_seconds,max_elapsed_seconds
+local-full-2026-12-14,gallery_sized,100,30,3,10,3,673,converged,0.4397437110019382,0.43884521699510515,0.43993592901097145
+local-full-2026-12-14,scaling_baseline,1000,200,4,20,3,1188,converged,6.024234732001787,6.023702098987997,6.086420193998492
+local-full-2026-12-14,more_samples,4000,200,4,20,3,1555,converged,37.10623454100278,36.99998367700027,37.175924062001286

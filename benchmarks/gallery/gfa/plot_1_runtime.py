@@ -1,127 +1,128 @@
 """
-GFA runtime benchmarks
-======================
+GFA fitting runtime
+===================
 
-These benchmarks validate theoretical computational complexity and help users anticipate
-fitting times for their datasets.
+If you collect twice as many samples, how much longer will a group factor analysis
+(GFA) fit take? Latents fits GFA using coordinate ascent variational inference
+(CAVI). In each iteration, CAVI updates the approximate posterior distributions
+for the latent variables and the observation-model parameters in turn. Each update
+is computed in closed form from the observations and the current estimates of the
+other distributions.
 
-Each sweep varies one factor while holding others at sensible defaults:
-
-- **n_samples** = 1000, **y_dim** = 100/group, **x_dim** = 3, **n_groups** = 2
-
-Results show mean ± SEM across 10 independent runs per configuration.
+Total fitting time depends on the cost of one iteration and how many iterations
+the solver needs to converge. We measure how iteration time changes with problem
+size, then time complete calls to :meth:`GFAModel.fit() <latents.gfa.GFAModel.fit>`
+on three representative workloads.
 """
-
-# %%
-# Imports and setup
-# -----------------
 
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from benchmarks.plotting import display_system_info, plot_runtime_sweep
+from benchmarks.gfa.performance.plotting import plot_iteration_scaling
+from benchmarks.gfa.performance.tables import (
+    format_environment_table,
+    format_fit_timing_table,
+)
 
-# Paths to pre-computed benchmark data
-DATA_DIR = Path("../data")
-GFA_RUNTIME_DIR = DATA_DIR / "gfa/runtime"
-
-
-def load_runtime_sweep(name: str) -> pd.DataFrame:
-    """Load a runtime sweep CSV."""
-    return pd.read_csv(GFA_RUNTIME_DIR / f"{name}.csv")
+DATA_DIRECTORY = Path("../data/gfa/runtime")
+SCALING_DIRECTORY = DATA_DIRECTORY / "scaling"
+FIT_TIMING_DIRECTORY = DATA_DIRECTORY / "fit-timing"
+SCALING_SUMMARY = pd.read_csv(SCALING_DIRECTORY / "scaling-summary.csv")
+FIT_TIMING_SUMMARY = pd.read_csv(FIT_TIMING_DIRECTORY / "fit-timing-summary.csv")
 
 
 # %%
-# Scaling with number of samples
-# ------------------------------
+# How iteration time scales with problem dimensions
+# -------------------------------------------------
 #
-# **Theoretical scaling:** O(N) — linear in number of samples.
+# Start with 1,000 samples, 200 observed dimensions split evenly across four groups,
+# and 20 fitted latent dimensions. Each panel varies one of these quantities and
+# holds the others fixed. The hollow marker is the same baseline measurement in all
+# four panels. The group-count sweep keeps the total number of observed dimensions
+# fixed by dividing them among different numbers of groups.
 #
-# The latent states are inferred by iterating over samples, and the updates
-# for all other parameters are independent of sample count. Total complexity is
-# dominated by the O(N) latent inference operations.
+# A single seeded simulation supplies the observations for all four sweeps. Smaller
+# sample counts use the first samples from that dataset. Smaller feature counts use
+# the first features within each group. The latent-dimension and group-count sweeps
+# reuse the baseline observations.
+#
+# One numerical iteration updates the approximate posterior and evaluates the
+# evidence lower bound (ELBO), the objective used to check convergence. Each point is
+# the median time per iteration across five blocks of 100 consecutive iterations.
+# Each workload starts with an untimed block to warm up the numerical libraries.
+# The blue bands span the middle half of the block averages and are mostly narrower
+# than the plotted lines. The dashed guides show linear, cubic, and constant trends
+# for comparison.
 
-df_n_samples = load_runtime_sweep("n_samples")
-plot_runtime_sweep(
-    df_n_samples,
-    title="Scaling with number of samples (N)",
-    xlabel="Number of samples",
-    ref_slope=1,
-    ref_label="O(N)",
-)
+plot_iteration_scaling(SCALING_SUMMARY)
 plt.show()
+
 
 # %%
-# Scaling with observed dimensionality
-# ------------------------------------
 #
-# **Theoretical scaling:** O(D) — linear in total observed dimensions.
+# The scaling laws are asymptotic. They describe how the dominant calculations
+# grow as one dimension becomes large while the others stay fixed. At the problem
+# sizes shown here, several parts of the iteration can contribute to runtime.
 #
-# Per-group computations scale linearly with that group's dimensionality.
-# With fixed latent dimensionality, the dominant cost is matrix-vector
-# operations that scale as O(D).
+# **Iteration time grows roughly linearly with data size.** The sample curve
+# (top left) approaches the linear guide at larger sample counts. The observed
+# dimensions curve (top right) follows a similar trend, with a steeper rise at
+# the largest feature counts tested.
+#
+# **The effect of latent dimensionality becomes stronger at larger values.**
+# Both the latent and loading posterior updates include matrix operations whose
+# cost grows cubically with the number of fitted latent dimensions :math:`K`.
+# The curve steepens toward the upper end (bottom left), where those operations
+# are expected to account for more of each iteration's runtime.
+#
+# **Grouping has little effect at fixed observed dimensionality.** Iteration time
+# stays close to constant from one to 20 groups (bottom right) when the total number
+# of observed dimensions stays at 200.
 
-df_y_dim = load_runtime_sweep("y_dim_per_group")
-plot_runtime_sweep(
-    df_y_dim,
-    title="Scaling with observed dimensionality (D)",
-    xlabel="Observed dims per group",
-    ref_slope=1,
-    ref_label="O(D)",
-)
-plt.show()
-
-# %%
-# Scaling with latent dimensionality
-# ----------------------------------
-#
-# **Theoretical scaling:** O(K³) — two steps involve K x K matrix inversions: latent
-# inference (one K x K inverse) and loading inference (D separate K x K
-# inverses).
-#
-# **Empirical scaling:** O(K²) up to K = 200. At these matrix sizes,
-# well within typical use, optimized LAPACK routines run faster than the
-# asymptotic cubic cost would predict.
-
-df_x_dim = load_runtime_sweep("x_dim")
-plot_runtime_sweep(
-    df_x_dim,
-    title="Scaling with latent dimensionality (K)",
-    xlabel="Latent dimensions",
-    ref_slope=2,
-    ref_label="O(K²)",
-)
-plt.show()
 
 # %%
-# Scaling with number of groups
-# -----------------------------
+# Complete-fit time depends on iteration cost and count
+# -----------------------------------------------------
 #
-# **Theoretical scaling:** ~O(1) with total observed dimensionality fixed.
+# The scaling curves describe the cost of a single iteration. To measure elapsed
+# time through convergence, we time complete fits with the default stopping
+# criterion. The timer includes initialization, convergence checks, and construction
+# of the fit result. We simulate the observations and construct a fresh model before
+# starting each timer.
 #
-# This sweep holds total D = 100 constant while varying the number of groups.
-# Per-group dimensions decrease as group count increases, so the dominant
-# per-iteration cost (proportional to total D) stays constant. The mild
-# increase in cost reflects per-group bookkeeping. The O(M) reference line
-# is shown for comparison; actual growth is sublinear.
+# For each workload, we run one short warm-up fit and three timed fits from the
+# same initialization seed. The table reports the median fit time with the
+# measured range in brackets. All timed fits reached convergence.
 
-df_n_groups = load_runtime_sweep("n_groups")
-plot_runtime_sweep(
-    df_n_groups,
-    title="Scaling with number of groups (M)",
-    xlabel="Number of groups",
-    ref_slope=1,
-    ref_label="O(M)",
-)
-plt.show()
+format_fit_timing_table(FIT_TIMING_SUMMARY)
+
+
+# %%
+#
+# The Gallery-sized workload matches the dimensions of the
+# :ref:`worked fitting example <sphx_glr_auto_examples_gfa_plot_2_fitting.py>`.
+# The other two workloads share one simulated dataset. The baseline fit uses its
+# first 1,000 samples, and the larger fit uses all 4,000. The sample sweep in the
+# previous section (top-left panel) shows how adding samples makes each iteration
+# more expensive. In the table, the 4,000-sample fit also takes more iterations to
+# converge. These workloads illustrate how the two costs can combine. The exact
+# iteration count depends on the stopping criterion and on how the dataset and
+# fitted model dimensions interact.
+
 
 # %%
 # Benchmark environment
 # ---------------------
 #
-# System information for reproducibility. Runtime benchmarks are sensitive to
-# hardware and software versions.
+# Both studies use double precision (``float64``), eager PyTorch execution, and one
+# central processing unit (CPU) thread. The processor and software versions below
+# describe the runs behind the figure and table.
 
-display_system_info(DATA_DIR / "system_info.json")
+format_environment_table(
+    {
+        "Numerical iterations": SCALING_DIRECTORY / "manifest.json",
+        "Complete fits": FIT_TIMING_DIRECTORY / "manifest.json",
+    }
+)

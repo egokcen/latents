@@ -1,6 +1,6 @@
 """
-GFA dimensionality recovery benchmarks
-======================================
+GFA dimensionality recovery
+===========================
 
 When does group factor analysis (GFA) recover the number of latent variables that
 generated the data? We study the single-group case, where GFA is a form of Bayesian

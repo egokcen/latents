@@ -1,6 +1,6 @@
 """
-GFA recovery and prediction benchmarks
-======================================
+GFA recovery and prediction
+===========================
 
 How much evidence does group factor analysis (GFA) need to recover known structure?
 These benchmarks fit GFA to controlled simulations while varying the amount of data,

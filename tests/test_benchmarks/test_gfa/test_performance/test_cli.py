@@ -1,4 +1,4 @@
-"""Tests for the group factor analysis scaling command."""
+"""Tests for the group factor analysis performance commands."""
 
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ import pytest
 
 from benchmarks.cli import main
 from benchmarks.gfa.performance import cli as performance_cli
+from benchmarks.gfa.performance.design import fit_timing_cases
 
 
 class TestScalingCommand:
@@ -34,18 +35,48 @@ class TestScalingCommand:
         for measurement in report["measurements"]:
             assert len(measurement["block_seconds"]) == n_blocks
 
-    def test_rejects_existing_report_before_timing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """An occupied output path is rejected before starting the benchmark."""
-        (tmp_path / "scaling.json").write_text("{}\n", encoding="utf-8")
-        run_study = Mock()
-        monkeypatch.setattr(performance_cli, "run_scaling_study", run_study)
 
-        with pytest.raises(FileExistsError, match="Scaling report already exists"):
-            main(["gfa", "scaling", "--output", str(tmp_path)])
+class TestFitTimingCommand:
+    """Check complete-fit reports through the repository command line."""
 
-        run_study.assert_not_called()
+    def test_smoke_report_records_fit_outcomes(self, tmp_path: Path) -> None:
+        """A smoke run stores the outcome and elapsed time of each measured fit."""
+        run_directory = tmp_path / "fit-timing-smoke"
+        arguments = ["gfa", "fit-timing", "--output", str(run_directory), "--smoke"]
+
+        assert main(arguments) == 0
+
+        report_path = run_directory / "fit-timing.json"
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        cases = fit_timing_cases(smoke=True)
+        n_repetitions = report["execution"]["measured_repetitions"]
+        max_iterations = report["execution"]["solver"]["max_iterations"]
+        for measurement, case in zip(report["measurements"], cases, strict=True):
+            assert measurement["name"] == case.name
+            assert measurement["workload"]["n_samples"] == case.workload.n_samples
+            assert len(measurement["fits"]) == n_repetitions
+            for fit in measurement["fits"]:
+                assert fit["elapsed_seconds"] > 0
+                assert fit["stop_reason"] == "max_iterations"
+                assert fit["completed_iterations"] == max_iterations
+
+
+@pytest.mark.parametrize(
+    ("study", "runner"),
+    [("scaling", "run_scaling_study"), ("fit-timing", "run_fit_timing_study")],
+)
+def test_rejects_existing_report_before_timing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, study: str, runner: str
+) -> None:
+    """An occupied output path is rejected before starting either benchmark."""
+    (tmp_path / f"{study}.json").write_text("{}\n", encoding="utf-8")
+    run_study = Mock()
+    monkeypatch.setattr(performance_cli, runner, run_study)
+
+    with pytest.raises(FileExistsError, match="Report already exists"):
+        main(["gfa", study, "--output", str(tmp_path)])
+
+    run_study.assert_not_called()
 
 
 def test_preserves_report_published_during_timing(tmp_path: Path) -> None:
@@ -56,7 +87,7 @@ def test_preserves_report_published_during_timing(tmp_path: Path) -> None:
 
     # Simulate a report appearing between the command's early check and publication.
     with pytest.raises(FileExistsError):
-        performance_cli._save_scaling_report(path, {"created_at": "later"})
+        performance_cli._save_report(path, {"created_at": "later"})
 
     assert path.read_text(encoding="utf-8") == existing_report
     assert list(tmp_path.iterdir()) == [path]

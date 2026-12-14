@@ -1,0 +1,69 @@
+{
+  "benchmark_format_version": 1,
+  "benchmark_run_id": "gfa-scaling-403987f",
+  "created_at": "2026-12-14T04:09:53.613515+00:00",
+  "study": {
+    "name": "gfa_scaling",
+    "configuration": {
+      "n_samples": 8000,
+      "group_dims": [
+        400,
+        400,
+        400,
+        400
+      ],
+      "generating_latent_dim": 5,
+      "signal_to_noise_ratio": 1.0,
+      "initialization_seed": 7
+    }
+  },
+  "source": {
+    "git_commit": "403987fd225fe6ff8ef1018eada5d8b02514e695",
+    "git_dirty": false,
+    "latents_version": "0.1.dev224+g403987fd2"
+  },
+  "environment": {
+    "software": {
+      "python": "3.11.14",
+      "torch": "2.14.1+cu130",
+      "numpy": "2.3.5",
+      "scipy": "1.16.3",
+      "joblib": "1.6.0"
+    },
+    "operating_system": {
+      "system": "Linux",
+      "release": "6.8.0-1064-nvidia",
+      "platform": "Linux-6.8.0-1064-nvidia-x86_64-with-glibc2.39"
+    },
+    "hardware": {
+      "machine": "x86_64",
+      "cpu_model": "AMD EPYC 7H12 64-Core Processor",
+      "cpu_count_physical": 30,
+      "cpu_count_logical": 30,
+      "memory_bytes": 237485924352
+    },
+    "device": {
+      "name": "cpu",
+      "type": "cpu"
+    }
+  },
+  "execution": {
+    "dtype": "float64",
+    "mode": "eager",
+    "num_threads": 1,
+    "torch_parallel_info": "ATen/Parallel:\n\tat::get_num_threads() : 1\n\tat::get_num_interop_threads() : 30\nOpenMP 201511 (a.k.a. OpenMP 4.5)\n\tomp_get_max_threads() : 1\nIntel(R) oneAPI Math Kernel Library Version 2024.2-Product Build 20240605 for Intel(R) 64 architecture applications\n\tmkl_get_max_threads() : 1\nIntel(R) MKL-DNN v3.12.0 (Git Hash 80afa71049cd69a3df32adcccb623b12cd7baa22)\nstd::thread::hardware_concurrency() : 30\nEnvironment variables:\n\tOMP_NUM_THREADS : [not set]\n\tMKL_NUM_THREADS : [not set]\nATen parallel backend: OpenMP\n",
+    "iterations_per_block": 100,
+    "warmup_blocks": 1,
+    "measured_blocks": 5,
+    "minimum_private_variance_fraction": 0.001
+  },
+  "randomness": {
+    "base_seed": 31
+  },
+  "results": {
+    "files": [
+      "scaling.json",
+      "scaling-summary.csv"
+    ]
+  }
+}

@@ -1,14 +1,27 @@
-"""Tests for the scaling study design and case expansion."""
+"""Tests for performance study designs and case expansion."""
 
 from dataclasses import replace
 
 import pytest
 
 from benchmarks._common.design import Sweep
-from benchmarks.gfa.performance.design import ScalingDesign, scaling_cases
+from benchmarks.gfa.performance.design import (
+    ScalingDesign,
+    fit_timing_cases,
+    scaling_cases,
+)
 from benchmarks.gfa.performance.workloads import GFAWorkload
 
 _SWEEPS = ("n_samples", "observation_dim", "fitted_latent_dim", "n_groups")
+
+
+def test_fit_timing_reuses_the_scaling_baseline() -> None:
+    """The reference workload has the same dimensions in both studies."""
+    baseline = next(
+        case for case in fit_timing_cases() if case.name == "scaling_baseline"
+    )
+
+    assert baseline.workload == scaling_cases(ScalingDesign())[0].workload
 
 
 @pytest.fixture

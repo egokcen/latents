@@ -8,47 +8,68 @@ import tempfile
 from pathlib import Path
 
 from benchmarks._common.design import Sweep
-from benchmarks.gfa.performance.design import ScalingDesign
+from benchmarks.gfa.performance.design import ScalingDesign, fit_timing_cases
+from benchmarks.gfa.performance.fit_timing import run_fit_timing_study
 from benchmarks.gfa.performance.scaling import run_scaling_study
+from latents.gfa.fitting.solvers import CAVI
 
 _SCALING_REPORT_FILENAME = "scaling.json"
+_FIT_TIMING_REPORT_FILENAME = "fit-timing.json"
 
 logger = logging.getLogger(__name__)
 
 
 def register(study_parsers: argparse._SubParsersAction) -> None:
-    """Register the numerical scaling study command.
+    """Register commands for numerical scaling and complete-fit timing.
 
     Parameters
     ----------
     study_parsers : argparse._SubParsersAction
         Subparser collection beneath the group factor analysis command.
     """
-    parser = study_parsers.add_parser(
+    scaling_parser = study_parsers.add_parser(
         "scaling",
         help="Measure how numerical iteration time scales with workload size",
     )
+    _add_report_options(
+        scaling_parser,
+        _SCALING_REPORT_FILENAME,
+        smoke_help="Check all four sweeps with small workloads and short timing blocks",
+    )
+    scaling_parser.set_defaults(benchmark_handler=_run_scaling_command)
+
+    fit_timing_parser = study_parsers.add_parser(
+        "fit-timing",
+        help="Time complete fits on representative workloads",
+    )
+    _add_report_options(
+        fit_timing_parser,
+        _FIT_TIMING_REPORT_FILENAME,
+        smoke_help="Check the fitting workflow with small workloads and bounded fits",
+    )
+    fit_timing_parser.set_defaults(benchmark_handler=_run_fit_timing_command)
+
+
+def _add_report_options(
+    parser: argparse.ArgumentParser, filename: str, *, smoke_help: str
+) -> None:
+    """Add the output directory and smoke option for a performance study."""
     parser.add_argument(
         "--output",
         type=Path,
         required=True,
-        help=f"Run directory for {_SCALING_REPORT_FILENAME}",
+        help=f"Run directory for {filename}",
     )
     parser.add_argument(
         "--smoke",
         action="store_true",
-        help="Check all four sweeps with small workloads and short timing blocks",
+        help=smoke_help,
     )
-    parser.set_defaults(benchmark_handler=_run_scaling_command)
 
 
 def _run_scaling_command(args: argparse.Namespace) -> None:
     """Run the selected design and publish its completed report."""
-    path = args.output / _SCALING_REPORT_FILENAME
-    if path.exists() or path.is_symlink():
-        msg = f"Scaling report already exists at {path}. Choose a new run directory."
-        raise FileExistsError(msg)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path = _prepare_report_path(args.output, _SCALING_REPORT_FILENAME)
 
     if args.smoke:
         logger.info("Running the GFA scaling smoke study")
@@ -57,8 +78,26 @@ def _run_scaling_command(args: argparse.Namespace) -> None:
         logger.info("Running the GFA scaling study")
         report = run_scaling_study(ScalingDesign())
 
-    _save_scaling_report(path, report)
+    _save_report(path, report)
     logger.info("Saved scaling results to %s", path)
+
+
+def _run_fit_timing_command(args: argparse.Namespace) -> None:
+    """Run complete-fit timings and publish the completed report."""
+    path = _prepare_report_path(args.output, _FIT_TIMING_REPORT_FILENAME)
+    cases = fit_timing_cases(smoke=args.smoke)
+    if args.smoke:
+        logger.info("Running the GFA fit-timing smoke study")
+        # Stop after the two iterations that establish the convergence baseline.
+        report = run_fit_timing_study(
+            cases, n_repetitions=2, solver=CAVI(max_iterations=2)
+        )
+    else:
+        logger.info("Running the GFA fit-timing study")
+        report = run_fit_timing_study(cases)
+
+    _save_report(path, report)
+    logger.info("Saved complete-fit timings to %s", path)
 
 
 def _smoke_scaling_design() -> ScalingDesign:
@@ -72,7 +111,17 @@ def _smoke_scaling_design() -> ScalingDesign:
     )
 
 
-def _save_scaling_report(path: Path, report: dict[str, object]) -> None:
+def _prepare_report_path(directory: Path, filename: str) -> Path:
+    """Check that the report destination is available before timing begins."""
+    path = directory / filename
+    if path.exists() or path.is_symlink():
+        msg = f"Report already exists at {path}. Choose a new run directory."
+        raise FileExistsError(msg)
+    directory.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _save_report(path: Path, report: dict[str, object]) -> None:
     """Publish a complete JSON report in an unused destination."""
     serialized = json.dumps(report, indent=2, allow_nan=False)
     descriptor, temporary_name = tempfile.mkstemp(
