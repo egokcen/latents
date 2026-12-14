@@ -102,6 +102,14 @@ class TestSimulate:
 
         assert not np.array_equal(result1.observations.data, result2.observations.data)
 
+    def test_shape_mismatch_raises(self, obs_params):
+        """Test obs_params must match the config's y_dim and x_dim."""
+        bad = PPCASimConfig(
+            n_samples=N_SAMPLES, y_dim=Y_DIM + 1, x_dim=X_DIM, random_seed=42
+        )
+        with pytest.raises(ValueError, match=r"must have shape \(y_dim, x_dim\)"):
+            ppca_sim.simulate(bad, obs_params)
+
     @pytest.mark.parametrize("snr", [0.5, 2.0])
     def test_snr_applied(self, obs_params, snr):
         """Test that phi is rescaled so sum(C**2) / sum(1/phi) equals the target."""
@@ -193,10 +201,10 @@ class TestSaveLoadSimulation:
             loaded.observations.data, result.observations.data
         )
 
-    def test_load_simulation_rejects_recipe(self, sim_config, tmp_path):
+    def test_load_simulation_rejects_recipe(self, sim_config, obs_params, tmp_path):
         """Test that load_simulation raises on recipe-only files."""
         path = tmp_path / "recipe.safetensors"
-        ppca_sim.save_simulation_recipe(path, sim_config)
+        ppca_sim.save_simulation_recipe(path, sim_config, obs_params)
 
         with pytest.raises(ValueError, match="recipe"):
             ppca_sim.load_simulation(path)
@@ -205,25 +213,26 @@ class TestSaveLoadSimulation:
 class TestSaveLoadRecipe:
     """Tests for save_simulation_recipe() and load_simulation_recipe()."""
 
-    def test_recipe_roundtrip(self, sim_config, tmp_path):
-        """Test recipe round-trip preserves config."""
+    def test_recipe_roundtrip(self, sim_config, obs_params, tmp_path):
+        """Test recipe round-trip preserves config and obs_params."""
         path = tmp_path / "recipe.safetensors"
-        ppca_sim.save_simulation_recipe(path, sim_config)
+        ppca_sim.save_simulation_recipe(path, sim_config, obs_params)
 
-        assert ppca_sim.load_simulation_recipe(path) == sim_config
+        loaded_config, loaded_obs = ppca_sim.load_simulation_recipe(path)
+        assert loaded_config == sim_config
+        for name in ("C", "d", "phi", "y_dims"):
+            np.testing.assert_array_equal(
+                getattr(loaded_obs, name), getattr(obs_params, name)
+            )
+        assert loaded_obs.x_dim == obs_params.x_dim
 
     def test_recipe_regeneration(self, sim_config, obs_params, tmp_path):
-        """Test that recipe plus the same obs_params regenerates identical results.
-
-        The recipe stores only the config, so the caller must supply the
-        original obs_params.
-        """
+        """Test that the recipe alone regenerates identical results."""
         original_result = ppca_sim.simulate(sim_config, obs_params)
 
         path = tmp_path / "recipe.safetensors"
-        ppca_sim.save_simulation_recipe(path, sim_config)
-        loaded_config = ppca_sim.load_simulation_recipe(path)
-        regenerated_result = ppca_sim.simulate(loaded_config, obs_params)
+        ppca_sim.save_simulation_recipe(path, sim_config, obs_params)
+        regenerated_result = ppca_sim.simulate(*ppca_sim.load_simulation_recipe(path))
 
         np.testing.assert_array_equal(
             regenerated_result.observations.data, original_result.observations.data
@@ -233,19 +242,26 @@ class TestSaveLoadRecipe:
         )
 
     def test_recipe_from_snapshot(self, sim_config, obs_params, tmp_path):
-        """Test that load_simulation_recipe works on snapshot files."""
+        """Test that a snapshot's recipe regenerates the same simulation."""
         result = ppca_sim.simulate(sim_config, obs_params)
         path = tmp_path / "snapshot.safetensors"
         ppca_sim.save_simulation(path, result)
 
-        assert ppca_sim.load_simulation_recipe(path) == sim_config
+        loaded_config, loaded_obs = ppca_sim.load_simulation_recipe(path)
+        assert loaded_config == sim_config
+        np.testing.assert_array_equal(loaded_obs.C, result.obs_params.C)
 
-    def test_recipe_requires_seed(self, sim_config_no_seed, tmp_path):
+        regenerated = ppca_sim.simulate(loaded_config, loaded_obs)
+        np.testing.assert_allclose(
+            regenerated.observations.data, result.observations.data
+        )
+
+    def test_recipe_requires_seed(self, sim_config_no_seed, obs_params, tmp_path):
         """Test that save_simulation_recipe requires random_seed."""
         path = tmp_path / "recipe.safetensors"
 
         with pytest.raises(ValueError, match="random_seed required"):
-            ppca_sim.save_simulation_recipe(path, sim_config_no_seed)
+            ppca_sim.save_simulation_recipe(path, sim_config_no_seed, obs_params)
 
     def test_recipe_sequence_seed_roundtrip(self, obs_params, tmp_path):
         """Test save/load recipe preserves sequence random_seed."""
@@ -258,14 +274,14 @@ class TestSaveLoadRecipe:
         )
 
         path = tmp_path / "recipe.safetensors"
-        ppca_sim.save_simulation_recipe(path, config)
+        ppca_sim.save_simulation_recipe(path, config, obs_params)
 
-        loaded_config = ppca_sim.load_simulation_recipe(path)
+        loaded_config, loaded_obs = ppca_sim.load_simulation_recipe(path)
         assert loaded_config.random_seed == [1, 2, 42]
 
         # Verify reproducibility after round-trip
         result1 = ppca_sim.simulate(config, obs_params)
-        result2 = ppca_sim.simulate(loaded_config, obs_params)
+        result2 = ppca_sim.simulate(loaded_config, loaded_obs)
         np.testing.assert_array_equal(
             result1.observations.data, result2.observations.data
         )

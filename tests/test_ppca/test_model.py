@@ -48,3 +48,40 @@ class TestSaveLoad:
         assert loaded.latents_posterior is None
         assert loaded.tracker is None
         assert loaded.flags is None
+
+
+class TestUnfitted:
+    """Behavior of a model that has not been fitted."""
+
+    def test_repr(self, unfitted_model):
+        """Test repr names the model class."""
+        assert "PPCAModel" in repr(unfitted_model)
+
+    def test_starts_empty(self, unfitted_model):
+        """Test a new model holds no fit state."""
+        assert unfitted_model.obs_params is None
+        assert unfitted_model.latents_posterior is None
+        assert unfitted_model.tracker is None
+        assert unfitted_model.flags is None
+
+    @pytest.mark.parametrize(
+        ("method", "match"),
+        [
+            ("infer_latents", "must be fitted before inferring"),
+            ("recompute_latents", "must be fitted before recomputing"),
+            ("resume_fit", "No fit to resume"),
+        ],
+    )
+    def test_requires_fit(self, unfitted_model, method, match):
+        """Test methods that need a fitted model raise before fitting."""
+        with pytest.raises(ValueError, match=match):
+            getattr(unfitted_model, method)(None)
+
+    def test_clear_fit_returns_self(self, unfitted_model):
+        """Test clear_fit returns the model for chaining."""
+        assert unfitted_model.clear_fit() is unfitted_model
+
+    def test_fit_not_implemented(self, unfitted_model):
+        """Test fit raises until EM inference is implemented."""
+        with pytest.raises(NotImplementedError):
+            unfitted_model.fit(None)

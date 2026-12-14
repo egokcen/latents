@@ -64,8 +64,23 @@ def simulate(
     PPCASimulationResult
         Complete simulation output including config, parameters, latents, observations.
 
+    Raises
+    ------
+    ValueError
+        If ``obs_params.C`` does not have shape ``(config.y_dim, config.x_dim)``.
+
     Examples
     --------
+    >>> import numpy as np
+    >>> from latents.observation import ObsParamsPoint
+    >>> rng = np.random.default_rng(0)
+    >>> obs_params = ObsParamsPoint(
+    ...     C=rng.standard_normal((20, 5)),
+    ...     d=np.zeros(20),
+    ...     phi=np.ones(20),
+    ...     y_dims=np.array([20]),
+    ...     x_dim=5,
+    ... )
     >>> config = PPCASimConfig(
     ...     n_samples=100,
     ...     y_dim=20,
@@ -78,6 +93,13 @@ def simulate(
     (20, 100)
     """
     rng = np.random.default_rng(config.random_seed)
+    expected = (config.y_dim, config.x_dim)
+    if obs_params.C.shape != expected:
+        msg = (
+            f"obs_params.C must have shape (y_dim, x_dim)={expected}, "
+            f"got {obs_params.C.shape}"
+        )
+        raise ValueError(msg)
     snr = config.snr
 
     # adjust snr
@@ -103,7 +125,7 @@ def sample_observations(
     obs_params: ObsParamsPoint,
     rng: np.random.Generator,
 ) -> ObsStatic:
-    """Generate osberved data via the PPCA observation model.
+    """Generate observed data via the PPCA observation model.
 
     Parameters
     ----------
@@ -172,6 +194,33 @@ def _deserialize_config(metadata: dict[str, str]) -> PPCASimConfig:
     )
 
 
+def _serialize_obs_params(
+    obs_params: ObsParamsPoint,
+    tensors: dict[str, np.ndarray],
+    metadata: dict[str, str],
+) -> None:
+    """Serialize ObsParamsPoint to tensor and metadata dicts (in-place)."""
+    tensors["obs_params.C"] = obs_params.C
+    tensors["obs_params.d"] = obs_params.d
+    tensors["obs_params.phi"] = obs_params.phi
+    tensors["obs_params.y_dim"] = obs_params.y_dims
+    metadata["obs_params.x_dim"] = str(obs_params.x_dim)
+
+
+def _deserialize_obs_params(
+    tensors: dict[str, np.ndarray],
+    metadata: dict[str, str],
+) -> ObsParamsPoint:
+    """Deserialize ObsParamsPoint from tensor and metadata dicts."""
+    return ObsParamsPoint(
+        C=tensors["obs_params.C"],
+        d=tensors["obs_params.d"],
+        phi=tensors["obs_params.phi"],
+        y_dims=tensors["obs_params.y_dim"],
+        x_dim=int(metadata["obs_params.x_dim"]),
+    )
+
+
 # --- Save/Load functions ---
 
 
@@ -190,7 +239,7 @@ def save_simulation(path: str | os.PathLike[str], result: PPCASimulationResult) 
 
     See Also
     --------
-    save_simulation_recipe : Save only config (smaller file)
+    save_simulation_recipe : Save config, obs_params
     """
     tensors: dict[str, np.ndarray] = {}
     metadata: dict[str, str] = {"file_type": "snapshot"}
@@ -199,11 +248,7 @@ def save_simulation(path: str | os.PathLike[str], result: PPCASimulationResult) 
     _serialize_config(result.config, metadata)
 
     # obs_params
-    tensors["obs_params.C"] = result.obs_params.C
-    tensors["obs_params.d"] = result.obs_params.d
-    tensors["obs_params.phi"] = result.obs_params.phi
-    tensors["obs_params.y_dim"] = result.obs_params.y_dims
-    metadata["obs_params.x_dim"] = str(result.obs_params.x_dim)
+    _serialize_obs_params(result.obs_params, tensors, metadata)
 
     # latents
     tensors["latents.data"] = result.latents.data
@@ -218,12 +263,13 @@ def save_simulation(path: str | os.PathLike[str], result: PPCASimulationResult) 
 def save_simulation_recipe(
     path: str | os.PathLike[str],
     config: PPCASimConfig,
+    obs_params: ObsParamsPoint,
 ) -> None:
-    """Save simulation recipe (config).
+    """Save simulation recipe (config and observation parameters).
 
     Saves a minimal file that can regenerate the full simulation when
-    passed to "func"`~latents.ppca.simulation.simulate`. Requires ``config.random_seed``
-    to be set.
+    passed to :func:`~latents.ppca.simulation.simulate`. Requires
+    ``config.random_seed`` to be set.
 
     Parameters
     ----------
@@ -231,6 +277,9 @@ def save_simulation_recipe(
         Output file path (conventionally ends in .safetensors).
     config : PPCASimConfig
         Simulation configuration. Must have random_seed set.
+    obs_params : ObsParamsPoint
+        Observation parameters passed to
+        :func:`~latents.ppca.simulation.simulate`.
 
     Raises
     ------
@@ -249,6 +298,7 @@ def save_simulation_recipe(
     metadata: dict[str, str] = {"file_type": "recipe"}
 
     _serialize_config(config, metadata)
+    _serialize_obs_params(obs_params, tensors, metadata)
 
     save_tensors(tensors, path, metadata)
 
@@ -284,20 +334,14 @@ def load_simulation(path: str | os.PathLike[str]) -> PPCASimulationResult:
 
     if metadata.get("file_type") == "recipe":
         msg = (
-            "File contains only a recipe (config). "
+            "File contains only a recipe (config and obs_params). "
             "Use load_simulation_recipe() and simulate() to regenerate."
         )
         raise ValueError(msg)
 
     config = _deserialize_config(metadata)
 
-    obs_params = ObsParamsPoint(
-        C=tensors["obs_params.C"],
-        d=tensors["obs_params.d"],
-        phi=tensors["obs_params.phi"],
-        y_dims=tensors["obs_params.y_dim"],
-        x_dim=int(metadata["obs_params.x_dim"]),
-    )
+    obs_params = _deserialize_obs_params(tensors, metadata)
 
     latents = LatentsRealization(data=tensors["latents.data"])
 
@@ -316,7 +360,7 @@ def load_simulation(path: str | os.PathLike[str]) -> PPCASimulationResult:
 
 def load_simulation_recipe(
     path: str | os.PathLike[str],
-) -> PPCASimConfig:
+) -> tuple[PPCASimConfig, ObsParamsPoint]:
     """Load simulation recipe from file.
 
     Works for both recipe-only files and full snapshots (extracts just
@@ -325,19 +369,24 @@ def load_simulation_recipe(
     Parameters
     ----------
     path : str or PathLike
-        Path to .safetensors file
+        Path to .safetensors file.
 
     Returns
     -------
     config : PPCASimConfig
-        Simulation configuration
+        Simulation configuration.
+    obs_params : ObsParamsPoint
+        Observation parameters. For a snapshot, these are the parameters
+        after SNR adjustment; :func:`~latents.ppca.simulation.simulate`
+        rescales to the same SNR.
 
     Examples
     --------
-    >>> config = load_simulation_recipe("simulation.safetensors")
-    >>> result = simulate(config) # Regenerate from recipe
+    >>> config, obs_params = load_simulation_recipe("simulation.safetensors")
+    >>> result = simulate(config, obs_params)  # Regenerate from recipe
     """
     with safe_open(path, framework="numpy") as f:
         metadata = f.metadata()
+        tensors = {key: f.get_tensor(key) for key in f.keys()}  # noqa: SIM118
 
-    return _deserialize_config(metadata)
+    return _deserialize_config(metadata), _deserialize_obs_params(tensors, metadata)

@@ -91,7 +91,7 @@ class PPCAModel:
         Y : ObsStatic
             Observed data.
         callbacks : list of Callback or None, default None
-            List of callback objects for progres, logging, checkpointing, etc.
+            List of callback objects for progress, logging, checkpointing, etc.
             See :mod:`~latents.callbacks` module.
 
         Returns
