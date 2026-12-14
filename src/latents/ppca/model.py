@@ -8,11 +8,11 @@ from typing import Self
 from latents.data import ObsStatic
 from latents.observation import ObsParamsPoint
 from latents.ppca.config import PPCAFitConfig
-from latents.ppca.inference import fit, infer_latents, infer_loadings, init_posteriors
+from latents.ppca.inference import fit, infer_latents, init_posteriors
 from latents.ppca.tracking import (
-    load_ppca_state,
     PPCAFitFlags,
     PPCAFitTracker,
+    load_ppca_state,
     save_ppca_state,
 )
 from latents.state import LatentsPosteriorStatic
@@ -245,44 +245,6 @@ class PPCAModel:
         if self.latents_posterior is None:
             self.latents_posterior = LatentsPosteriorStatic()
         infer_latents(Y, self.obs_params, self.latents_posterior)
-        return self
-
-    def recompute_loadings(self, Y: ObsStatic) -> Self:
-        """Recompute loading posterior from data. Updates self.obs_params.C.
-
-        Use this to restore C.cov after loading a model saved with
-        save_c_cov=False.
-
-        Note: At convergence, the recomputed values are essentially identical
-        to the original fitted values. Pre-convergence, there may be non-negligible
-        differences because the reconstruction uses the final latents posterior rather
-        than the latents posterior from the previous iteration.
-
-        Parameters
-        ----------
-        Y : ObsStatic
-            Observed data (typically the training data).
-
-        Returns
-        -------
-        Self
-            The model (for method chaining).
-
-        Raises
-        ------
-        ValueError
-            If model has not been fitted, or if latents are not available.
-        """
-        if self.obs_params is None:
-            msg = "Model must be fitted before recomputing loadings."
-            raise ValueError(msg)
-        if (
-            self.latents_posterior is None
-            or not self.latents_posterior.is_initialized()
-        ):
-            msg = "Latents must be available. Call recompute_latents(Y) first."
-            raise ValueError(msg)
-        infer_loadings(Y, self.obs_params, self.latents_posterior)
         return self
 
     def _init_posteriors(self, Y: ObsStatic) -> None:
