@@ -1,7 +1,7 @@
 {
   "benchmark_format_version": 1,
-  "benchmark_run_id": "gfa-scaling-403987f",
-  "created_at": "2026-12-14T04:09:53.613515+00:00",
+  "benchmark_run_id": "gfa-scaling-cda9f71",
+  "created_at": "2026-12-14T22:17:25.088550+00:00",
   "study": {
     "name": "gfa_scaling",
     "configuration": {
@@ -18,9 +18,9 @@
     }
   },
   "source": {
-    "git_commit": "403987fd225fe6ff8ef1018eada5d8b02514e695",
+    "git_commit": "cda9f71c3ba8348bcd890ae05bbd2b092218c512",
     "git_dirty": false,
-    "latents_version": "0.1.dev224+g403987fd2"
+    "latents_version": "0.1.dev226+gcda9f71c3"
   },
   "environment": {
     "software": {
@@ -37,10 +37,10 @@
     },
     "hardware": {
       "machine": "x86_64",
-      "cpu_model": "AMD EPYC 7H12 64-Core Processor",
+      "cpu_model": "AMD EPYC 7J13 64-Core Processor",
       "cpu_count_physical": 30,
       "cpu_count_logical": 30,
-      "memory_bytes": 237485924352
+      "memory_bytes": 232205586432
     },
     "device": {
       "name": "cpu",
