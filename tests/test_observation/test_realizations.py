@@ -28,7 +28,7 @@ def _make_realization() -> ObsParamsRealization:
     )
 
 
-def _compute_snr(r: ObsParamsRealization) -> np.ndarray:
+def _compute_snr(r: ObsParamsRealization | ObsParamsPoint) -> np.ndarray:
     """Compute SNR from a realization, mirroring ObsParamsPosterior.compute_snr.
 
     For point values, C moment per row is C_i C_i^T (no posterior covariance).
@@ -114,3 +114,55 @@ class TestAdjustSnr:
         np.testing.assert_array_equal(adjusted.C, r.C)
         np.testing.assert_array_equal(adjusted.d, r.d)
         np.testing.assert_array_equal(adjusted.alpha, r.alpha)
+
+
+def _make_point(y_dims: np.ndarray = Y_DIMS) -> ObsParamsPoint:
+    """Small deterministic ObsParamsPoint with isotropic phi within each group."""
+    rng = np.random.default_rng(0)
+    y_dim = int(y_dims.sum())
+    phi = np.repeat(np.abs(rng.standard_normal(len(y_dims))) + 0.1, y_dims)
+    return ObsParamsPoint(
+        C=rng.standard_normal((y_dim, X_DIM)),
+        d=rng.standard_normal(y_dim),
+        phi=phi,
+        y_dims=y_dims.copy(),
+        x_dim=X_DIM,
+    )
+
+
+class TestAdjustSnrPoint:
+    """Tests for adjust_snr with ObsParamsPoint inputs."""
+
+    def test_returns_point(self):
+        """An ObsParamsPoint input returns an ObsParamsPoint."""
+        adjusted = adjust_snr(_make_point(), snr=5.0)
+        assert type(adjusted) is ObsParamsPoint
+
+    def test_scalar_snr(self):
+        """Scalar SNR target is achieved in every group."""
+        adjusted = adjust_snr(_make_point(), snr=5.0)
+        np.testing.assert_allclose(_compute_snr(adjusted), 5.0)
+
+    def test_per_group_snr(self):
+        """Per-group SNR targets are achieved."""
+        targets = np.array([2.0, 10.0])
+        adjusted = adjust_snr(_make_point(), snr=targets)
+        np.testing.assert_allclose(_compute_snr(adjusted), targets)
+
+    def test_isotropy_preserved(self):
+        """A single-group isotropic phi (the PPCA case) stays isotropic."""
+        p = _make_point(y_dims=np.array([Y_DIM]))
+        adjusted = adjust_snr(p, snr=3.0)
+        np.testing.assert_allclose(adjusted.phi, adjusted.phi[0])
+        np.testing.assert_allclose(_compute_snr(adjusted), 3.0)
+
+    def test_inputs_unchanged(self):
+        """The input arrays are not modified."""
+        p = _make_point()
+        before = {k: getattr(p, k).copy() for k in ("C", "d", "phi", "y_dims")}
+        adjusted = adjust_snr(p, snr=5.0)
+        for k, v in before.items():
+            np.testing.assert_array_equal(getattr(p, k), v)
+        np.testing.assert_array_equal(adjusted.C, p.C)
+        np.testing.assert_array_equal(adjusted.d, p.d)
+        assert adjusted.C is not p.C
