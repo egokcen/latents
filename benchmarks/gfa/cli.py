@@ -1,20 +1,10 @@
 """Command-line interface for group factor analysis benchmarks."""
 
 import argparse
-import logging
-from pathlib import Path
-
-from joblib import Parallel, delayed
-from tqdm import tqdm
 
 from benchmarks.gfa.dimensionality import cli as dimensionality_cli
 from benchmarks.gfa.performance import cli as performance_cli
 from benchmarks.gfa.recovery import cli as recovery_cli
-
-_RUNTIME_SWEEPS = ("n_samples", "y_dim_per_group", "x_dim", "n_groups")
-_DEFAULT_OUTPUT_DIRECTORY = Path(__file__).parents[1] / "results" / "gfa"
-
-logger = logging.getLogger(__name__)
 
 
 def register(method_parsers: argparse._SubParsersAction) -> None:
@@ -33,115 +23,3 @@ def register(method_parsers: argparse._SubParsersAction) -> None:
     recovery_cli.register(study_parsers)
     dimensionality_cli.register(study_parsers)
     performance_cli.register(study_parsers)
-    _register_runtime(study_parsers)
-
-
-def _register_runtime(study_parsers: argparse._SubParsersAction) -> None:
-    """Register the legacy runtime-scaling command during its migration."""
-    parser = study_parsers.add_parser(
-        "runtime",
-        help="Run runtime scaling benchmarks",
-    )
-    sweep_group = parser.add_mutually_exclusive_group(required=True)
-    sweep_group.add_argument(
-        "--sweep",
-        choices=_RUNTIME_SWEEPS,
-        help="Run one runtime sweep",
-    )
-    sweep_group.add_argument(
-        "--all",
-        action="store_true",
-        help="Run every runtime sweep",
-    )
-    parser.add_argument(
-        "--workers",
-        type=int,
-        default=1,
-        help="Number of local worker processes (default: 1)",
-    )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=_DEFAULT_OUTPUT_DIRECTORY,
-        help="Output directory (default: benchmarks/results/gfa)",
-    )
-    parser.set_defaults(benchmark_handler=_run_runtime_command)
-
-
-def _run_runtime_command(args: argparse.Namespace) -> None:
-    """Run the requested legacy runtime sweep or sweeps."""
-    sweeps = _RUNTIME_SWEEPS if args.all else (args.sweep,)
-    run_runtime(sweeps, args.workers, args.output)
-
-
-def run_runtime(
-    sweeps: tuple[str, ...],
-    workers: int,
-    output_directory: Path,
-) -> None:
-    """Run the requested legacy runtime sweeps.
-
-    Parameters
-    ----------
-    sweeps : tuple of str
-        Runtime factors to vary.
-    workers : int
-        Number of local worker processes.
-    output_directory : pathlib.Path
-        Directory receiving runtime result files.
-    """
-    for sweep_name in sweeps:
-        _run_runtime_sweep(sweep_name, workers, output_directory)
-
-
-def _run_runtime_sweep(
-    sweep_name: str,
-    n_workers: int,
-    output_directory: Path,
-) -> None:
-    """Run one legacy runtime scaling sweep."""
-    # Delay these legacy imports so NumPy-era runtime dependencies do not
-    # prevent migrated benchmark commands from using the repository CLI.
-    from benchmarks.gfa import runtime
-    from benchmarks.gfa.config import RUNTIME_CONFIG
-
-    config = RUNTIME_CONFIG
-    sweep_values = config.get_sweep_config(sweep_name).values
-    logger.info(
-        "Running runtime/%s with %d workers and values %s",
-        sweep_name,
-        n_workers,
-        sweep_values,
-    )
-
-    results_and_warnings = list(
-        tqdm(
-            Parallel(n_jobs=n_workers, return_as="generator")(
-                delayed(runtime.run_single_run)(config, sweep_name, run_index)
-                for run_index in range(config.n_runs)
-            ),
-            total=config.n_runs,
-            desc=f"runtime/{sweep_name}",
-        )
-    )
-    all_results = []
-    all_warnings = []
-    for results, warnings in results_and_warnings:
-        all_results.extend(results)
-        all_warnings.extend(warnings)
-    if all_warnings:
-        logger.warning("%d fits had issues", len(all_warnings))
-        for warning in all_warnings:
-            logger.warning(
-                "%s=%s, run=%s: %s",
-                warning["sweep_name"],
-                warning["sweep_value"],
-                warning["run_idx"],
-                warning["issues"],
-            )
-
-    runtime_directory = output_directory / "runtime"
-    runtime_directory.mkdir(parents=True, exist_ok=True)
-    result_path = runtime_directory / f"{sweep_name}.csv"
-    runtime.aggregate_results(all_results).to_csv(result_path, index=False)
-    logger.info("Saved results to %s", result_path)
