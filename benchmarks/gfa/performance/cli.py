@@ -8,19 +8,25 @@ import tempfile
 from pathlib import Path
 
 from benchmarks._common.design import Sweep
-from benchmarks.gfa.performance.design import ScalingDesign, fit_timing_cases
+from benchmarks.gfa.performance.design import (
+    ScalingDesign,
+    execution_cases,
+    fit_timing_cases,
+)
+from benchmarks.gfa.performance.execution_comparison import run_execution_comparison
 from benchmarks.gfa.performance.fit_timing import run_fit_timing_study
 from benchmarks.gfa.performance.scaling import run_scaling_study
 from latents.gfa.fitting.solvers import CAVI
 
 _SCALING_REPORT_FILENAME = "scaling.json"
 _FIT_TIMING_REPORT_FILENAME = "fit-timing.json"
+_EXECUTION_COMPARISON_REPORT_FILENAME = "execution-comparison.json"
 
 logger = logging.getLogger(__name__)
 
 
 def register(study_parsers: argparse._SubParsersAction) -> None:
-    """Register commands for numerical scaling and complete-fit timing.
+    """Register commands for scaling, complete-fit timing, and execution comparisons.
 
     Parameters
     ----------
@@ -48,6 +54,22 @@ def register(study_parsers: argparse._SubParsersAction) -> None:
         smoke_help="Check the fitting workflow with small workloads and bounded fits",
     )
     fit_timing_parser.set_defaults(benchmark_handler=_run_fit_timing_command)
+
+    execution_parser = study_parsers.add_parser(
+        "execution-comparison",
+        help="Compare eager and compiled numerical iteration times across devices",
+    )
+    _add_report_options(
+        execution_parser,
+        _EXECUTION_COMPARISON_REPORT_FILENAME,
+        smoke_help="Measure both execution modes on one small workload",
+    )
+    execution_parser.add_argument(
+        "--device",
+        choices=("cpu", "cuda", "both"),
+        help="Devices to measure (default: cpu for --smoke, both for the full run)",
+    )
+    execution_parser.set_defaults(benchmark_handler=_run_execution_comparison_command)
 
 
 def _add_report_options(
@@ -98,6 +120,23 @@ def _run_fit_timing_command(args: argparse.Namespace) -> None:
 
     _save_report(path, report)
     logger.info("Saved complete-fit timings to %s", path)
+
+
+def _run_execution_comparison_command(args: argparse.Namespace) -> None:
+    """Measure the requested execution cases and publish their report."""
+    path = _prepare_report_path(args.output, _EXECUTION_COMPARISON_REPORT_FILENAME)
+    device = args.device or ("cpu" if args.smoke else "both")
+    cases = tuple(
+        case
+        for case in execution_cases(smoke=args.smoke)
+        if device == "both" or case.device == device
+    )
+    if args.smoke:
+        report = run_execution_comparison(cases, n_iterations=3, n_blocks=2)
+    else:
+        report = run_execution_comparison(cases)
+    _save_report(path, report)
+    logger.info("Saved execution comparison to %s", path)
 
 
 def _smoke_scaling_design() -> ScalingDesign:

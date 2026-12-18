@@ -3,6 +3,8 @@
 from dataclasses import dataclass, replace
 from typing import Literal
 
+import torch
+
 from benchmarks._common.design import Sweep
 from benchmarks._common.validation import (
     validate_positive_finite_float,
@@ -14,6 +16,9 @@ _SAMPLE_COUNTS = Sweep(1_000, (250, 500, 1_000, 2_000, 4_000, 8_000))
 _OBSERVATION_DIMS = Sweep(200, (50, 100, 200, 400, 800, 1_200, 1_600))
 _FITTED_LATENT_DIMS = Sweep(20, (5, 10, 20, 30, 40, 60, 80))
 _GROUP_COUNTS = Sweep(4, (1, 2, 4, 5, 10, 20))
+
+_CROSSOVER_SAMPLE_COUNTS = (100, 1_000, 4_000, 10_000)
+_CROSSOVER_OBSERVATION_DIMS = (32, 200, 500, 1_000)
 
 _ScalingSweep = Literal[
     "baseline", "n_samples", "observation_dim", "fitted_latent_dim", "n_groups"
@@ -200,6 +205,137 @@ def fit_timing_cases(*, smoke: bool = False) -> tuple[FitTimingCase, ...]:
         FitTimingCase(
             "more_samples", replace(baseline, n_samples=4 * baseline.n_samples)
         ),
+    )
+
+
+def named_execution_workloads() -> dict[str, GFAWorkload]:
+    """Return the representative workloads for comparing execution settings.
+
+    Returns
+    -------
+    dict of str to GFAWorkload
+        The three complete-fit timing workloads and a wider fitted latent space,
+        keyed by their report labels.
+    """
+    workloads = {case.name: case.workload for case in fit_timing_cases()}
+    workloads["latent_heavy"] = GFAWorkload(
+        n_samples=2_000, group_dims=(125,) * 4, fitted_latent_dim=100
+    )
+    return workloads
+
+
+def crossover_workloads() -> tuple[GFAWorkload, ...]:
+    """Vary samples and observed features to compare CPU and GPU runtime.
+
+    Returns
+    -------
+    tuple of GFAWorkload
+        Every combination of sample count and observed dimensionality, ordered
+        by sample count then observed dimensionality. The fitted latent width
+        and number of balanced groups follow the scaling baseline.
+    """
+    baseline = _scaling_baseline_workload(ScalingDesign())
+    return tuple(
+        replace(
+            baseline,
+            n_samples=n_samples,
+            group_dims=_balanced_group_dims(observation_dim, baseline.n_groups),
+        )
+        for n_samples in _CROSSOVER_SAMPLE_COUNTS
+        for observation_dim in _CROSSOVER_OBSERVATION_DIMS
+    )
+
+
+def execution_workloads() -> tuple[GFAWorkload, ...]:
+    """Collect workloads from both views of the execution comparison.
+
+    Returns
+    -------
+    tuple of GFAWorkload
+        The named workloads followed by the remaining crossover workloads.
+        Each workload appears once so both views can use the same measurement
+        when the execution settings match.
+    """
+    return tuple(
+        dict.fromkeys((*named_execution_workloads().values(), *crossover_workloads()))
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class ExecutionCase:
+    """Describe one workload and the settings under which it is timed.
+
+    Parameters
+    ----------
+    workload : GFAWorkload
+        Dimensions of the fitting problem.
+    device : {"cpu", "cuda"}
+        Central processing unit (CPU) or current CUDA graphics processing unit.
+    dtype : torch.dtype
+        Tensor precision, either `torch.float32` or `torch.float64`.
+    num_threads : int
+        Number of PyTorch threads for CPU operations.
+    mode : {"eager", "compiled"}, default "eager"
+        How the numerical iteration is executed.
+    """
+
+    workload: GFAWorkload
+    device: Literal["cpu", "cuda"]
+    dtype: torch.dtype
+    num_threads: int
+    mode: Literal["eager", "compiled"] = "eager"
+
+
+def execution_cases(*, smoke: bool = False) -> tuple[ExecutionCase, ...]:
+    """Expand the named comparisons and crossover grid into timing cases.
+
+    Parameters
+    ----------
+    smoke : bool, default False
+        Compare both modes on one small double-precision workload.
+
+    Returns
+    -------
+    tuple of ExecutionCase
+        Matched eager and compiled cases on CPU and CUDA, with a single-thread
+        eager CPU comparison for three of the named workloads in the full study.
+    """
+    if smoke:
+        workload = fit_timing_cases(smoke=True)[0].workload
+        return _paired_execution_cases(workload, torch.float64)
+
+    named = named_execution_workloads()
+    named_workloads = set(named.values())
+    single_thread_workloads = {
+        named["gallery_sized"],
+        named["scaling_baseline"],
+        named["latent_heavy"],
+    }
+    cases = []
+    for workload in execution_workloads():
+        dtypes = (
+            (torch.float64, torch.float32)
+            if workload in named_workloads
+            else (torch.float64,)
+        )
+        for dtype in dtypes:
+            cases.extend(_paired_execution_cases(workload, dtype))
+        if workload in single_thread_workloads:
+            cases.append(ExecutionCase(workload, "cpu", torch.float64, 1))
+    return tuple(cases)
+
+
+def _paired_execution_cases(
+    workload: GFAWorkload, dtype: torch.dtype
+) -> tuple[ExecutionCase, ...]:
+    """Pair eager and compiled cases on each device using the main thread count."""
+    cpu = ExecutionCase(workload, "cpu", dtype, 8)
+    cuda = replace(cpu, device="cuda")
+    return (
+        cpu,
+        replace(cpu, mode="compiled"),
+        cuda,
+        replace(cuda, mode="compiled"),
     )
 
 

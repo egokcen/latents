@@ -1,10 +1,8 @@
 """Measure how numerical group factor analysis iterations scale with problem size."""
 
 import math
-from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime
-from functools import partial
 from statistics import median, quantiles
 from time import perf_counter
 
@@ -16,22 +14,18 @@ from benchmarks._common.provenance import (
 )
 from benchmarks._common.validation import validate_positive_integer
 from benchmarks.gfa.performance.design import ScalingCase, ScalingDesign, scaling_cases
+from benchmarks.gfa.performance.iteration import (
+    bind_numerical_iteration,
+    run_iteration_block,
+)
 from benchmarks.gfa.performance.workloads import simulate_observations
 from latents.data import GroupLayout
 from latents.gfa import GFAModel
-from latents.gfa.fitting._variational_parameters import (
-    GFAVariationalParameters,
-    extract_variational_parameters,
-)
+from latents.gfa.fitting._variational_parameters import extract_variational_parameters
 from latents.gfa.fitting.initialization import initialize_gfa_variational_state
 from latents.gfa.fitting.solvers import CAVI
-from latents.gfa.fitting.solvers.cavi import _cavi_step_and_elbo
-from latents.observation.gaussian import BayesianGaussianObservationPrior
 
 _NUM_THREADS = 1
-_NumericalIteration = Callable[
-    [GFAVariationalParameters], tuple[GFAVariationalParameters, torch.Tensor]
-]
 
 
 @torch.no_grad()
@@ -192,42 +186,6 @@ def _scaling_observations(
     return tuple(observations_by_case)
 
 
-def _bind_numerical_iteration(
-    observations: torch.Tensor,
-    prior: BayesianGaussianObservationPrior,
-    private_variance_fraction: float,
-) -> _NumericalIteration:
-    """Bind the arguments that stay fixed across iterations of a dense fit."""
-    # Match the solver's noise-variance floor for each observed feature.
-    minimum_private_variance = (
-        private_variance_fraction * observations.var(dim=0)
-    ).clamp_min(torch.finfo(observations.dtype).eps)
-    return partial(
-        _cavi_step_and_elbo,
-        observations,
-        prior_ard_shape=prior.ard_shape,
-        prior_ard_rate=prior.ard_rate,
-        prior_offset_precision=prior.offset_precision,
-        prior_noise_precision_shape=prior.noise_precision_shape,
-        prior_noise_precision_rate=prior.noise_precision_rate,
-        group_dims=prior.group_layout.dims,
-        # All loadings are active, so use the solver's dense path.
-        loading_mask=None,
-        minimum_private_variance=minimum_private_variance,
-    )
-
-
-def _run_iteration_block(
-    iteration: _NumericalIteration,
-    parameters: GFAVariationalParameters,
-    n_iterations: int,
-) -> tuple[GFAVariationalParameters, torch.Tensor]:
-    """Run consecutive iterations and return the final parameters and objective."""
-    for _ in range(n_iterations):
-        parameters, elbo = iteration(parameters)
-    return parameters, elbo
-
-
 def _measure_case(
     case: ScalingCase,
     observations: torch.Tensor,
@@ -253,17 +211,15 @@ def _measure_case(
         observations, prior, generator=generator
     )
     initial_parameters = extract_variational_parameters(variational_state)
-    iteration = _bind_numerical_iteration(
-        observations, prior, private_variance_fraction
-    )
+    iteration = bind_numerical_iteration(observations, prior, private_variance_fraction)
 
     # Warm up the numerical libraries with the same work as a measured block.
-    _run_iteration_block(iteration, initial_parameters, n_iterations)
+    run_iteration_block(iteration, initial_parameters, n_iterations)
 
     block_seconds = []
     for _ in range(n_blocks):
         start = perf_counter()
-        final_parameters, final_elbo = _run_iteration_block(
+        final_parameters, final_elbo = run_iteration_block(
             iteration, initial_parameters, n_iterations
         )
         elapsed_seconds = perf_counter() - start

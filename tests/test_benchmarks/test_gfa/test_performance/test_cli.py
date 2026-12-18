@@ -61,14 +61,59 @@ class TestFitTimingCommand:
                 assert fit["completed_iterations"] == max_iterations
 
 
+class TestExecutionComparisonCommand:
+    """Check command options and report publication without code generation."""
+
+    @pytest.mark.parametrize(
+        ("device_options", "expected_devices"),
+        [([], {"cpu"}), (["--device", "both"], {"cpu", "cuda"})],
+        ids=["default-cpu", "both-devices"],
+    )
+    def test_smoke_report(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        device_options: list[str],
+        expected_devices: set[str],
+    ) -> None:
+        """The smoke command sends a small paired design to the runner."""
+        report = {"measurements": [{"mode": "eager"}, {"mode": "compiled"}]}
+        run = Mock(return_value=report)
+        monkeypatch.setattr(performance_cli, "run_execution_comparison", run)
+
+        arguments = [
+            "gfa",
+            "execution-comparison",
+            "--output",
+            str(tmp_path),
+            "--smoke",
+            *device_options,
+        ]
+        assert main(arguments) == 0
+
+        (cases,) = run.call_args.args
+        assert {(case.device, case.mode) for case in cases} == {
+            (device, mode)
+            for device in expected_devices
+            for mode in ("eager", "compiled")
+        }
+        assert run.call_args.kwargs == {"n_iterations": 3, "n_blocks": 2}
+        path = tmp_path / "execution-comparison.json"
+        assert json.loads(path.read_text(encoding="utf-8")) == report
+
+
 @pytest.mark.parametrize(
     ("study", "runner"),
-    [("scaling", "run_scaling_study"), ("fit-timing", "run_fit_timing_study")],
+    [
+        ("scaling", "run_scaling_study"),
+        ("fit-timing", "run_fit_timing_study"),
+        ("execution-comparison", "run_execution_comparison"),
+    ],
 )
 def test_rejects_existing_report_before_timing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, study: str, runner: str
 ) -> None:
-    """An occupied output path is rejected before starting either benchmark."""
+    """An occupied output path is rejected before starting a benchmark."""
     (tmp_path / f"{study}.json").write_text("{}\n", encoding="utf-8")
     run_study = Mock()
     monkeypatch.setattr(performance_cli, runner, run_study)
