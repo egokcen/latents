@@ -117,8 +117,7 @@ format_fit_timing_table(FIT_TIMING_SUMMARY)
 # ---------------------
 #
 # Both studies use double precision (``float64``), eager PyTorch execution, and one
-# central processing unit (CPU) thread. The processor and software versions below
-# describe the runs behind the figure and table.
+# central processing unit (CPU) thread.
 
 format_environment_table(
     {
