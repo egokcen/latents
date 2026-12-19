@@ -176,3 +176,28 @@ tables, generated datasets, profiler traces, and other large intermediate artifa
 should not be committed by default. Review those underlying results before aggregation.
 The rendered page should state the conditions being compared, show meaningful
 variability, and discuss limitations that affect interpretation.
+
+### Refresh performance summaries
+
+The group factor analysis (GFA) performance commands each write a raw JSON report,
+a comma-separated values (CSV) summary, and a manifest. Use a separate output
+directory for each run:
+
+```sh
+uv run python -m benchmarks gfa scaling --output runs/scaling
+uv run python -m benchmarks gfa fit-timing --output runs/fit-timing
+uv run python -m benchmarks gfa execution-comparison --output runs/execution
+uv run python -m benchmarks gfa precision --output runs/precision
+```
+
+Use `--smoke` for a short CPU check. The full execution and precision studies
+default to comparing CPU and GPU on the same host. Both accept `--device cpu` for a
+CPU-only run. To regenerate artifacts, pass the archived JSON report to its command:
+
+```sh
+uv run python -m benchmarks gfa scaling --from-report runs/scaling/scaling.json \
+    --output runs/refreshed-scaling
+```
+
+After reviewing the results, copy the summary and manifest into the corresponding
+study directory under `benchmarks/gallery/data/gfa/`.

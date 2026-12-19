@@ -8,7 +8,11 @@ import tempfile
 from pathlib import Path
 from typing import Literal
 
+import pandas as pd
+
 from benchmarks._common.design import Sweep
+from benchmarks._common.manifest import BenchmarkManifest, save_manifest
+from benchmarks._common.persistence import save_summary_csv
 from benchmarks.gfa.performance.design import (
     ScalingDesign,
     execution_cases,
@@ -18,12 +22,19 @@ from benchmarks.gfa.performance.execution_comparison import run_execution_compar
 from benchmarks.gfa.performance.fit_timing import run_fit_timing_study
 from benchmarks.gfa.performance.precision import run_precision_study
 from benchmarks.gfa.performance.scaling import run_scaling_study
+from benchmarks.gfa.performance.summary import (
+    EXECUTION_COMPARISON_FILES,
+    FIT_TIMING_FILES,
+    PRECISION_FILES,
+    SCALING_FILES,
+    build_execution_comparison_artifacts,
+    build_fit_timing_artifacts,
+    build_precision_artifacts,
+    build_scaling_artifacts,
+)
 from latents.gfa.fitting.solvers import CAVI
 
-_SCALING_REPORT_FILENAME = "scaling.json"
-_FIT_TIMING_REPORT_FILENAME = "fit-timing.json"
-_EXECUTION_COMPARISON_REPORT_FILENAME = "execution-comparison.json"
-_PRECISION_REPORT_FILENAME = "precision.json"
+_MANIFEST_FILENAME = "manifest.json"
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +53,7 @@ def register(study_parsers: argparse._SubParsersAction) -> None:
     )
     _add_report_options(
         scaling_parser,
-        _SCALING_REPORT_FILENAME,
+        SCALING_FILES[0],
         smoke_help="Check all four sweeps with small workloads and short timing blocks",
     )
     scaling_parser.set_defaults(benchmark_handler=_run_scaling_command)
@@ -53,7 +64,7 @@ def register(study_parsers: argparse._SubParsersAction) -> None:
     )
     _add_report_options(
         fit_timing_parser,
-        _FIT_TIMING_REPORT_FILENAME,
+        FIT_TIMING_FILES[0],
         smoke_help="Check the fitting workflow with small workloads and bounded fits",
     )
     fit_timing_parser.set_defaults(benchmark_handler=_run_fit_timing_command)
@@ -64,7 +75,7 @@ def register(study_parsers: argparse._SubParsersAction) -> None:
     )
     _add_report_options(
         execution_parser,
-        _EXECUTION_COMPARISON_REPORT_FILENAME,
+        EXECUTION_COMPARISON_FILES[0],
         smoke_help="Measure both execution modes on one small workload",
     )
     _add_device_option(execution_parser)
@@ -76,7 +87,7 @@ def register(study_parsers: argparse._SubParsersAction) -> None:
     )
     _add_report_options(
         precision_parser,
-        _PRECISION_REPORT_FILENAME,
+        PRECISION_FILES[0],
         smoke_help="Check both precisions on small workloads with bounded fits",
     )
     _add_device_option(precision_parser)
@@ -86,7 +97,7 @@ def register(study_parsers: argparse._SubParsersAction) -> None:
 def _add_report_options(
     parser: argparse.ArgumentParser, filename: str, *, smoke_help: str
 ) -> None:
-    """Add the output directory and smoke option for a performance study."""
+    """Add options for running a study or publishing an archived report."""
     parser.add_argument(
         "--output",
         type=Path,
@@ -98,10 +109,15 @@ def _add_report_options(
         action="store_true",
         help=smoke_help,
     )
+    parser.add_argument(
+        "--from-report",
+        type=Path,
+        help="Generate outputs from a completed JSON report without running the study",
+    )
 
 
 def _add_device_option(parser: argparse.ArgumentParser) -> None:
-    """Give a multi-device study a common device selection option."""
+    """Add device selection for a multi-device study."""
     parser.add_argument(
         "--device",
         choices=("cpu", "cuda", "both"),
@@ -110,59 +126,82 @@ def _add_device_option(parser: argparse.ArgumentParser) -> None:
 
 
 def _run_scaling_command(args: argparse.Namespace) -> None:
-    """Run the selected design and publish its completed report."""
-    path = _prepare_report_path(args.output, _SCALING_REPORT_FILENAME)
-
-    if args.smoke:
-        logger.info("Running the GFA scaling smoke study")
-        report = run_scaling_study(_smoke_scaling_design(), n_iterations=3, n_blocks=3)
-    else:
-        logger.info("Running the GFA scaling study")
-        report = run_scaling_study(ScalingDesign())
-
-    _save_report(path, report)
-    logger.info("Saved scaling results to %s", path)
+    """Publish scaling results from new or archived measurements."""
+    report = _read_archived_report(args)
+    path = _prepare_report_path(args.output, *SCALING_FILES, _MANIFEST_FILENAME)
+    if report is None:
+        if args.smoke:
+            logger.info("Running the GFA scaling smoke study")
+            report = run_scaling_study(
+                _smoke_scaling_design(), n_iterations=3, n_blocks=3
+            )
+        else:
+            logger.info("Running the GFA scaling study")
+            report = run_scaling_study(ScalingDesign())
+    summary, manifest = build_scaling_artifacts(report)
+    _save_study_outputs(path, report, summary, manifest)
+    logger.info("Saved scaling results to %s", path.parent)
 
 
 def _run_fit_timing_command(args: argparse.Namespace) -> None:
-    """Run complete-fit timings and publish the completed report."""
-    path = _prepare_report_path(args.output, _FIT_TIMING_REPORT_FILENAME)
-    cases = fit_timing_cases(smoke=args.smoke)
-    if args.smoke:
-        logger.info("Running the GFA fit-timing smoke study")
-        # Stop after the two iterations that establish the convergence baseline.
-        report = run_fit_timing_study(
-            cases, n_repetitions=2, solver=CAVI(max_iterations=2)
-        )
-    else:
-        logger.info("Running the GFA fit-timing study")
-        report = run_fit_timing_study(cases)
-
-    _save_report(path, report)
-    logger.info("Saved complete-fit timings to %s", path)
+    """Publish complete-fit timings from new or archived measurements."""
+    report = _read_archived_report(args)
+    path = _prepare_report_path(args.output, *FIT_TIMING_FILES, _MANIFEST_FILENAME)
+    if report is None:
+        cases = fit_timing_cases(smoke=args.smoke)
+        if args.smoke:
+            logger.info("Running the GFA fit-timing smoke study")
+            # Stop after the two iterations that establish the convergence baseline.
+            report = run_fit_timing_study(
+                cases, n_repetitions=2, solver=CAVI(max_iterations=2)
+            )
+        else:
+            logger.info("Running the GFA fit-timing study")
+            report = run_fit_timing_study(cases)
+    summary, manifest = build_fit_timing_artifacts(report)
+    _save_study_outputs(path, report, summary, manifest)
+    logger.info("Saved complete-fit timings to %s", path.parent)
 
 
 def _run_execution_comparison_command(args: argparse.Namespace) -> None:
-    """Measure the requested execution cases and publish their report."""
-    path = _prepare_report_path(args.output, _EXECUTION_COMPARISON_REPORT_FILENAME)
-    devices = _selected_devices(args)
-    cases = tuple(
-        case for case in execution_cases(smoke=args.smoke) if case.device in devices
+    """Publish execution comparison results from new or archived measurements."""
+    report = _read_archived_report(args)
+    path = _prepare_report_path(
+        args.output, *EXECUTION_COMPARISON_FILES, _MANIFEST_FILENAME
     )
-    if args.smoke:
-        report = run_execution_comparison(cases, n_iterations=3, n_blocks=2)
-    else:
-        report = run_execution_comparison(cases)
-    _save_report(path, report)
-    logger.info("Saved execution comparison to %s", path)
+    if report is None:
+        devices = _selected_devices(args)
+        cases = tuple(
+            case for case in execution_cases(smoke=args.smoke) if case.device in devices
+        )
+        if args.smoke:
+            report = run_execution_comparison(cases, n_iterations=3, n_blocks=2)
+        else:
+            report = run_execution_comparison(cases)
+    summary, manifest = build_execution_comparison_artifacts(report)
+    _save_study_outputs(path, report, summary, manifest)
+    logger.info("Saved execution comparison to %s", path.parent)
 
 
 def _run_precision_command(args: argparse.Namespace) -> None:
-    """Compare both fitting precisions and publish their report."""
-    path = _prepare_report_path(args.output, _PRECISION_REPORT_FILENAME)
-    report = run_precision_study(devices=_selected_devices(args), smoke=args.smoke)
-    _save_report(path, report)
-    logger.info("Saved precision results to %s", path)
+    """Publish precision results from new or archived fits."""
+    report = _read_archived_report(args)
+    path = _prepare_report_path(args.output, *PRECISION_FILES, _MANIFEST_FILENAME)
+    if report is None:
+        report = run_precision_study(devices=_selected_devices(args), smoke=args.smoke)
+    summary, manifest = build_precision_artifacts(report)
+    _save_study_outputs(path, report, summary, manifest)
+    logger.info("Saved precision results to %s", path.parent)
+
+
+def _read_archived_report(args: argparse.Namespace) -> dict[str, object] | None:
+    """Read a completed report or select a new run when no report is supplied."""
+    if args.from_report is None:
+        return None
+    if args.smoke or getattr(args, "device", None) is not None:
+        msg = "--from-report cannot be combined with --smoke or --device."
+        raise ValueError(msg)
+    return json.loads(args.from_report.read_text(encoding="utf-8"))
 
 
 def _selected_devices(args: argparse.Namespace) -> tuple[Literal["cpu", "cuda"], ...]:
@@ -182,14 +221,37 @@ def _smoke_scaling_design() -> ScalingDesign:
     )
 
 
-def _prepare_report_path(directory: Path, filename: str) -> Path:
-    """Check that the report destination is available before timing begins."""
-    path = directory / filename
-    if path.exists() or path.is_symlink():
-        msg = f"Report already exists at {path}. Choose a new run directory."
-        raise FileExistsError(msg)
+def _prepare_report_path(directory: Path, filename: str, *companion_files: str) -> Path:
+    """Check that all output paths are available before timing begins."""
+    for name in (filename, *companion_files):
+        path = directory / name
+        if path.exists() or path.is_symlink():
+            msg = f"Report already exists at {path}. Choose a new run directory."
+            raise FileExistsError(msg)
     directory.mkdir(parents=True, exist_ok=True)
-    return path
+    return directory / filename
+
+
+def _save_study_outputs(
+    path: Path,
+    report: dict[str, object],
+    summary: pd.DataFrame,
+    manifest: BenchmarkManifest,
+) -> None:
+    """Publish the raw report, summary, and manifest in one run directory."""
+    directory = path.parent
+    _, summary_name = manifest.result_files
+    # Different performance commands share a manifest name. Claim the directory
+    # during publication so their output files cannot be mixed.
+    publishing = directory / ".publishing"
+    publishing.mkdir()
+    try:
+        _prepare_report_path(directory, path.name, summary_name, _MANIFEST_FILENAME)
+        _save_report(path, report)
+        save_summary_csv(directory / summary_name, summary)
+        save_manifest(manifest, directory / _MANIFEST_FILENAME)
+    finally:
+        publishing.rmdir()
 
 
 def _save_report(path: Path, report: dict[str, object]) -> None:

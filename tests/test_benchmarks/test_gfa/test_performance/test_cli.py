@@ -5,11 +5,14 @@ import math
 from pathlib import Path
 from unittest.mock import Mock
 
+import pandas as pd
 import pytest
 
+from benchmarks._common.manifest import load_manifest
 from benchmarks.cli import main
 from benchmarks.gfa.performance import cli as performance_cli
-from benchmarks.gfa.performance.design import fit_timing_cases
+from benchmarks.gfa.performance.design import execution_cases, fit_timing_cases
+from benchmarks.gfa.performance.execution_comparison import run_execution_comparison
 
 
 class TestScalingCommand:
@@ -35,6 +38,10 @@ class TestScalingCommand:
         n_blocks = report["execution"]["measured_blocks"]
         for measurement in report["measurements"]:
             assert len(measurement["block_seconds"]) == n_blocks
+        summary = pd.read_csv(run_directory / "scaling-summary.csv")
+        assert list(summary["sweep"]) == sweeps
+        manifest = load_manifest(run_directory / "manifest.json")
+        assert manifest.result_files == ("scaling.json", "scaling-summary.csv")
 
 
 class TestFitTimingCommand:
@@ -60,6 +67,22 @@ class TestFitTimingCommand:
                 assert fit["elapsed_seconds"] > 0
                 assert fit["stop_reason"] == "max_iterations"
                 assert fit["completed_iterations"] == max_iterations
+        summary = pd.read_csv(run_directory / "fit-timing-summary.csv")
+        assert list(summary["workload"]) == [case.name for case in cases]
+        manifest = load_manifest(run_directory / "manifest.json")
+        assert manifest.result_files == ("fit-timing.json", "fit-timing-summary.csv")
+
+
+@pytest.fixture
+def execution_report() -> dict[str, object]:
+    """Measure a tiny eager case and pair it with a synthetic compiled timing."""
+    case = execution_cases(smoke=True)[0]
+    report = run_execution_comparison((case,), n_iterations=1, n_blocks=2)
+    measurements = report["measurements"]
+    measurements.append(
+        {**measurements[0], "mode": "compiled", "first_compiled_call_seconds": 1.0}
+    )
+    return report
 
 
 class TestExecutionComparisonCommand:
@@ -76,10 +99,10 @@ class TestExecutionComparisonCommand:
         monkeypatch: pytest.MonkeyPatch,
         device_options: list[str],
         expected_devices: set[str],
+        execution_report: dict[str, object],
     ) -> None:
         """The smoke command sends a small paired design to the runner."""
-        report = {"measurements": [{"mode": "eager"}, {"mode": "compiled"}]}
-        run = Mock(return_value=report)
+        run = Mock(return_value=execution_report)
         monkeypatch.setattr(performance_cli, "run_execution_comparison", run)
 
         arguments = [
@@ -100,7 +123,44 @@ class TestExecutionComparisonCommand:
         }
         assert run.call_args.kwargs == {"n_iterations": 3, "n_blocks": 2}
         path = tmp_path / "execution-comparison.json"
-        assert json.loads(path.read_text(encoding="utf-8")) == report
+        assert json.loads(path.read_text(encoding="utf-8")) == json.loads(
+            json.dumps(execution_report)
+        )
+
+    def test_archived_report_reproduces_outputs_without_timing(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        execution_report: dict[str, object],
+    ) -> None:
+        """A completed report can regenerate its summary and original provenance."""
+        source = tmp_path / "archived.json"
+        source.write_text(json.dumps(execution_report), encoding="utf-8")
+        output = tmp_path / "regenerated"
+        run = Mock()
+        monkeypatch.setattr(performance_cli, "run_execution_comparison", run)
+
+        arguments = [
+            "gfa",
+            "execution-comparison",
+            "--from-report",
+            str(source),
+            "--output",
+            str(output),
+        ]
+        assert main(arguments) == 0
+
+        run.assert_not_called()
+        manifest = load_manifest(output / "manifest.json")
+        assert manifest.source == execution_report["source"]
+        assert set(manifest.result_files) == {
+            "execution-comparison.json",
+            "execution-comparison-summary.csv",
+        }
+        summary = pd.read_csv(output / "execution-comparison-summary.csv")
+        assert list(summary["mode"]) == ["eager", "compiled"]
+        compiled = summary.loc[summary["mode"] == "compiled"]
+        assert compiled["first_compiled_call_seconds"].item() == 1.0
 
 
 def test_precision_smoke_report(tmp_path: Path) -> None:
@@ -121,21 +181,38 @@ def test_precision_smoke_report(tmp_path: Path) -> None:
         assert math.isfinite(entry["fit"]["final_elbo"])
         assert math.isfinite(entry["evaluation"]["held_out_r2"])
 
+    summary = pd.read_csv(tmp_path / "precision-summary.csv")
+    assert len(summary) == 2
+    assert summary["held_out_r2_float32"].notna().all()
+    assert summary["held_out_r2_float64"].notna().all()
+    manifest = load_manifest(tmp_path / "manifest.json")
+    assert manifest.source == report["source"]
+    assert manifest.result_files == ("precision.json", "precision-summary.csv")
+
 
 @pytest.mark.parametrize(
-    ("study", "runner"),
+    ("study", "runner", "occupied_file"),
     [
-        ("scaling", "run_scaling_study"),
-        ("fit-timing", "run_fit_timing_study"),
-        ("execution-comparison", "run_execution_comparison"),
-        ("precision", "run_precision_study"),
+        ("scaling", "run_scaling_study", "scaling.json"),
+        ("fit-timing", "run_fit_timing_study", "fit-timing.json"),
+        (
+            "execution-comparison",
+            "run_execution_comparison",
+            "execution-comparison.json",
+        ),
+        ("precision", "run_precision_study", "precision.json"),
+        ("precision", "run_precision_study", "manifest.json"),
     ],
 )
 def test_rejects_existing_report_before_timing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, study: str, runner: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    study: str,
+    runner: str,
+    occupied_file: str,
 ) -> None:
     """An occupied output path is rejected before starting a benchmark."""
-    (tmp_path / f"{study}.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / occupied_file).write_text("{}\n", encoding="utf-8")
     run_study = Mock()
     monkeypatch.setattr(performance_cli, runner, run_study)
 

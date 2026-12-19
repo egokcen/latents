@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from benchmarks.gfa.performance import precision
+from benchmarks.gfa.performance.summary import build_precision_artifacts
 
 
 def test_pairs_share_training_inputs_and_held_out_data(
@@ -53,3 +54,9 @@ def test_numerical_evaluation_failure_preserves_fit_record(
         "message": "Non-finite held-out R².",
     }
     assert paired["numerical_failure"] is None
+
+    summary, _ = build_precision_artifacts(report)
+    failed_pair = summary.iloc[0]
+    completed_iterations = failed["fit"]["completed_iterations"]
+    assert failed_pair["completed_iterations_float64"] == completed_iterations
+    assert failed_pair["group_sharing_match"] is None
