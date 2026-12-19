@@ -6,6 +6,7 @@ import logging
 import os
 import tempfile
 from pathlib import Path
+from typing import Literal
 
 from benchmarks._common.design import Sweep
 from benchmarks.gfa.performance.design import (
@@ -15,18 +16,20 @@ from benchmarks.gfa.performance.design import (
 )
 from benchmarks.gfa.performance.execution_comparison import run_execution_comparison
 from benchmarks.gfa.performance.fit_timing import run_fit_timing_study
+from benchmarks.gfa.performance.precision import run_precision_study
 from benchmarks.gfa.performance.scaling import run_scaling_study
 from latents.gfa.fitting.solvers import CAVI
 
 _SCALING_REPORT_FILENAME = "scaling.json"
 _FIT_TIMING_REPORT_FILENAME = "fit-timing.json"
 _EXECUTION_COMPARISON_REPORT_FILENAME = "execution-comparison.json"
+_PRECISION_REPORT_FILENAME = "precision.json"
 
 logger = logging.getLogger(__name__)
 
 
 def register(study_parsers: argparse._SubParsersAction) -> None:
-    """Register commands for scaling, complete-fit timing, and execution comparisons.
+    """Register commands for computational performance studies.
 
     Parameters
     ----------
@@ -64,12 +67,20 @@ def register(study_parsers: argparse._SubParsersAction) -> None:
         _EXECUTION_COMPARISON_REPORT_FILENAME,
         smoke_help="Measure both execution modes on one small workload",
     )
-    execution_parser.add_argument(
-        "--device",
-        choices=("cpu", "cuda", "both"),
-        help="Devices to measure (default: cpu for --smoke, both for the full run)",
-    )
+    _add_device_option(execution_parser)
     execution_parser.set_defaults(benchmark_handler=_run_execution_comparison_command)
+
+    precision_parser = study_parsers.add_parser(
+        "precision",
+        help="Compare fitted results and runtime in single and double precision",
+    )
+    _add_report_options(
+        precision_parser,
+        _PRECISION_REPORT_FILENAME,
+        smoke_help="Check both precisions on small workloads with bounded fits",
+    )
+    _add_device_option(precision_parser)
+    precision_parser.set_defaults(benchmark_handler=_run_precision_command)
 
 
 def _add_report_options(
@@ -86,6 +97,15 @@ def _add_report_options(
         "--smoke",
         action="store_true",
         help=smoke_help,
+    )
+
+
+def _add_device_option(parser: argparse.ArgumentParser) -> None:
+    """Give a multi-device study a common device selection option."""
+    parser.add_argument(
+        "--device",
+        choices=("cpu", "cuda", "both"),
+        help="Devices to measure (default: cpu for --smoke, both for the full run)",
     )
 
 
@@ -125,11 +145,9 @@ def _run_fit_timing_command(args: argparse.Namespace) -> None:
 def _run_execution_comparison_command(args: argparse.Namespace) -> None:
     """Measure the requested execution cases and publish their report."""
     path = _prepare_report_path(args.output, _EXECUTION_COMPARISON_REPORT_FILENAME)
-    device = args.device or ("cpu" if args.smoke else "both")
+    devices = _selected_devices(args)
     cases = tuple(
-        case
-        for case in execution_cases(smoke=args.smoke)
-        if device == "both" or case.device == device
+        case for case in execution_cases(smoke=args.smoke) if case.device in devices
     )
     if args.smoke:
         report = run_execution_comparison(cases, n_iterations=3, n_blocks=2)
@@ -137,6 +155,20 @@ def _run_execution_comparison_command(args: argparse.Namespace) -> None:
         report = run_execution_comparison(cases)
     _save_report(path, report)
     logger.info("Saved execution comparison to %s", path)
+
+
+def _run_precision_command(args: argparse.Namespace) -> None:
+    """Compare both fitting precisions and publish their report."""
+    path = _prepare_report_path(args.output, _PRECISION_REPORT_FILENAME)
+    report = run_precision_study(devices=_selected_devices(args), smoke=args.smoke)
+    _save_report(path, report)
+    logger.info("Saved precision results to %s", path)
+
+
+def _selected_devices(args: argparse.Namespace) -> tuple[Literal["cpu", "cuda"], ...]:
+    """Default to a local CPU smoke or a same-host CPU and CUDA comparison."""
+    device = args.device or ("cpu" if args.smoke else "both")
+    return ("cpu", "cuda") if device == "both" else (device,)
 
 
 def _smoke_scaling_design() -> ScalingDesign:

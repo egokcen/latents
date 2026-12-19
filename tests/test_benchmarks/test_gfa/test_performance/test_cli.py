@@ -1,6 +1,7 @@
 """Tests for the group factor analysis performance commands."""
 
 import json
+import math
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -102,12 +103,32 @@ class TestExecutionComparisonCommand:
         assert json.loads(path.read_text(encoding="utf-8")) == report
 
 
+def test_precision_smoke_report(tmp_path: Path) -> None:
+    """The CPU smoke command reports analyses for both precisions at each size."""
+    assert main(["gfa", "precision", "--output", str(tmp_path), "--smoke"]) == 0
+
+    path = tmp_path / "precision.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    measurements = report["measurements"]
+    assert len(measurements) == 4
+    assert {(entry["name"], entry["dtype"]) for entry in measurements} == {
+        (name, dtype)
+        for name in ("scaling_baseline", "more_samples")
+        for dtype in ("float32", "float64")
+    }
+    for entry in measurements:
+        assert entry["numerical_failure"] is None
+        assert math.isfinite(entry["fit"]["final_elbo"])
+        assert math.isfinite(entry["evaluation"]["held_out_r2"])
+
+
 @pytest.mark.parametrize(
     ("study", "runner"),
     [
         ("scaling", "run_scaling_study"),
         ("fit-timing", "run_fit_timing_study"),
         ("execution-comparison", "run_execution_comparison"),
+        ("precision", "run_precision_study"),
     ],
 )
 def test_rejects_existing_report_before_timing(

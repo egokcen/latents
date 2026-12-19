@@ -20,6 +20,10 @@ from benchmarks._common.provenance import (
     collect_source_provenance,
 )
 from benchmarks._common.validation import validate_positive_integer
+from benchmarks.gfa.performance._runtime import (
+    CUDA_MATMUL_PRECISION,
+    torch_timing_settings,
+)
 from benchmarks.gfa.performance.design import ExecutionCase
 from benchmarks.gfa.performance.iteration import (
     bind_numerical_iteration,
@@ -40,7 +44,6 @@ _SIGNAL_TO_NOISE_RATIO = 1.0
 _SIMULATION_SEED = 31
 _INITIALIZATION_SEED = 7
 _PREPARATION_THREADS = 1
-_CUDA_MATMUL_PRECISION = "ieee"
 
 logger = logging.getLogger(__name__)
 
@@ -101,9 +104,6 @@ def run_execution_comparison(
         msg = "n_blocks must be at least two."
         raise ValueError(msg)
     uses_cuda = any(case.device == "cuda" for case in cases)
-    if uses_cuda and not torch.cuda.is_available():
-        msg = "The execution comparison requests CUDA but no device is available."
-        raise RuntimeError(msg)
     uses_compilation = any(case.mode == "compiled" for case in cases)
 
     created_at = datetime.now(UTC).isoformat()
@@ -112,16 +112,9 @@ def run_execution_comparison(
         cases_by_workload[case.workload].append(case)
     private_variance_fraction = CAVI().minimum_private_variance_fraction
 
-    # Thread count and CUDA matrix multiplication precision are process-wide settings.
-    previous_threads = torch.get_num_threads()
-    previous_cuda_precision = (
-        torch.backends.cuda.matmul.fp32_precision if uses_cuda else None
-    )
     measurements = []
     parallel_info = {}
-    try:
-        if uses_cuda:
-            torch.backends.cuda.matmul.fp32_precision = _CUDA_MATMUL_PRECISION
+    with torch_timing_settings(uses_cuda=uses_cuda):
         for workload, workload_cases in cases_by_workload.items():
             # Keep input preparation consistent even when case thread counts differ.
             torch.set_num_threads(_PREPARATION_THREADS)
@@ -146,11 +139,6 @@ def run_execution_comparison(
                         n_blocks=n_blocks,
                     )
                 measurements.append(measurement)
-    finally:
-        torch.set_num_threads(previous_threads)
-        if previous_cuda_precision is not None:
-            torch.backends.cuda.matmul.fp32_precision = previous_cuda_precision
-
     return {
         "created_at": created_at,
         "source": collect_source_provenance(),
@@ -170,7 +158,7 @@ def run_execution_comparison(
             "warmup_blocks": 1,
             "measured_blocks": n_blocks,
             "minimum_private_variance_fraction": private_variance_fraction,
-            "cuda_matmul_precision": _CUDA_MATMUL_PRECISION if uses_cuda else None,
+            "cuda_matmul_precision": CUDA_MATMUL_PRECISION if uses_cuda else None,
             "cuda_timing_synchronization": "block_boundaries" if uses_cuda else None,
             "compilation": (
                 {
