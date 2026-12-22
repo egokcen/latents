@@ -90,7 +90,7 @@ jobs:
         run: uv sync --locked --group doc
 
       - name: Build docs
-        run: uv run sphinx-build -W -b html docs/source docs/_build/html
+        run: uv run --no-sync sphinx-build -W -b html docs/source docs/_build/html
 
       - name: Upload docs artifact
         uses: actions/upload-artifact@v7

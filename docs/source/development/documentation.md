@@ -272,10 +272,18 @@ reader would otherwise have to reconstruct.
 
 ## Building and reviewing
 
-The documentation must build without warnings before a documentation change is merged:
+The `doc` dependency group requires Python 3.13 or later. With the group installed,
+build the documentation with warnings treated as errors:
 
 ```sh
 uv run sphinx-build -W -b html docs/source docs/_build/html
+```
+
+Use a temporary environment if your project environment uses an earlier Python version:
+
+```sh
+uv run --isolated --locked --python 3.13 --group doc \
+    sphinx-build -W -b html docs/source docs/_build/html
 ```
 
 When a change adds or revises external links, check them separately:

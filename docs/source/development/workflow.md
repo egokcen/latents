@@ -8,14 +8,15 @@ requiring manual activation.
 
 ## Set up the environment
 
-Development requires Python 3.11.5 or later and uv. Follow the
-[uv installation guide](https://docs.astral.sh/uv/getting-started/installation/) if uv
-is not already available, then clone and synchronize the repository:
+Latents and its tests require Python 3.11.5 or later. The documentation tools require
+Python 3.13 or later. For a complete development environment, install
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then clone and
+synchronize the repository with Python 3.13:
 
 ```sh
 git clone https://github.com/egokcen/latents.git
 cd latents
-uv sync --all-groups
+uv sync --python 3.13 --all-groups
 ```
 
 Run the fast tests to verify the environment:
@@ -32,15 +33,15 @@ Development dependencies are organized by purpose in
 | Group | Purpose |
 | --- | --- |
 | `dev` | Formatting, linting, and pre-commit hooks |
-| `test` | Tests and coverage reporting |
+| `test` | Tests and coverage reporting, with dependencies for the benchmark tests |
 | `doc` | Documentation builds and Gallery generation |
 | `benchmark` | Performance and scientific-recovery studies |
 
-Use `uv sync --all-groups` for a complete development environment. A narrower task can
-install only the groups it needs:
+For code and tests alone, install the `test` group. uv includes `dev` by default.
+This setup also works on Python 3.11 and 3.12.
 
 ```sh
-uv sync --group dev --group test
+uv sync --group test
 ```
 
 ## Validate a change
@@ -63,7 +64,7 @@ uv run ruff format
 # All configured pre-commit checks
 uv run pre-commit run --all-files
 
-# Documentation, with warnings treated as errors
+# Documentation with the doc group installed, with warnings treated as errors
 uv run sphinx-build -W -b html docs/source docs/_build/html
 
 # Source distribution and wheel
@@ -104,10 +105,10 @@ test suite on Python 3.11 through 3.14. To test one version locally, synchronize
 environment with that interpreter before running pytest:
 
 ```sh
-uv sync --python 3.11 --all-groups
+uv sync --python 3.11 --group test
 uv run pytest
 
-uv sync --python 3.14 --all-groups
+uv sync --python 3.14 --group test
 uv run pytest
 ```
 
