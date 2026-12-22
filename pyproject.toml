@@ -59,12 +59,13 @@ test = [
 ]
 doc = [
     "autodocsumm",
+    "docutils>=0.23.2",
     "myst-parser",
     "numpydoc",
     "pandas",  # Benchmark gallery scripts
     "pillow",
     "pydata-sphinx-theme",
-    "sphinx",
+    "sphinx>=9.2",
     "sphinx-autobuild",
     "sphinx-design",
     "sphinx-gallery",
@@ -75,6 +76,10 @@ benchmark = [
     "pandas",
     "psutil",
 ]
+
+[tool.uv.dependency-groups]
+# Sphinx 9.2 supports Docutils 0.23 and requires Python 3.13.
+doc = { requires-python = ">=3.13" }
 
 [tool.hatch.version]
 source = "vcs"

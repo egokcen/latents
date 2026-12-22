@@ -16,7 +16,7 @@ Latents is a Python library for latent variable modeling and dimensionality redu
 This project uses [uv](https://docs.astral.sh/uv/) for package management.
 
 ```sh
-# Install all dependencies (creates .venv automatically)
+# Install all dependencies, including documentation tools (Python 3.13+)
 uv sync --all-groups
 
 # Run all tests with coverage
@@ -50,7 +50,7 @@ uv build
 
 ```sh
 # Switch to a different Python version (re-syncs dependencies)
-uv sync --python 3.11 --all-groups
+uv sync --python 3.11 --group test
 uv run pytest
 
 uv sync --python 3.14 --all-groups
