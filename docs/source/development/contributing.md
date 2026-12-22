@@ -121,7 +121,8 @@ The release workflow automatically extracts your entry for GitHub Release notes.
 
 ### Prerequisites
 
-- Python 3.11.5 or higher
+- Python 3.11.5 or higher for Latents and tests
+- Python 3.13 or higher for documentation builds and `--all-groups`
 - [uv](https://docs.astral.sh/uv/) package manager
 
 To install uv, see the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
@@ -133,16 +134,17 @@ To install uv, see the [uv installation guide](https://docs.astral.sh/uv/getting
 git clone https://github.com/egokcen/latents.git
 cd latents
 
-# Install all dependencies (creates .venv automatically)
+# Install all dependencies, including documentation tools (Python 3.13+)
 uv sync --all-groups
 
 # Verify installation
 uv run pytest
 ```
 
-That's it! The `uv sync` command automatically creates a virtual environment in `.venv`
-and installs all dependencies. You don't need to manually activate the environment—just
-prefix commands with `uv run`.
+With no Python version pinned, uv selects a compatible interpreter for all groups.
+It creates `.venv` or replaces it if the current interpreter is incompatible.
+To keep a Python 3.11 or 3.12 environment, use `uv sync --group test` instead.
+The `dev` group is included by default.
 
 ### Dependency groups
 
@@ -157,7 +159,7 @@ Dependencies are organized into groups in
 To install only specific groups:
 
 ```sh
-uv sync --group dev --group test  # Skip doc dependencies
+uv sync --group test  # Includes the default development tools
 ```
 
 (code-checks-and-linting)=
@@ -306,7 +308,7 @@ To test on a specific Python version, re-sync the environment with that version:
 
 ```sh
 # Test on Python 3.11
-uv sync --python 3.11 --all-groups
+uv sync --python 3.11 --group test
 uv run pytest
 
 # Test on Python 3.14
@@ -336,10 +338,17 @@ itself. Required Sphinx extensions and core configurations are set in
 [conf.py](https://github.com/egokcen/latents/blob/main/docs/source/conf.py).
 Source files are written in reStructuredText (`*.rst`) or Markdown (`*.md`).
 
-To build the documentation:
+After `uv sync --all-groups`, build the documentation with warnings treated as errors.
 
 ```sh
 uv run sphinx-build -W -b html docs/source docs/_build/html
+```
+
+To build the documentation without changing your project environment, use a
+temporary environment. The `doc` group requires Python 3.13 or later.
+
+```sh
+uv run --isolated --group doc sphinx-build -W -b html docs/source docs/_build/html
 ```
 
 To check for broken links in the documentation:
