@@ -85,22 +85,10 @@ To add your contribution to the Latents project, create a
 [Pull Request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/getting-started/helping-others-review-your-changes).
 Check out our
 [pull request template](https://github.com/egokcen/latents/blob/main/.github/PULL_REQUEST_TEMPLATE.md).
-Keep pull requests and individual commits narrow in scope. Your pull request will need
-to be reviewed and approved before it can be merged with the main branch. Each pull
-request will also undergo several
-[automated status checks](https://github.com/egokcen/latents/tree/main/.github/workflows)
-(see [Code Checks and Linting](code-checks-and-linting) and
-[Documentation](documentation-section) below).
-
-### AI-assisted review
-
-External contributors receive automated code review from Claude on pull requests.
-The review covers code quality, potential bugs, performance, security, and test
-coverage. This provides fast initial feedback—a human maintainer will also review
-your PR.
-
-You can mention `@claude` in any issue or PR comment to ask questions or request
-assistance.
+Keep pull requests and individual commits narrow in scope. A maintainer reviews
+each pull request before merging it into `dev/numpy`. For pull requests targeting
+that branch, GitHub Actions runs the [code checks](code-checks-and-linting),
+test suite, and [documentation build](documentation-section).
 
 ### Changelog
 
