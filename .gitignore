@@ -1,25 +1,22 @@
 # Compilation
-__pycache__
-
-# Task runners and shell scripts
-*.sh
+__pycache__/
 
 # uv
 .python-version
 
 # Linting
-.ruff_cache
+.ruff_cache/
 
 # Testing
-.pytest_cache
+.pytest_cache/
 .coverage
 coverage.xml
 htmlcov/
 
 # Distribution / packaging
-build
-dist
-*.egg-info
+build/
+dist/
+*.egg-info/
 src/latents/_version.py
 
 # Notebooks
@@ -29,24 +26,26 @@ notebooks/
 *.safetensors
 
 # Sphinx documentation
-docs/_build
+docs/_build/
 docs/source/auto_examples/
 docs/source/auto_benchmarks/
 docs/source/sg_execution_times.rst
 
-# Virtual environments
+# Local environment configuration
 .env
-.venv
-env
-venv
+
+# Virtual environments
+.venv/
+env/
+venv/
 
 # Development environments
-.vscode
+.vscode/
 
-# Claude Code
+# Agent-local files
 .claude/settings.local.json
 audits/
 
-# Benchmark working directory outputs (committed results live in docs)
+# Generated benchmark outputs
 benchmarks/results/
 benchmarks/logs/
