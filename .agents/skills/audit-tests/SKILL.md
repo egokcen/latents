@@ -12,7 +12,7 @@ the task.
 Before auditing:
 
 1. Read the testing policy in
-   [`docs/source/development/contributing.md`](../../../docs/source/development/contributing.md#testing).
+   [`docs/source/development/testing.md`](../../../docs/source/development/testing.md).
 2. Read [audit-procedure.md](references/audit-procedure.md) for the check registry,
    scientific-testing heuristics, and response format.
 
