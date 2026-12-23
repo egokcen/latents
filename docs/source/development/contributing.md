@@ -1,109 +1,68 @@
-# Contributing to Latents
+# Contributing
 
-Thank you for contributing to Latents! Your time and effort are deeply
-appreciated!
-
-## Code of conduct
-
-Everyone participating in this project is expected to uphold the
+Latents welcomes contributions to its NumPy implementation on `dev/numpy`.
+You can report a problem, improve an example, add a test, or propose a new
+method. Everyone participating in the project is expected to follow the
 [Latents Code of Conduct](https://github.com/egokcen/latents/blob/main/CODE_OF_CONDUCT.md).
-Please read it before getting started.
 
-## New contributors
+## Report a problem or propose a change
 
-See the {doc}`Development workflow <workflow>` for environment setup, local checks,
-and instructions for submitting changes to the NumPy branch.
+Search the [existing issues](https://github.com/egokcen/latents/issues) first.
+If you [open an issue](https://github.com/egokcen/latents/issues/new/choose),
+choose the closest template and mention `dev/numpy`.
 
-If you haven't already, we strongly recommend checking out the
-[user guide](../user_guide/index) for a conceptual overview of the project, including
-its goals, design philosophy, and core methods.
+- **Bug reports.** Describe what you expected and what happened. Include a
+  small example that reproduces the problem and the version or commit you used.
+  For a numerical problem, include the input shapes and random seed if relevant.
+- **Documentation feedback.** Link to the page or name the Python object.
+  Explain what you were trying to do and where you got stuck.
+- **New methods and substantial changes.** Discuss the scientific goal,
+  proposed interface, and how to check the results before implementing the
+  full change. The [user guide](../user_guide/index.md) and
+  [package architecture](architecture.md) describe the existing methods
+  and shared components.
 
-New to collaborating and contributing with Git and GitHub? The
-[GitHub Docs](https://docs.github.com/en) provide many
-resources for getting acquainted with these tools. Here are a few entry points:
+## Prepare a pull request
 
-- [Set up Git](https://docs.github.com/en/get-started/git-basics/set-up-git)
-- [GitHub flow](https://docs.github.com/en/get-started/using-github/github-flow)
-- [Collaborating with pull requests](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests)
+Follow the [development workflow](workflow.md) to set up a local environment,
+run checks, and open a pull request (PR) against `dev/numpy`. Keep each PR
+focused on one change that a maintainer can review on its own. Use the
+repository's PR template to explain the motivation, link related issues, and
+summarize what you checked. Identify any work you plan to submit separately.
 
-(types-of-contributions)=
-## Types of contributions
+Choose evidence that helps a reviewer evaluate the change.
 
-There are many ways to meaningfully contribute to the Latents project. The types of
-contributions we welcome include, but are not limited to, the following.
+- For a bug fix, add a test that reproduces the failure before the fix.
+- For a numerical change, explain how you established the expected result.
+  For example, compare an inference update with a hand calculation on a small
+  dataset. See [testing and scientific validation](testing.md).
+- For a performance claim, describe the comparison and the conditions under
+  which you measured it. See [benchmarks](benchmarks.md).
+- For changes to public behavior, update the affected docstrings, reference
+  pages, and examples. Follow the [documentation guide](documentation.md)
+  to build and inspect the result.
 
-### Bug reports and fixes
+## Review
 
-Simply creating an Issue to point out a bug helps improve this project. If you already
-have an idea on how to fix the bug, consider submitting a Pull Request - we might ask
-you to submit one ourselves!
+A maintainer reviews the proposed behavior, the evidence for it, and how the
+change fits the NumPy implementation. For example, when adding a method,
+look for existing data containers and validation helpers you can reuse.
+Explain any differences in behavior that the method requires.
 
-### Feature or method requests and enhancements
+GitHub Actions runs code checks, the test suite, and the documentation build
+for PRs targeting `dev/numpy`. Address review comments and check failures
+before merging. When you push revisions, summarize what changed and flag
+any questions that still need discussion.
 
-Enhancements can include API improvements, runtime improvements, or better support for
-pre- and post-processing of data and model fits. At a larger scale, we might consider
-additional statistical methods if they fit within the scope of this project.
+## Changelog
 
-### Documentation improvements
+Record user-facing changes in `CHANGELOG.md` under `[Unreleased]`. On
+`dev/numpy`, this section tracks changes available from the branch. It
+does not imply a scheduled package release.
 
-We strive to keep documentation comprehensive, clear, and correct. Reports of missing,
-unclear, or incorrect documentation (including simple typos), and suggestions for
-improvement are all welcome. See the {doc}`documentation guide <documentation>`
-for help with docstrings, reference pages, gallery examples, and inline comments.
-
-### API and usage tutorials
-
-We welcome suggested improvements to the existing
-[examples](../auto_examples/index).
-Other cool usage examples, or tutorials on the statistical methods themselves are also
-valuable contributions.
-
-### Unit and integration tests
-
-Add or update tests for bug fixes and changes in behavior. Contributions that
-close gaps in existing coverage are also welcome. See
-{doc}`Testing and scientific validation <testing>` for test selection,
-numerical assertions, and examples of scientific checks.
-
-### Benchmarks
-
-Benchmarks can include runtime or statistical performance. For example, how well
-does each method in Latents recover ground truth parameters as a function of number
-of training samples?
-
-See {doc}`benchmarks` for architecture details, how to run benchmarks, and how to
-extend them for new methods.
-
-## How to contribute
-
-### Issues
-
-We use [Issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue)
-to track work that needs to be done. When you open an issue, consider using an
-[Issue Template](https://github.com/egokcen/latents/tree/main/.github/ISSUE_TEMPLATE).
-We have Issue Templates for each of the [contribution types](types-of-contributions)
-above.
-
-### Pull requests
-
-To add your contribution to the Latents project, create a
-[Pull Request](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/getting-started/helping-others-review-your-changes).
-Check out our
-[pull request template](https://github.com/egokcen/latents/blob/main/.github/PULL_REQUEST_TEMPLATE.md).
-Keep pull requests and individual commits narrow in scope. A maintainer reviews
-each pull request before merging it into `dev/numpy`. For pull requests targeting
-that branch, GitHub Actions runs the {ref}`code checks <code-checks-and-linting>`,
-test suite, and {ref}`documentation build <documentation-build>`.
-
-### Changelog
-
-We maintain a [CHANGELOG.md](https://github.com/egokcen/latents/blob/main/CHANGELOG.md) following
-[Keep a Changelog](https://keepachangelog.com/) conventions. For user-facing changes,
-add an entry under the `[Unreleased]` section:
-
-- **Added** — new features
-- **Changed** — changes to existing functionality
-- **Deprecated** — soon-to-be removed features
-- **Removed** — removed features
-- **Fixed** — bug fixes
-- **Security** — vulnerability fixes
+Use the appropriate [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+category (`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, or `Security`).
+Describe the effect on users and any action they need to take. For example,
+if a default changes, give the old and new values and explain how to retain
+the previous behavior. Changes confined to tests, internal refactoring, or
+contributor instructions usually need no entry.

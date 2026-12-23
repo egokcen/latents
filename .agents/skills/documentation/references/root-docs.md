@@ -2,9 +2,9 @@
 
 Conventions for root-level markdown files (`README.md`, `CHANGELOG.md`, etc.).
 
-**Note**: `CONTRIBUTING.md` at the repo root is a redirect stub pointing to the full
-contributing guide in `docs/source/development/contributing.md`. Then Sphinx docs are
-the source of truth for contributor documentation.
+Keep `CONTRIBUTING.md` at the repository root brief. Its relative links should
+lead to the contributing guide and development workflow on the same branch.
+The developer guide in `docs/source/development/` is the source of truth.
 
 ## Code Examples
 
@@ -61,11 +61,11 @@ Terms and commands should be consistent across all root docs.
 
 ### Commands
 
-If the contributing guide documents a command one way, `README.md` should use the same form:
+Check development commands in `README.md` against the development workflow.
 
 | Document | Command |
 |----------|---------|
-| contributing.md | `uv run pre-commit run --all-files` |
+| workflow.md | `uv run pre-commit run --all-files` |
 | README.md | `uv run pre-commit run --all-files` (same) |
 
 ### Project Metadata
@@ -95,17 +95,12 @@ The README should include these sections (in rough order):
 | Contributing | Recommended | Link to CONTRIBUTING.md |
 | License | Yes | License type and link |
 
-## Contributing Guide Structure
+## Contributor guidance
 
-The contributing guide (`docs/source/development/contributing.md`) should include:
-
-| Section | Contents |
-|---------|----------|
-| Development setup | How to clone, install deps, run tests |
-| Code style | Linting, formatting, conventions |
-| Testing | How to run tests, add new tests |
-| Documentation | How to build docs, docstring style |
-| Pull requests | PR process, commit conventions |
+Check that the [contributing guide](../../../../docs/source/development/contributing.md)
+covers issues, pull requests, review, and changelog expectations. Follow its
+links to the development workflow, testing guide, and documentation guide
+when checking the corresponding conventions.
 
 ## CHANGELOG Format
 
