@@ -139,7 +139,7 @@ FA is non-Bayesian single-group factor analysis:
 ```python
 class FAModel:
     latents_prior: LatentsPriorStatic
-    obs_params: ObsParamsPoint      # Point estimates, not posterior
+    obs_params: ObsParamsPoint  # Point estimates, not posterior
     latents_posterior: LatentsPosteriorStatic
 ```
 

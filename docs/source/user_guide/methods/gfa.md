@@ -79,6 +79,7 @@ num_dim, sig_dims, var_exp, dim_types = model.obs_posterior.compute_dimensionali
 
 # Visualize
 from latents.plotting import plot_dimensionalities, plot_var_exp
+
 plot_dimensionalities(num_dim, dim_types, group_names=["A", "B", "C"])
 plot_var_exp(var_exp, dim_types, group_names=["A", "B", "C"])
 ```

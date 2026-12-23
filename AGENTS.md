@@ -115,7 +115,7 @@ from latents.callbacks import ProgressCallback
 
 # Configure fitting parameters (frozen dataclass)
 config = GFAFitConfig(
-    x_dim_init=10,   # Initial latent dimensionality
+    x_dim_init=10,  # Initial latent dimensionality
 )
 
 # Instantiate and fit (automatically initializes if needed)
@@ -123,12 +123,12 @@ model = GFAModel(config=config)
 model.fit(Y, callbacks=[ProgressCallback()])  # Optional progress bar
 
 # Access results
-model.obs_posterior         # Observation model posterior
-model.latents_posterior     # Latent variable posterior
-model.tracker               # Lower bound and runtime per iteration
-model.tracker.plot_lb()     # Plot convergence
-model.flags                 # Convergence status
-model.flags.display()       # Print status summary
+model.obs_posterior  # Observation model posterior
+model.latents_posterior  # Latent variable posterior
+model.tracker  # Lower bound and runtime per iteration
+model.tracker.plot_lb()  # Plot convergence
+model.flags  # Convergence status
+model.flags.display()  # Print status summary
 
 # Infer latents for new data
 X_new = model.infer_latents(Y_new)

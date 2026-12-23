@@ -31,10 +31,12 @@ from latents.observation import ObsParamsHyperPriorStructured
 
 # Sparsity pattern: rows are groups, columns are latent factors.
 # Finite values indicate a factor is present; np.inf indicates absence.
-sparsity_pattern = np.array([
-    [1, 1, np.inf],   # Group 0: factors 0, 1
-    [1, np.inf, 1],   # Group 1: factors 0, 2
-])
+sparsity_pattern = np.array(
+    [
+        [1, 1, np.inf],  # Group 0: factors 0, 1
+        [1, np.inf, 1],  # Group 1: factors 0, 2
+    ]
+)
 
 MAG = 100
 hyperprior = ObsParamsHyperPriorStructured(
