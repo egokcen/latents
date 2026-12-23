@@ -65,7 +65,6 @@ def fitted_model():
 # --- Tests ---
 
 
-@pytest.mark.fit
 class TestSaveLoad:
     """Tests for GFAModel.save() and GFAModel.load().
 
@@ -250,6 +249,7 @@ class TestSaveLoad:
         # Should have more iterations now
         assert len(loaded.tracker.lb) > n_iter_before
 
+    @pytest.mark.fit
     def test_clear_fit(self, fitted_model_copy):
         """clear_fit resets all fit state and supports chaining."""
         result = fitted_model_copy.clear_fit()
@@ -260,7 +260,6 @@ class TestSaveLoad:
         assert fitted_model_copy.flags is None
 
 
-@pytest.mark.fit
 class TestRecompute:
     """Tests for GFAModel.recompute_latents() and recompute_loadings().
 
@@ -268,6 +267,7 @@ class TestRecompute:
     Each test gets its own copy of the converged model to mutate freely.
     """
 
+    @pytest.mark.fit
     def test_recompute_latents(self, simulation_result, fitted_model_copy):
         """Test latent reconstruction.
 
@@ -296,6 +296,7 @@ class TestRecompute:
         with pytest.raises(ValueError, match="must be fitted"):
             model.recompute_latents(simulation_result.observations)
 
+    @pytest.mark.fit
     def test_recompute_loadings(self, simulation_result, fitted_model_copy):
         """Test loadings reconstruction.
 
@@ -329,6 +330,7 @@ class TestRecompute:
         with pytest.raises(ValueError, match="must be fitted"):
             model.recompute_loadings(simulation_result.observations)
 
+    @pytest.mark.fit
     def test_recompute_loadings_error_if_no_latents(
         self, simulation_result, fitted_model_copy
     ):
@@ -341,6 +343,7 @@ class TestRecompute:
         with pytest.raises(ValueError, match="Latents must be available"):
             model.recompute_loadings(simulation_result.observations)
 
+    @pytest.mark.fit
     def test_recompute_chaining(self, simulation_result, fitted_model_copy):
         """Test that recompute methods support method chaining."""
         model = fitted_model_copy
