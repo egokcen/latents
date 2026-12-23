@@ -193,6 +193,3 @@ Update `CHANGELOG.md` for user-facing changes. Add entries under `[Unreleased]` 
 - **Removed** — removed features
 - **Fixed** — bug fixes
 - **Security** — vulnerability fixes
-
-On release, the continuous delivery workflow extracts the version's section for GitHub
-Release notes.

@@ -115,8 +115,6 @@ add an entry under the `[Unreleased]` section:
 - **Fixed** — bug fixes
 - **Security** — vulnerability fixes
 
-The release workflow automatically extracts your entry for GitHub Release notes.
-
 ## Environment setup
 
 ### Prerequisites

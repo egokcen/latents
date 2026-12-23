@@ -8,7 +8,6 @@ on:
     # Include PRs retargeted to this branch after a prerequisite merges.
     types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
