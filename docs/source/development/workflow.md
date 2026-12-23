@@ -69,7 +69,8 @@ uv run pre-commit run --all-files
 ### Validate the change
 
 Start with a focused test while developing. Before submitting code for review,
-run the full suite with coverage.
+run the full suite with coverage. See {doc}`Testing and scientific validation <testing>`
+for guidance on selecting tests and checking numerical results.
 
 ```sh
 uv run pytest tests/test_gfa/test_config.py

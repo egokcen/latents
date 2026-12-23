@@ -28,7 +28,7 @@ uv run pytest tests/test_gfa/test_inference.py
 # Run a specific test
 uv run pytest tests/test_gfa/test_inference.py::test_fit
 
-# Fast tests only (skip model fitting)
+# Fast tests only (includes inexpensive, bounded fits)
 uv run pytest -m "not fit"
 
 # Run linting (pre-commit hooks)
@@ -146,10 +146,13 @@ See the `examples/gfa/` directory for complete examples with simulation, fitting
 - Ruff for linting and formatting (configured in pyproject.toml)
 - NumPy docstring convention
 - Type hints with `from __future__ import annotations`
-- Test directory mirrors `src/latents/`; `@pytest.mark.fit` separates slow fitting tests
+- Mirror `src/latents/` in tests. Use `@pytest.mark.fit` for convergence-oriented
+  or materially expensive fits, including those performed by fixtures.
 - Array shape comments on complex operations
 
-See the [contributing guide](docs/source/development/contributing.md) for full style and testing conventions.
+See the [contributing guide](docs/source/development/contributing.md) for style
+conventions and [testing and scientific validation](docs/source/development/testing.md)
+for test design.
 
 ## Git and GitHub
 

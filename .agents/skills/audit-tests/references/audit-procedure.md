@@ -69,7 +69,7 @@ tests are acceptable when they inspect the relevant Matplotlib objects or state.
 | `TST-ISO-001` | High | Shared mutable fixtures, global state, or test ordering can change outcomes |
 | `TST-ISO-002` | Medium | A test relies unnecessarily on the working directory, wall-clock timing, or files outside pytest temporary paths |
 | `TST-ERR-001` | Medium | A material documented error or warning path is untested |
-| `TST-PERF-001` | Medium | A test or fixture fits a model to convergence without the `fit` marker |
+| `TST-PERF-001` | Medium | A test relies on a converged or materially expensive fit, directly or through a fixture, without the `fit` marker |
 | `TST-STR-001` | Low | Repetition or control flow materially obscures which cases ran or allows zero assertions |
 
 Do not require `match` on every `pytest.raises` call. Require it when message text is part

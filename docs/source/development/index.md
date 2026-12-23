@@ -9,6 +9,7 @@ Information for contributors and developers.
 
 contributing
 workflow
+testing
 architecture
 benchmarks
 changelog
