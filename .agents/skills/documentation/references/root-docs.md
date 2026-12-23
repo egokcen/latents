@@ -41,17 +41,15 @@ Shell commands should use the project's tooling:
 
 ### Output Examples
 
-When showing command output, use a separate unfenced block or include it in the same block with clear separation:
+Show representative output in a separate fenced block.
 
 ````markdown
 ```bash
-uv run pytest tests/test_gfa/test_inference.py -v
+uv run pytest tests/test_gfa/test_config.py::TestGFAFitConfig::test_defaults -v
 ```
 
-Output:
-```
-tests/test_gfa/test_inference.py::test_fit PASSED
-tests/test_gfa/test_inference.py::test_infer_latents PASSED
+```text
+tests/test_gfa/test_config.py::TestGFAFitConfig::test_defaults PASSED
 ```
 ````
 

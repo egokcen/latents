@@ -9,7 +9,9 @@ Canonical terms and their usage across the Latents documentation.
 | Latents | latents, LATENTS | The project's name is capitalized; the technical term can be lowercase in prose |
 | GFA | gfa, Gfa | Uppercase acronym |
 | mDLAG | MDLAG, mdlag | Mixed case as shown |
-| Group Factor Analysis | group factor analysis | Title case for full name |
+
+Use sentence case in headings, as in “Group factor analysis (GFA)”.
+Existing NumPy docstrings also use “Group Factor Analysis” in prose.
 
 ## Technical Terms
 
@@ -32,25 +34,18 @@ These appear frequently in docstrings and examples:
 |----------|---------|------------|
 | `x_dim` | Latent dimensionality | int |
 | `y_dim` | Observed dimensionality summed across groups | int |
-| `y_dims` | Observed dimensionalities per group | list of int |
+| `y_dims` | Observed dimensionalities per group | Integer array of shape `(n_groups,)` |
 | `n_groups` | Number of observation groups | int |
 | `n_samples` | Number of samples | int |
-| `Y` | Observation data | ObsStatic or ndarray |
+| `Y` | Static observations | `ObsStatic` with `Y.data` of shape `(y_dim, n_samples)` |
 | `X` | Latent variables | ndarray of shape (x_dim, n_samples) |
 | `C` | Loading matrix | ndarray of shape (y_dim, x_dim) |
 
 ## Code Object References
 
-When referencing code objects in documentation:
-
-| Object Type | How to Reference | Example |
-|-------------|------------------|---------|
-| Class | `:class:` role | `:class:`GFAModel`` |
-| Method | `:meth:` role | `:meth:`GFAModel.fit`` |
-| Function | `:func:` with full path | `:func:`~latents.gfa.inference.fit`` |
-| Module | `:mod:` with full path | `:mod:`~latents.callbacks`` |
-| Parameter | backticks | `` `x_dim` `` |
-| Attribute | backticks | `` `model.obs_posterior` `` |
+Use the [documentation guide](../../../../docs/source/development/documentation.md#pages-and-links)
+for Sphinx roles. In prose, put parameters such as `x_dim` and attributes
+such as `model.obs_posterior` in backticks.
 
 ## Abbreviations
 
