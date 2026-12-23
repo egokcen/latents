@@ -10,7 +10,7 @@ Latents requires Python 3.11.5 or higher.
 pip install latents
 ```
 
-For development setup, see the {doc}`Contributing guide </development/contributing>`.
+For development setup, see the {doc}`Development workflow </development/workflow>`.
 
 ## Quickstart
 

@@ -11,6 +11,9 @@ Please read it before getting started.
 
 ## New contributors
 
+See the {doc}`Development workflow <workflow>` for environment setup, local checks,
+and instructions for submitting changes to the NumPy branch.
+
 If you haven't already, we strongly recommend checking out the
 [user guide](../user_guide/index) for a conceptual overview of the project, including
 its goals, design philosophy, and core methods.
@@ -87,7 +90,7 @@ Check out our
 [pull request template](https://github.com/egokcen/latents/blob/main/.github/PULL_REQUEST_TEMPLATE.md).
 Keep pull requests and individual commits narrow in scope. A maintainer reviews
 each pull request before merging it into `dev/numpy`. For pull requests targeting
-that branch, GitHub Actions runs the [code checks](code-checks-and-linting),
+that branch, GitHub Actions runs the {ref}`code checks <code-checks-and-linting>`,
 test suite, and [documentation build](documentation-section).
 
 ### Changelog
@@ -102,95 +105,6 @@ add an entry under the `[Unreleased]` section:
 - **Removed** — removed features
 - **Fixed** — bug fixes
 - **Security** — vulnerability fixes
-
-## Environment setup
-
-### Prerequisites
-
-- Python 3.11.5 or higher for Latents and tests
-- Python 3.13 or higher for documentation builds and `--all-groups`
-- [uv](https://docs.astral.sh/uv/) package manager
-
-To install uv, see the [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/).
-
-### Quickstart
-
-```sh
-# Clone the repository
-git clone https://github.com/egokcen/latents.git
-cd latents
-
-# Install all dependencies, including documentation tools (Python 3.13+)
-uv sync --all-groups
-
-# Verify installation
-uv run pytest
-```
-
-With no Python version pinned, uv selects a compatible interpreter for all groups.
-It creates `.venv` or replaces it if the current interpreter is incompatible.
-To keep a Python 3.11 or 3.12 environment, use `uv sync --group test` instead.
-The `dev` group is included by default.
-
-### Dependency groups
-
-Dependencies are organized into groups in
-[pyproject.toml](https://github.com/egokcen/latents/blob/main/pyproject.toml):
-
-- **dev**: Development tools (pre-commit, ruff)
-- **test**: Testing tools (pytest, pytest-cov, coverage)
-- **doc**: Documentation tools (sphinx, pydata-sphinx-theme, etc.)
-- **benchmark**: Benchmarking tools (joblib, pandas, etc.)
-
-To install only specific groups:
-
-```sh
-uv sync --group test  # Includes the default development tools
-```
-
-(code-checks-and-linting)=
-## Code checks and linting
-
-### pre-commit
-
-We use [pre-commit](https://pre-commit.com/) for code checks and linting.
-You can find the current set of pre-commit hooks in
-[.pre-commit-config.yaml](https://github.com/egokcen/latents/blob/main/.pre-commit-config.yaml).
-To install the git hook scripts in your cloned repository, run
-
-```sh
-uv run pre-commit install
-```
-
-pre-commit will now run automatically on `git commit`. Because pre-commit needs
-access to the tools installed in the virtual environment, use `uv run` when committing:
-
-```sh
-uv run git commit -m "your commit message"
-```
-
-You can also run pre-commit manually on all files:
-
-```sh
-uv run pre-commit run --all-files
-```
-
-### Ruff
-
-Under the hood, we've configured pre-commit to use
-[Ruff](https://docs.astral.sh/ruff/) for linting and formatting. See the
-[pyproject.toml](https://github.com/egokcen/latents/blob/main/pyproject.toml)
-for the current ruleset. We highly recommend
-configuring your development environment to automatically employ Ruff with these
-rules (see, for example, the
-[VS Code Ruff extension](https://marketplace.visualstudio.com/items?itemName=charliermarsh.ruff)).
-
-You can also run Ruff linting and formatting explicitly via the command line:
-
-```sh
-uv run ruff check        # Run the linter
-uv run ruff format       # Run the formatter
-```
 
 ## Testing
 
@@ -288,24 +202,6 @@ fail when the behavior it protects regresses.
 Automated coverage is evidence, not a target by itself. Use the coverage report to find
 untested behavior, then judge gaps by their likelihood and impact.
 
-### Testing on multiple Python versions
-
-To test on a specific Python version, re-sync the environment with that version:
-
-```sh
-# Test on Python 3.11
-uv sync --python 3.11 --group test
-uv run pytest
-
-# Test on Python 3.14
-uv sync --python 3.14 --all-groups
-uv run pytest
-```
-
-uv will automatically download and manage Python versions as needed. See the
-[uv Python version documentation](https://docs.astral.sh/uv/concepts/python-versions/)
-for more details.
-
 (documentation-section)=
 ## Documentation
 
@@ -357,24 +253,6 @@ uv run sphinx-autobuild docs/source docs/_build/html
 ```
 
 ## Style guides
-
-### Git commit messages
-
-We follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
-
-- Use commit types: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`, `deps:`, `perf:`, `ci:`
-- Use the present tense ("Add parameter" not "Added parameter")
-- Use the imperative mood ("Infer latent..." not "Infers latent...")
-- Limit the first line to 72 characters or less
-- Reference issues and pull requests liberally after the first line
-
-Examples:
-```text
-feat: add cross-validation support to GFA
-fix: correct posterior covariance calculation
-docs: update installation instructions for uv
-chore: update pre-commit hooks
-```
 
 ### Python code
 

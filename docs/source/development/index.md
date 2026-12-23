@@ -8,6 +8,7 @@ Information for contributors and developers.
 :maxdepth: 1
 
 contributing
+workflow
 architecture
 benchmarks
 changelog
