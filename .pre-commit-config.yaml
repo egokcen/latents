@@ -20,15 +20,13 @@ repos:
         args: [--pytest-test-first]
       - id: trailing-whitespace
 
-  # Python linting and formatting
+  # Python linting and formatting, including Python examples in Markdown
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.10
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: ['--fix']
-        types_or: [python, pyi, jupyter]
       - id: ruff-format
-        types_or: [python, pyi, jupyter]
 
   # GitHub workflow validation
   - repo: https://github.com/python-jsonschema/check-jsonschema
