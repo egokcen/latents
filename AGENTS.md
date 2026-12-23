@@ -150,8 +150,9 @@ See the `examples/gfa/` directory for complete examples with simulation, fitting
   or materially expensive fits, including those performed by fixtures.
 - Array shape comments on complex operations
 
-See the [contributing guide](docs/source/development/contributing.md) for style
-conventions and [testing and scientific validation](docs/source/development/testing.md)
+See the [development workflow](docs/source/development/workflow.md) for code checks,
+the [documentation guide](docs/source/development/documentation.md) for docstrings
+and comments, and [testing and scientific validation](docs/source/development/testing.md)
 for test design.
 
 ## Git and GitHub

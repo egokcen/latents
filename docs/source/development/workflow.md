@@ -78,8 +78,9 @@ uv run pytest
 ```
 
 Build the documentation when you change public interfaces, docstrings, examples,
-or documentation pages. With the `doc` group installed, run Sphinx with warnings
-treated as errors.
+or documentation pages. See the {doc}`documentation guide <documentation>` for
+writing conventions and local previews. With the `doc` group installed, run
+Sphinx with warnings treated as errors.
 
 ```sh
 uv run sphinx-build -W -b html docs/source docs/_build/html

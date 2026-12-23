@@ -2,7 +2,8 @@
 
 Conventions for inline comments in source code (`src/**/*.py`).
 
-See the [contributing guide](../../../../docs/source/development/contributing.md#style-guides) for general code style.
+See the [documentation guide](../../../../docs/source/development/documentation.md#inline-comments-and-array-shapes)
+for guidance on comments and array shapes.
 
 ## Shape Comments
 

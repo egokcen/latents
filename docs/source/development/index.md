@@ -10,6 +10,7 @@ Information for contributors and developers.
 contributing
 workflow
 testing
+documentation
 architecture
 benchmarks
 changelog

@@ -1,6 +1,6 @@
 # Docstring conventions
 
-Use the [contributing guide](../../../../docs/source/development/contributing.md#docstrings)
+Use the [documentation guide](../../../../docs/source/development/documentation.md#docstrings)
 as the canonical style policy. Use this reference for audit judgment that is specific to
 Python docstrings.
 

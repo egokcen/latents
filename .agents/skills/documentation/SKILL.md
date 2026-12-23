@@ -6,7 +6,7 @@ description: Write, revise, review, or audit Latents documentation, including Py
 # Documentation
 
 Use the contributor-facing policies in
-[`docs/source/development/contributing.md`](../../../docs/source/development/contributing.md)
+[`docs/source/development/documentation.md`](../../../docs/source/development/documentation.md)
 as the source of truth for project conventions.
 
 ## Select the scope
