@@ -289,7 +289,7 @@ across the documentation.
 Benchmarks record hardware and software versions in `system_info.json`. This
 context is important because runtime benchmarks are sensitive to CPU, memory,
 and library versions. See
-[benchmarks/gallery/data/system_info.json](https://github.com/egokcen/latents/blob/main/benchmarks/gallery/data/system_info.json)
+[benchmarks/gallery/data/system_info.json](https://github.com/egokcen/latents/blob/dev/numpy/benchmarks/gallery/data/system_info.json)
 for an example. This information is displayed at the bottom of each runtime benchmark
 gallery page.
 

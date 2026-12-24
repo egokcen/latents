@@ -82,9 +82,6 @@ sphinx_gallery_conf = {
 # HTML Theme (pydata-sphinx-theme)
 # =============================================================================
 html_theme = "pydata_sphinx_theme"
-html_js_files = [
-    "pypi-icon.js",
-]
 
 html_theme_options = {
     # Site-wide announcement banner
@@ -108,14 +105,8 @@ html_theme_options = {
     "icon_links": [
         {
             "name": "GitHub",
-            "url": "https://github.com/egokcen/latents",
+            "url": "https://github.com/egokcen/latents/tree/dev/numpy",
             "icon": "fa-brands fa-github",
-            "type": "fontawesome",
-        },
-        {
-            "name": "PyPI",
-            "url": "https://pypi.org/project/latents",
-            "icon": "fa-custom fa-pypi",
             "type": "fontawesome",
         },
     ],
@@ -132,7 +123,7 @@ html_theme_options = {
 html_context = {
     "github_user": "egokcen",
     "github_repo": "latents",
-    "github_version": "main",
+    "github_version": "dev/numpy",
     "doc_path": "docs/source",
     "default_mode": "dark",
 }
