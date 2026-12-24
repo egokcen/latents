@@ -124,14 +124,14 @@ adjacent observation columns in each group.
 The [documentation](https://latents.readthedocs.io) provides several paths into the
 library:
 
-- [User guide](https://latents.readthedocs.io/en/latest/user_guide/index.html): begin
+- [User guide](https://latents.readthedocs.io/latest/user_guide/index.html): begin
   with a first fit, then learn the modeling assumptions and interpretation.
-- [Examples](https://latents.readthedocs.io/en/latest/auto_examples/index.html): follow
+- [Examples](https://latents.readthedocs.io/latest/auto_examples/index.html): follow
   complete workflows for simulation, fitting, posterior uncertainty, and reproducible
   research.
-- [API reference](https://latents.readthedocs.io/en/latest/reference/index.html): look
+- [API reference](https://latents.readthedocs.io/latest/reference/index.html): look
   up public classes, functions, arguments, and returned values.
-- [Developer guide](https://latents.readthedocs.io/en/latest/development/index.html):
+- [Developer guide](https://latents.readthedocs.io/latest/development/index.html):
   contribute to or extend the library.
 
 ## Contributing
