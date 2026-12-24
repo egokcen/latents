@@ -2,6 +2,12 @@
 
 # Delayed latents across multiple groups (mDLAG)
 
+:::{note}
+This page describes the mathematical model. The NumPy branch provides
+only placeholder interfaces in `latents.mdlag`. Fitting and inference
+are unavailable.
+:::
+
 Delayed latents across multiple groups (mDLAG) is a Bayesian dimensionality
 reduction method for multi-group time series data. It addresses two challenges:
 
@@ -12,11 +18,6 @@ reduction method for multi-group time series data. It addresses two challenges:
   - The direction of signal flow across groups
   - How signals evolve over time and across trials (samples)
 
-:::{note}
-mDLAG is under active development. The current implementation provides stubs
-for the planned API.
-:::
-
 ## Model specification
 
 **Observation model.** For group $m$ at time $t$ on trial $n$:
@@ -25,12 +26,13 @@ $$\mathbf{y}^{(m)}_{n,t} = \mathbf{C}^{(m)} \mathbf{x}^{(m)}_{n,t} + \mathbf{d}^
 
 where $\boldsymbol{\epsilon}^{(m)} \sim \mathcal{N}(\mathbf{0}, \text{diag}(\boldsymbol{\phi}^{(m)})^{-1})$.
 
-This is the same linear-Gaussian structure as GFA, but now indexed by time $t$
-and trial (sample) $n$. The latents $\mathbf{x}^{(m)}_{n,t}$ are coupled across groups
-at each time point.
+The observation model has the same linear-Gaussian structure as
+{doc}`group factor analysis (GFA) <gfa>`, with additional indices for time
+$t$ and trial $n$. The latents $\mathbf{x}^{(m)}_{n,t}$ are coupled across
+groups at each time point.
 
-**State model.** Unlike GFA's i.i.d. prior, mDLAG places a Gaussian process
-prior over latents to capture smooth temporal dynamics:
+**State model.** GFA assumes independent samples. In mDLAG, a Gaussian
+process prior captures smooth temporal changes in each latent variable.
 
 $$\mathbf{x}_{n,j,:} \sim \mathcal{GP}(0, K_j)$$
 
@@ -54,9 +56,8 @@ convention, group 1 is the reference ($D_j^{(1)} = 0$ for all latents).
 
 ## Automatic relevance determination
 
-Like GFA, mDLAG uses ARD priors to automatically determine:
-- The total number of latent dimensions
-- Which groups each latent involves
+Like GFA, mDLAG uses automatic relevance determination (ARD) priors to
+estimate the number of latent dimensions and which groups each involves.
 
 See {doc}`gfa` for details on how ARD enables automatic dimensionality selection.
 

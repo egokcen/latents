@@ -2,8 +2,8 @@
 
 # Conceptual foundations
 
-These pages describe the mathematical, architectural, and practical concepts
-shared across all methods in Latents.
+These pages describe the mathematical ideas behind Latents, how they
+shape the library, and how to reproduce simulations and fits.
 
 ```{toctree}
 :maxdepth: 1

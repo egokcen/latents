@@ -2,12 +2,13 @@
 
 # User guide
 
-Shared mathematical foundations, design philosophy, and method-specific
-details — model specifications, inference, and how to interpret results.
+The user guide introduces the mathematical foundations of Latents and
+explains how they inform the design of the library. The method guides
+describe each model's assumptions, how inference works, and how to
+interpret the results.
 
-:::{note}
-Latents currently implements **GFA** (complete) and **mDLAG** (under development).
-:::
+See the {doc}`methods overview <methods/index>` to compare models and
+check which ones you can use on the NumPy branch.
 
 ```{toctree}
 :maxdepth: 1

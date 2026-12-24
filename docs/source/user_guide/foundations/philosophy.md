@@ -8,8 +8,10 @@ conceptual framework and how it shapes the package design.
 
 ## The probabilistic hierarchy
 
-Every method in Latents is a probabilistic generative model with a hierarchical
-structure:
+The diagram illustrates a Bayesian generative model. It shows two possible
+state priors from the {doc}`method family <../methods/index>`. Group factor
+analysis (GFA) uses the static prior. The Gaussian process (GP) prior
+illustrates how the same framework can describe time series.
 
 ::::{div} mermaid-md
 ```{mermaid}
@@ -58,9 +60,9 @@ $\phi$, and $\alpha$. Two levels of control are available:
 - **Homogeneous** — scalar hyperpriors broadcast to all groups/latents
 - **Structured** — per-group, per-latent control (enables sparsity constraints)
 
-**State hyperpriors** depend on the state model. Static methods have no state
-hyperpriors (the prior $\mathbf{X} \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$ is
-fixed). GP-based methods have kernel hyperpriors (timescale, variance).
+**State hyperpriors** depend on the state model. GFA uses a fixed standard
+normal prior for each sample. A GP model can place priors on kernel
+parameters such as timescale and variance.
 
 ### Priors
 
@@ -92,14 +94,15 @@ conditioned on observed data. They provide:
 
 ### Methods as compositions
 
-Each method composes a state prior and observation prior. This determines the
-method's behavior:
+Separating the state and observation models lets methods reuse components.
+For example, GFA and delayed latents across multiple groups (mDLAG) share
+a linear observation model with Bayesian priors on its parameters.
+Their state models differ. GFA assumes independent samples, while mDLAG
+models temporal dependence and delays between groups.
 
-- **GFA** = static latents + Bayesian observation parameters with ARD
-- **GPFA** = GP latents + point-estimate observation parameters
-- **mDLAG** = GP latents with delays + Bayesian observation parameters
-
-This composition pattern enables code reuse across methods.
+The two components can also differ in how their parameters are estimated.
+For example, Gaussian process factor analysis combines a GP prior over the
+latent variables with point estimates of the observation parameters.
 
 ### Explicit probabilistic levels
 

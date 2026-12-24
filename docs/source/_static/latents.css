@@ -54,17 +54,32 @@ html[data-theme="dark"] .hero-section {
   background-color: #000006;
 }
 
-/* Hero text container (left side) */
-.hero-section .sd-row {
-  margin: 0;
-  align-items: center;
+/* Remove Sphinx Design's outer grid spacing within the bounded hero. */
+.hero-section > .sd-container-fluid {
+  height: 100%;
+  margin-bottom: 0 !important;
+  padding: 0;
 }
 
-/* Constrain text to left portion, leave room for artwork */
+/* Hero text container (left side) */
+.hero-section .sd-row {
+  height: 100%;
+  margin: 0;
+  align-items: stretch;
+}
+
+.hero-section .sd-col {
+  margin-top: 0;
+}
+
+/* Keep text within its grid column so the artwork cannot cover it. */
 .hero-section .sd-col:first-child {
-  padding: 2rem 2rem 2rem 2rem;
-  max-width: 55%;  /* Prevent text from extending under artwork */
+  flex: 0 0 47%;
+  width: 47%;
+  max-width: 47%;
+  padding: 1rem 2rem;
   box-sizing: border-box;
+  justify-content: center;
 }
 
 /* Hero tagline (rubric) */
@@ -85,19 +100,29 @@ html[data-theme="dark"] .hero-section {
   margin-bottom: 0;
 }
 
-/* Hero artwork - positioned to fill right side */
+/* Crop the artwork within its grid column while matching the text height. */
 .hero-section .hero-image {
   position: absolute;
-  top: 0;
-  right: 0;
+  inset: 0;
   height: 100%;
-  width: auto;
-  border-radius: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0 !important;
+  background-color: transparent !important;
+  object-fit: cover;
+  object-position: right center;
+  border-radius: 0 !important;
 }
 
-/* Hide the grid-item container since image is absolutely positioned */
+/* Remove grid padding so the artwork meets the hero edges. */
 .hero-artwork {
-  display: contents;
+  flex: 0 0 53%;
+  width: 53%;
+  max-width: 53%;
+  position: relative;
+  padding: 0 !important;
+  overflow: hidden;
 }
 
 /* =============================================================================
@@ -135,6 +160,7 @@ html[data-theme="dark"] .hero-section {
   background-color: var(--pst-color-surface);
   border-radius: 12px;
   padding: 1.5rem 2rem;
+  margin-bottom: 1.5rem;
 }
 
 .nav-cards {
@@ -261,6 +287,8 @@ button.copybtn {
   }
 
   .hero-section .sd-col:first-child {
+    flex-basis: 100%;
+    width: 100%;
     max-width: 100%;
     padding: 1.5rem 1.25rem;
   }

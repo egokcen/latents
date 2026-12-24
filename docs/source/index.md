@@ -9,14 +9,15 @@
    :gutter: 3
 
    .. grid-item::
-      :columns: 12 12 7 7
+      :columns: 12 12 6 6
 
       .. rubric:: A Python library for latent variable modeling and dimensionality reduction
 
-      with an emphasis on linear, probabilistic methods.
+      Latents focuses on linear probabilistic methods, with implementations
+      that mirror the mathematical structure of each model.
 
    .. grid-item::
-      :columns: 12 12 5 5
+      :columns: 12 12 6 6
       :class: hero-artwork
 
       .. image:: _static/latents-hero.webp
@@ -35,23 +36,24 @@
 
    .. grid-item::
 
-      **Sample & fit**
+      **Simulate data**
 
-      Generative models with explicit distributions support both simulation and
-      inference.
-
-   .. grid-item::
-
-      **Structure follows theory**
-
-      Methods compose from core mathematical building blocks: state models, observation
-      models, and priors.
+      Generate synthetic datasets with known latent structure and control
+      the parameters that give rise to observations.
 
    .. grid-item::
 
-      **Canonical**
+      **Fit models**
 
-      Authoritative implementations — no more cobbling together research code.
+      Fit probabilistic models to simulated or observed data and monitor
+      convergence.
+
+   .. grid-item::
+
+      **Interpret results**
+
+      Examine factor loadings, latent variables, and explained variance to
+      understand the structure underlying your data.
 ```
 
 ```{eval-rst}
@@ -107,6 +109,10 @@
 
    </div>
 ```
+
+The `dev/numpy` branch supports continued development of NumPy methods and
+serves as a reference for future work. The primary development direction for
+Latents is PyTorch. No further NumPy package releases are currently planned.
 
 ```{toctree}
 :maxdepth: 2

@@ -26,7 +26,8 @@ to explain shared variance among observed dimensions.
 
 ## Automatic relevance determination
 
-GFA uses ARD priors to automatically select the number of latent dimensions.
+GFA uses automatic relevance determination (ARD) priors to estimate how
+many latent dimensions contribute to each group.
 Each loading column has a precision parameter $\alpha_j^{(m)}$ with a Gamma
 prior. During inference:
 
@@ -35,26 +36,27 @@ prior. During inference:
 - If latent $j$ is **not needed**: $\alpha_j^{(m)}$ grows large, shrinking
   the loading column toward zero
 
-This mechanism prunes unnecessary dimensions automatically. Initialize with
-more latent dimensions than expected (`x_dim_init`), and GFA will prune to
-the effective dimensionality.
+You can initialize the model with more latent dimensions than expected
+(`x_dim_init`). During fitting, GFA can prune dimensions that contribute
+little to any group.
 
 ## Inference
 
-GFA uses mean-field variational inference, maximizing the evidence lower bound
-(ELBO). Convergence is monitored via the ELBO, which is guaranteed to be
-non-decreasing.
+GFA uses mean-field variational inference to maximize the evidence lower
+bound (ELBO). The solver monitors changes in the ELBO to check convergence.
+The example below uses an {py:class}`~latents.data.ObsStatic` instance
+`Y`, such as the observations from the {doc}`quickstart </getting_started/index>`.
 
 ```python
-from latents.gfa import GFAModel, GFAFitConfig
 from latents.callbacks import ProgressCallback
+from latents.gfa import GFAFitConfig, GFAModel
 
-model = GFAModel(config=GFAFitConfig(x_dim_init=10))
+model = GFAModel(config=GFAFitConfig(x_dim_init=10, random_seed=0))
 model.fit(Y, callbacks=[ProgressCallback()])
 
 # Check convergence
 model.tracker.plot_lb()
-print(f"Effective dimensionality: {model.latents_posterior.x_dim}")
+print(f"Retained dimensions: {model.obs_posterior.x_dim}")
 ```
 
 See {ref}`sphx_glr_auto_examples_gfa_plot_2_fitting.py` for a complete example.
@@ -67,21 +69,26 @@ The fraction of shared variance explained by latent $j$ in group $m$ is:
 
 $$\nu_j^{(m)} = \frac{\langle\alpha_j^{(m)}\rangle^{-1}}{\sum_k \langle\alpha_k^{(m)}\rangle^{-1}}$$
 
-A latent is considered significant in a group if it explains at least
-some threshold of shared variance (e.g., $\nu_j^{(m)} \geq 0.02$), though this threshold
-depends on your use case.
+By default, a latent variable is significant in a group if it explains
+more than 2% of the group's shared variance and the group's signal-to-noise
+ratio exceeds 0.001. You can adjust both thresholds in `compute_dimensionalities`.
 
 ```python
-# Compute dimensionalities and variance explained
-num_dim, sig_dims, var_exp, dim_types = model.obs_posterior.compute_dimensionalities(
-    cutoff_shared_var=0.02,  # significance threshold
-)
+import matplotlib.pyplot as plt
 
-# Visualize
 from latents.plotting import plot_dimensionalities, plot_var_exp
 
-plot_dimensionalities(num_dim, dim_types, group_names=["A", "B", "C"])
-plot_var_exp(var_exp, dim_types, group_names=["A", "B", "C"])
+num_dim, sig_dims, var_exp, dim_types = model.obs_posterior.compute_dimensionalities(
+    cutoff_shared_var=0.02,
+    cutoff_snr=0.001,
+)
+
+plt.figure()
+plot_dimensionalities(num_dim, dim_types)
+
+plt.figure(figsize=(6, 3 * len(Y.dims)))
+plot_var_exp(var_exp, dim_types)
+plt.show()
 ```
 
 ### Leave-group-out prediction

@@ -89,8 +89,9 @@ html_js_files = [
 html_theme_options = {
     # Site-wide announcement banner
     "announcement": (
-        "⚠️ <strong>Early Development</strong> — Latents is not yet stable. "
-        "The API is subject to frequent change."
+        "<strong>NumPy development branch</strong> · "
+        "For the latest release, see the "
+        '<a href="https://latents.readthedocs.io/stable/">stable documentation</a>.'
     ),
     # Navigation bar (version switching handled by RTD flyout)
     "navbar_start": ["navbar-logo"],
