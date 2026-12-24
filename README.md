@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="#documentation">
+  <a href="https://latents.readthedocs.io/numpy/">
     <img src="docs/source/_static/latents-github-banner.svg" alt="Latents">
   </a>
 </h1>
@@ -9,6 +9,7 @@
 [![Python 3.11.5 or later](https://img.shields.io/badge/python-3.11.5%2B-blue.svg)](#installation)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![NumPy continuous integration](https://github.com/egokcen/latents/actions/workflows/ci.yml/badge.svg?branch=dev%2Fnumpy)](https://github.com/egokcen/latents/actions/workflows/ci.yml?query=branch%3Adev%2Fnumpy)
+[![NumPy documentation](https://app.readthedocs.org/projects/latents/badge/?version=numpy)](https://latents.readthedocs.io/numpy/)
 
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
@@ -45,10 +46,10 @@ python -m pip install "latents @ git+https://github.com/egokcen/latents.git@dev/
 ```
 
 For a specific revision, replace `dev/numpy` after the final `@` with the
-full Git commit hash. See [Getting started](docs/source/getting_started/index.md#installation)
-for how to record the revision and dependencies used in an analysis.
+full Git commit hash. See how to [record the revision and dependencies][record-version]
+used in an analysis.
 
-To work on Latents itself, follow the [development workflow](docs/source/development/workflow.md).
+To work on Latents itself, follow the [development workflow](https://latents.readthedocs.io/numpy/development/workflow.html).
 For the published release on the [Python Package Index (PyPI)](https://pypi.org/project/latents/),
 use `python -m pip install latents` and the [stable documentation](https://latents.readthedocs.io/stable/).
 
@@ -99,12 +100,22 @@ same order across groups. Set `dims` to the number of rows in each group.
 
 ## Documentation
 
-- Read the [GFA guide](docs/source/user_guide/methods/gfa.md) for the model
-  assumptions and interpretation.
-- Explore the [NumPy examples](examples/gfa/) for simulation, fitting, and
-  analysis of fitted models.
-- [Build the documentation locally](docs/source/development/documentation.md#build-and-review)
-  to browse the full reference and example gallery.
+The [NumPy documentation](https://latents.readthedocs.io/numpy/) tracks
+`dev/numpy`.
+
+- Read the [GFA guide][gfa-guide] to understand the model assumptions
+  and interpret a fit.
+- Explore the [examples gallery][examples] for complete simulation,
+  fitting, and analysis workflows.
+- Consult the [API reference][api] for classes, functions, and array shapes.
+
+To preview changes in your checkout,
+[build the documentation locally](docs/source/development/documentation.md#build-and-review).
+
+[record-version]: https://latents.readthedocs.io/numpy/getting_started/index.html#record-the-version-used-in-an-analysis
+[gfa-guide]: https://latents.readthedocs.io/numpy/user_guide/methods/gfa.html
+[examples]: https://latents.readthedocs.io/numpy/auto_examples/index.html
+[api]: https://latents.readthedocs.io/numpy/reference/index.html
 
 ## Contributing
 
