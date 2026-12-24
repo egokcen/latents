@@ -89,10 +89,10 @@ class ObsParamsPoint:
 
 
 def adjust_snr(
-    realization: ObsParamsRealization,
+    params: ObsParamsRealization | ObsParamsPoint,
     snr: float | np.ndarray,
     y_dims: np.ndarray | None = None,
-) -> ObsParamsRealization:
+) -> ObsParamsRealization | ObsParamsPoint:
     """Scale observation precisions to achieve target signal-to-noise ratios.
 
     SNR is defined as var(signal) / var(noise), where signal variance comes
@@ -101,21 +101,23 @@ def adjust_snr(
 
     Parameters
     ----------
-    realization : ObsParamsRealization
+    params : ObsParamsRealization or ObsParamsPoint
         Observation parameters to adjust.
     snr : float or ndarray
         Target SNR. Either a scalar (broadcast to all groups) or per-group
         array of shape ``(n_groups,)``.
     y_dims : ndarray of int, shape (n_groups,) or None, default None
-        Dimensionalities of each group. If None, uses realization.y_dims.
+        Dimensionalities of each group. If None, uses params.y_dims.
 
     Returns
     -------
-    ObsParamsRealization
-        New realization with adjusted phi values. Other parameters unchanged.
+    ObsParamsRealization or ObsParamsPoint
+        New parameters of the same type as ``params``, with adjusted phi
+        values. Within each group, phi is scaled by a single factor, so an
+        isotropic phi stays isotropic. Other parameters are copied unchanged.
     """
     if y_dims is None:
-        y_dims = realization.y_dims
+        y_dims = params.y_dims
 
     n_groups = len(y_dims)
 
@@ -125,8 +127,8 @@ def adjust_snr(
         snr = np.broadcast_to(snr, (n_groups,))
 
     # Split C and phi by group
-    C_split = np.split(realization.C, np.cumsum(y_dims)[:-1], axis=0)
-    phi_adjusted = realization.phi.copy()
+    C_split = np.split(params.C, np.cumsum(y_dims)[:-1], axis=0)
+    phi_adjusted = params.phi.copy()
     phi_split = np.split(phi_adjusted, np.cumsum(y_dims)[:-1], axis=0)
 
     for group_idx in range(n_groups):
@@ -139,11 +141,13 @@ def adjust_snr(
         # Scale phi to achieve desired noise variance
         phi_split[group_idx] *= var_noise_current / var_noise_desired
 
-    return ObsParamsRealization(
-        C=realization.C.copy(),
-        d=realization.d.copy(),
-        phi=phi_adjusted,
-        alpha=realization.alpha.copy(),
-        y_dims=realization.y_dims.copy(),
-        x_dim=realization.x_dim,
-    )
+    common = {
+        "C": params.C.copy(),
+        "d": params.d.copy(),
+        "phi": phi_adjusted,
+        "y_dims": params.y_dims.copy(),
+        "x_dim": params.x_dim,
+    }
+    if isinstance(params, ObsParamsRealization):
+        return ObsParamsRealization(**common, alpha=params.alpha.copy())
+    return ObsParamsPoint(**common)

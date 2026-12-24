@@ -22,9 +22,12 @@ from latents.observation import (
     LoadingPosterior,
     ObsMeanPosterior,
     ObsParamsHyperPrior,
+    ObsParamsPoint,
     ObsParamsPosterior,
     ObsPrecPosterior,
 )
+from latents.ppca.config import PPCAFitConfig
+from latents.ppca.tracking import PPCAFitContext, PPCAFitFlags, PPCAFitTracker
 from latents.state import LatentsPosteriorStatic
 
 
@@ -94,6 +97,40 @@ def fit_context():
         tracker=tracker,
         flags=flags,
     )
+
+
+@pytest.fixture
+def ppca_fit_context():
+    """Synthetic PPCAFitContext for callback unit tests (no fitting)."""
+    y_dim, x_dim, n_samples = 5, 2, 10
+    return PPCAFitContext(
+        config=PPCAFitConfig(x_dim=x_dim, max_iter=100),
+        obs_params=ObsParamsPoint(
+            C=np.zeros((y_dim, x_dim)),
+            d=np.zeros(y_dim),
+            phi=np.ones(y_dim),
+            y_dims=np.array([y_dim]),
+            x_dim=x_dim,
+        ),
+        latents_posterior=LatentsPosteriorStatic(
+            mean=np.zeros((x_dim, n_samples)),
+            cov=np.eye(x_dim),
+            moment=n_samples * np.eye(x_dim),
+        ),
+        tracker=PPCAFitTracker(
+            lb=np.arange(10, dtype=float),
+            iter_time=np.ones(10),
+            lb_base=0.0,
+        ),
+        flags=PPCAFitFlags(),
+    )
+
+
+@pytest.fixture(params=["gfa", "ppca"])
+def any_fit_context(request):
+    """Each method's fit context, for tests of shared callback contracts."""
+    name = "fit_context" if request.param == "gfa" else "ppca_fit_context"
+    return request.getfixturevalue(name)
 
 
 # -----------------------------------------------------------------------------
@@ -417,3 +454,79 @@ class TestCallbackIntegration:
         new_latents = loaded.infer_latents(sim_result.observations)
         n_samples = sim_result.observations.data.shape[1]
         assert new_latents.mean.shape[1] == n_samples
+
+
+# -----------------------------------------------------------------------------
+# Shared context contract (GFA and PPCA)
+# -----------------------------------------------------------------------------
+
+
+class TestContextMetadata:
+    """Context properties the shared callbacks rely on."""
+
+    def test_gfa_properties(self, fit_context):
+        """GFA context derives metadata from its posteriors."""
+        assert fit_context.n_samples == 10
+        np.testing.assert_array_equal(fit_context.y_dims, [3, 2])
+        assert fit_context.x_dim == 2
+
+    def test_ppca_properties(self, ppca_fit_context):
+        """PPCA context derives metadata from its point-estimated parameters."""
+        assert ppca_fit_context.n_samples == 10
+        np.testing.assert_array_equal(ppca_fit_context.y_dims, [5])
+        assert ppca_fit_context.x_dim == 2
+
+
+class TestCallbackLifecycle:
+    """Run each shared callback through start, iteration, and end events."""
+
+    @staticmethod
+    def _run(callback, ctx, n_iter=3):
+        """Dispatch events as the fit loop does (skipping unimplemented hooks)."""
+        invoke_callbacks([callback], "on_fit_start", ctx=ctx)
+        for i in range(n_iter):
+            invoke_callbacks(
+                [callback],
+                "on_iteration_end",
+                ctx=ctx,
+                iteration=i,
+                lb=float(i),
+                lb_prev=i - 1.0,
+            )
+        invoke_callbacks([callback], "on_fit_end", ctx=ctx, reason="converged")
+
+    def test_logging(self, any_fit_context, caplog):
+        """LoggingCallback logs start and end with context metadata."""
+        with caplog.at_level(logging.INFO, logger="latents"):
+            self._run(LoggingCallback(), any_fit_context)
+        assert "fit.started" in caplog.text
+        assert f"n_samples={any_fit_context.n_samples}" in caplog.text
+        assert f"x_dim={any_fit_context.x_dim}" in caplog.text
+        assert "fit.converged" in caplog.text
+
+    def test_progress(self, any_fit_context):
+        """ProgressCallback shows the latent dimension and closes its bar."""
+        callback = ProgressCallback()
+        callback.on_fit_start(any_fit_context)
+        assert callback._x_dim == any_fit_context.x_dim
+        for i in range(3):
+            callback.on_iteration_end(
+                any_fit_context, iteration=i, lb=float(i), lb_prev=i - 1.0
+            )
+        assert f"x_dim={any_fit_context.x_dim}" in callback._pbar.postfix
+        callback.on_fit_end(any_fit_context, "converged")
+        assert callback._pbar is None
+
+    def test_checkpoint(self, any_fit_context, tmp_path):
+        """CheckpointCallback saves through ctx.save for both methods."""
+        callback = CheckpointCallback(
+            save_dir=tmp_path,
+            every_n_iter=1,
+            save_initial=True,
+            save_final=True,
+            save_on_interrupt=False,
+            max_checkpoints=0,
+        )
+        self._run(callback, any_fit_context)
+        # init + 3 periodic + final
+        assert len(list(tmp_path.glob("*.safetensors"))) == 5

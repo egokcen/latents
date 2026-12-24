@@ -100,36 +100,15 @@ class TestGFAFitConfig:
         with pytest.raises(ValueError, match="min_var_frac must be in"):
             GFAFitConfig(min_var_frac=1.5)
 
-    def test_random_seed_int_valid(self):
-        """Test random_seed accepts non-negative integers and None."""
-        GFAFitConfig(random_seed=None)
-        GFAFitConfig(random_seed=0)
-        GFAFitConfig(random_seed=42)
+    def test_random_seed_validated(self):
+        """Test random_seed is checked by the shared validation helper.
 
-    def test_random_seed_sequence_valid(self):
-        """Test random_seed accepts sequences of non-negative integers."""
+        Full coverage of the helper lives in tests/test_internal/test_validation.py.
+        """
         config = GFAFitConfig(random_seed=[0, 1, 42])
         assert config.random_seed == [0, 1, 42]
-
-        # Tuples also work
-        config = GFAFitConfig(random_seed=(1, 2, 3))
-        assert config.random_seed == (1, 2, 3)
-
-    @pytest.mark.parametrize(
-        ("seed", "error", "match"),
-        [
-            (-1, ValueError, "non-negative"),
-            ([], ValueError, "must not be empty"),
-            ([1, -2, 3], ValueError, "non-negative"),
-            ([1, 2.5, 3], TypeError, "must contain integers"),
-            (3.14, TypeError, "int, sequence of ints, or None"),
-            ("42", TypeError, "int, sequence of ints, or None"),
-        ],
-    )
-    def test_random_seed_invalid(self, seed, error, match):
-        """Test random_seed rejects invalid inputs."""
-        with pytest.raises(error, match=match):
-            GFAFitConfig(random_seed=seed)
+        with pytest.raises(ValueError, match="non-negative"):
+            GFAFitConfig(random_seed=-1)
 
 
 class TestGFASimConfig:

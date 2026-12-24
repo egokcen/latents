@@ -107,13 +107,14 @@ class LoggingCallback:
         Parameters
         ----------
         ctx : Any
-            Fitting context providing obs_posterior, latents_posterior, tracker.
+            Fitting context providing n_samples, y_dims, and x_dim.
         """
-        # Log data shape info: n_samples from latents, y_dims per group, x_dim
-        n_samples = ctx.latents_posterior.mean.shape[1]
-        y_dims = ctx.obs_posterior.y_dims
-        x_dim = ctx.obs_posterior.x_dim
-        log_event(FitEvent.STARTED, n_samples=n_samples, y_dims=y_dims, x_dim=x_dim)
+        log_event(
+            FitEvent.STARTED,
+            n_samples=ctx.n_samples,
+            y_dims=ctx.y_dims,
+            x_dim=ctx.x_dim,
+        )
 
     def on_fit_end(self, ctx: Any, reason: str) -> None:
         """Log fit end event with termination reason.
@@ -229,11 +230,11 @@ class ProgressCallback:
         Parameters
         ----------
         ctx : Any
-            Fitting context providing config, obs_posterior, tracker.
+            Fitting context providing config, x_dim, tracker.
         """
         max_iter = ctx.config.max_iter
         self._pbar = tqdm(total=max_iter, desc=self.desc)
-        self._x_dim = ctx.obs_posterior.x_dim
+        self._x_dim = ctx.x_dim
         # Initialize from tracker (handles resume case)
         self._lb_base = ctx.tracker.lb_base
 
@@ -277,8 +278,7 @@ class ProgressCallback:
                 rel_change = (lb - lb_prev) / denom
                 postfix["Δ"] = f"{rel_change:.1e}"
 
-        if ctx.config.prune_x:
-            postfix["x_dim"] = self._x_dim
+        postfix["x_dim"] = self._x_dim
 
         self._pbar.set_postfix(postfix)
 
