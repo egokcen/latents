@@ -1,78 +1,119 @@
 <h1 align="center">
-  <a href="https://latents.readthedocs.io">
-    <img src="https://raw.githubusercontent.com/egokcen/latents/main/docs/source/_static/latents-github-banner.svg" alt="Latents logo">
+  <a href="#documentation">
+    <img src="docs/source/_static/latents-github-banner.svg" alt="Latents">
   </a>
 </h1>
 
 <div align="center">
 
-[![PyPI Version](https://img.shields.io/pypi/v/latents.svg)](https://pypi.org/project/latents/)
-[![Python Versions](https://img.shields.io/pypi/pyversions/latents.svg)](https://pypi.org/project/latents/)
-[![License](https://img.shields.io/pypi/l/latents.svg)](https://github.com/egokcen/latents/blob/main/LICENSE)
-
-[![CI](https://github.com/egokcen/latents/actions/workflows/ci.yml/badge.svg)](https://github.com/egokcen/latents/actions/workflows/ci.yml)
-[![codecov](https://codecov.io/gh/egokcen/latents/branch/main/graph/badge.svg)](https://codecov.io/gh/egokcen/latents)
-[![Documentation](https://readthedocs.org/projects/latents/badge/?version=latest)](https://latents.readthedocs.io)
+[![Python 3.11.5 or later](https://img.shields.io/badge/python-3.11.5%2B-blue.svg)](#installation)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![NumPy continuous integration](https://github.com/egokcen/latents/actions/workflows/ci.yml/badge.svg?branch=dev%2Fnumpy)](https://github.com/egokcen/latents/actions/workflows/ci.yml?query=branch%3Adev%2Fnumpy)
 
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![uv](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/uv/main/assets/badge/v0.json)](https://github.com/astral-sh/uv)
-[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](https://github.com/egokcen/latents/blob/main/CODE_OF_CONDUCT.md)
+[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
 </div>
 
-## Latents: A Python Library for Latent Variable Modeling
+## Latents: latent variable modeling and dimensionality reduction
 
-> [!WARNING]
-> Latents is in an early stage of development and is not yet stable.
-> The API is subject to frequent change.
+> [!IMPORTANT]
+> **NumPy development and reference branch**
+>
+> The `dev/numpy` branch supports continued development of linear probabilistic
+> methods in NumPy and serves as a reference for future methodological work.
+> The primary development direction for Latents is PyTorch. No further NumPy
+> package releases are currently planned.
 
-Latents is a Python library for latent variable modeling and dimensionality reduction,
-with an emphasis on linear, probabilistic methods. The following methods are currently
-supported:
+Latents is a Python library for latent variable modeling and dimensionality
+reduction. Its NumPy implementation supports **Group Factor Analysis (GFA)**,
+a Bayesian method for identifying variation shared across groups of features
+and variation specific to individual groups.
 
-- Group Factor Analysis (GFA)
-- Delayed Latents Across Multiple Groups (mDLAG) — under development
+You can simulate observations, fit a GFA model, infer latent variables for
+new samples, and predict one group from the others. The interfaces for
+Delayed Latents Across Multiple Groups (mDLAG) are placeholders.
 
 ## Installation
 
-Requires Python 3.11.5 or higher.
+To install the NumPy branch, use Python 3.11.5 or later with Git installed.
+Run the following command in a virtual environment.
 
 ```sh
-pip install latents
+python -m pip install "latents @ git+https://github.com/egokcen/latents.git@dev/numpy"
 ```
+
+`pip install latents` installs the published release from the
+[Python Package Index (PyPI)](https://pypi.org/project/latents/).
+Changes on `dev/numpy` can differ from that release.
 
 ## Quickstart
 
+Which sources of variation do two groups of measurements have in common?
+Here we generate 200 samples with one latent variable shared by both groups
+and a second that affects only group B. We start the fit with four candidate
+latent variables and let GFA prune unused dimensions.
+
 ```python
-from latents.callbacks import ProgressCallback
+import numpy as np
+
+from latents.data import ObsStatic
 from latents.gfa import GFAFitConfig, GFAModel
 
-# Configure and fit to multi-group observation data Y
-config = GFAFitConfig(x_dim_init=10)  # Start with more dims than needed
-model = GFAModel(config=config)
-model.fit(Y, callbacks=[ProgressCallback()])
+rng = np.random.default_rng(0)
+shared, only_b = rng.standard_normal((2, 200))
 
-# Inspect results
-model.flags.display()
+# Each row is a feature and each column is a sample.
+group_a = np.array([shared, 0.8 * shared, -0.6 * shared])
+group_b = np.array([shared + only_b, shared - only_b, 0.5 * only_b])
+data = np.vstack([group_a, group_b])
+data += rng.normal(scale=0.3, size=data.shape)
 
-# Discovered sparsity pattern: which factors are significant in each group
-_, sig_dims, _, _ = model.obs_posterior.compute_dimensionalities()
-print(sig_dims.astype(int))
+Y = ObsStatic(data=data, dims=np.array([3, 3]))
+model = GFAModel(config=GFAFitConfig(x_dim_init=4, random_seed=0))
+model.fit(Y)
+
+_, active, _, _ = model.obs_posterior.compute_dimensionalities()
+print(active.astype(int))
 ```
+
+With these seeds, the fit retains two latent variables.
+
+```text
+[[1 0]
+ [1 1]]
+```
+
+Rows correspond to groups A and B. Each column represents a retained latent
+variable. A `1` indicates that the variable is active in that group. The first
+column shows the shared variable and the second shows the variable specific
+to group B. Equivalent fits can return the columns in a different order.
+
+For your own data, stack each group's features in rows, with samples in the
+same order across groups. Set `dims` to the number of rows in each group.
 
 ## Documentation
 
-See our [documentation](https://latents.readthedocs.io) for the complete API reference,
-user guide, and tutorials.
+- Read the [GFA guide](docs/source/user_guide/methods/gfa.md) for the model
+  assumptions and interpretation.
+- Explore the [NumPy examples](examples/gfa/) for simulation, fitting, and
+  analysis of fitted models.
+- [Build the documentation locally](docs/source/development/documentation.md#build-and-review)
+  to browse the full reference and example gallery.
+
+The [stable documentation](https://latents.readthedocs.io/stable/) describes
+the latest published release.
 
 ## Contributing
 
-Interested in contributing? See the [Contributing Guide](https://github.com/egokcen/latents/blob/main/CONTRIBUTING.md).
+For NumPy contributions, target `dev/numpy`. See the
+[contributing guide](CONTRIBUTING.md) for setup and review guidance.
 
-## Code of Conduct
+## Code of conduct
 
-Please consult the [Code of Conduct](https://github.com/egokcen/latents/blob/main/CODE_OF_CONDUCT.md).
+Please follow the [Latents Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-[MIT](https://github.com/egokcen/latents/blob/main/LICENSE)
+[MIT license](LICENSE)
