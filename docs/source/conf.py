@@ -82,7 +82,8 @@ sphinx_gallery_conf = {
 # =============================================================================
 html_theme = "pydata_sphinx_theme"
 html_js_files = [
-    "pypi-icon.js",
+    # Register the icon after the theme's deferred Font Awesome script runs.
+    ("pypi-icon.js", {"defer": "defer"}),
 ]
 
 html_theme_options = {
