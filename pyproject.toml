@@ -43,7 +43,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/egokcen/latents/tree/dev/numpy"
-Documentation = "https://latents.readthedocs.io"
+Documentation = "https://latents.readthedocs.io/numpy/"
 Repository = "https://github.com/egokcen/latents"
 Changelog = "https://github.com/egokcen/latents/blob/dev/numpy/CHANGELOG.md"
 
