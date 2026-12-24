@@ -37,16 +37,20 @@ Delayed Latents Across Multiple Groups (mDLAG) are placeholders.
 
 ## Installation
 
-To install the NumPy branch, use Python 3.11.5 or later with Git installed.
-Run the following command in a virtual environment.
+The NumPy branch requires Python 3.11.5 or later. With Git installed, run
+the following command in a fresh virtual environment.
 
 ```sh
 python -m pip install "latents @ git+https://github.com/egokcen/latents.git@dev/numpy"
 ```
 
-`pip install latents` installs the published release from the
-[Python Package Index (PyPI)](https://pypi.org/project/latents/).
-Changes on `dev/numpy` can differ from that release.
+For a specific revision, replace `dev/numpy` after the final `@` with the
+full Git commit hash. See [Getting started](docs/source/getting_started/index.md#installation)
+for how to record the revision and dependencies used in an analysis.
+
+To work on Latents itself, follow the [development workflow](docs/source/development/workflow.md).
+For the published release on the [Python Package Index (PyPI)](https://pypi.org/project/latents/),
+use `python -m pip install latents` and the [stable documentation](https://latents.readthedocs.io/stable/).
 
 ## Quickstart
 
@@ -101,9 +105,6 @@ same order across groups. Set `dims` to the number of rows in each group.
   analysis of fitted models.
 - [Build the documentation locally](docs/source/development/documentation.md#build-and-review)
   to browse the full reference and example gallery.
-
-The [stable documentation](https://latents.readthedocs.io/stable/) describes
-the latest published release.
 
 ## Contributing
 
