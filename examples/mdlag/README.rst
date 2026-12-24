@@ -1,10 +1,9 @@
-Delayed Latents Across Groups (mDLAG)
--------------------------------------
+Delayed latents across multiple groups (mDLAG)
+----------------------------------------------
 
-These examples will demonstrate mDLAG, a method for analyzing multi-group
-time series data with temporal delays between groups.
+The NumPy branch provides only placeholder interfaces for mDLAG, so there
+are no runnable examples. The :doc:`mDLAG guide </user_guide/methods/mdlag>`
+explains how the model represents time delays between groups.
 
-.. note::
-
-   mDLAG is under active development. Examples will be added as the
-   implementation matures.
+For a working example with independent samples, see the
+:ref:`group factor analysis examples <sphx_glr_auto_examples_gfa>`.

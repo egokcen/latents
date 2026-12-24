@@ -172,5 +172,5 @@ Use reference links for repeated or long URLs:
 See the [documentation][docs] and [API reference][api].
 
 [docs]: https://latents.readthedocs.io
-[api]: https://latents.readthedocs.io/en/latest/reference/
+[api]: https://latents.readthedocs.io/stable/reference/index.html
 ```

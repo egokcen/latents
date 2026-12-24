@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+This section tracks changes on `dev/numpy` since version 0.0.5. No further
+NumPy package releases are currently planned.
+
 ### Changed
 
+- Update the installation guide and quickstart to show how to install a
+  specific NumPy revision and reproduce a Group Factor Analysis (GFA) fit.
 - Raise the minimum supported Python version to 3.11.5 to support security updates
 
 ### Fixed
@@ -82,7 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial project structure
 - Package scaffolding with setuptools
 
-[Unreleased]: https://github.com/egokcen/latents/compare/v0.0.5...HEAD
+[Unreleased]: https://github.com/egokcen/latents/compare/v0.0.5...dev/numpy
 [0.0.5]: https://github.com/egokcen/latents/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/egokcen/latents/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/egokcen/latents/compare/v0.0.2...v0.0.3
