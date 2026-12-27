@@ -6,6 +6,8 @@ Latents benchmarks measure fitting time and use controlled simulations to show h
 estimation and prediction change with data size, model dimensions, and noise.
 The current studies examine group factor analysis (GFA).
 
-The gallery renders saved results from the repository. The
-:doc:`benchmark guide </development/benchmarks>` explains how to set up a local
-checkout, run the scripts, and regenerate the results.
+The downloadable scripts and notebooks use plotting functions and saved results
+from the Latents repository. To reproduce the figures without rerunning the studies,
+:doc:`set up a local checkout </development/workflow>` and
+:doc:`build the documentation </development/documentation>`. The
+:doc:`benchmark guide </development/benchmarks>` explains how the studies are designed.

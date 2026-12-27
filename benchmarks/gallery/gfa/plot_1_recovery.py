@@ -8,11 +8,15 @@ the model dimensions, the number of groups, and the signal-to-noise ratio (SNR).
 same fits also predict held-out observations in each group from the remaining groups.
 
 Each sweep changes one factor while holding the others at these reference values:
-1,000 samples, 30 observed dimensions per group, 3 latent dimensions, 2 groups, and an
-SNR of 1. The group-count sweep instead holds the total observed dimensionality fixed
-at 30. Recovery fits use the generating latent dimensionality so that this study can
-focus on parameter estimation; the separate dimensionality benchmark evaluates
-overcomplete fits and latent selection.
+1,000 training samples, 30 observed dimensions per group, 3 latent dimensions,
+2 groups, and an SNR of 1. We adjust the noise variance of each observed feature
+so that every feature has the target SNR. The group-count sweep holds the total
+observed dimensionality fixed at 30.
+
+To focus on parameter recovery, we fit GFA with the same number of latent variables
+that generated the data. The
+:ref:`dimensionality benchmark <sphx_glr_auto_benchmarks_gfa_plot_2_dimensionality.py>`
+examines how many variables GFA selects when given more candidates.
 
 Every point is the mean across 20 independent simulations and fits. Shaded regions
 show the standard error of the mean. All three panels use error measures, so lower is
@@ -25,7 +29,7 @@ better:
 - **Signals and prediction** report one minus the coefficient of determination,
   ``1 - R²``, as unexplained variance. Denoised-signal recovery evaluates the fitted
   latent representation of the training samples. Cross-group prediction evaluates
-  independent held-out samples.
+  1,000 independent held-out samples.
 """
 
 from pathlib import Path
@@ -43,8 +47,8 @@ RECOVERY_SUMMARY = pd.read_csv(DATA_DIRECTORY / "recovery-summary.csv")
 # More samples improve parameter and subspace recovery
 # ----------------------------------------------------
 #
-# This sweep increases :math:`N`, the number of samples, while holding the model
-# dimensions and SNR fixed. Loading-subspace error (left panel, blue),
+# This sweep increases :math:`N`, the number of training samples, while holding
+# the model dimensions and SNR fixed. Loading-subspace error (left panel, blue),
 # offset error (center, green), and noise-variance error (center, red) closely follow
 # the gray :math:`N^{-1/2}` reference slopes. This is the usual rate for estimation
 # errors governed by independent samples.
@@ -68,7 +72,7 @@ plt.show()
 # -------------------------------------------------
 #
 # This sweep increases :math:`D_m`, the number of observed dimensions in each group,
-# while retaining three latent dimensions. With only three or five observations per
+# while retaining three latent dimensions. With only three or five features per
 # group, loading-subspace recovery is difficult (left panel). Recovery improves
 # sharply once each group provides more views of the latent structure.
 #
@@ -96,7 +100,7 @@ plt.show()
 # latent dimensions. At that point, each group has roughly three observed dimensions
 # per latent dimension. This mirrors the transition in the observation-dimension sweep
 # near the same ratio. A plausible explanation is that each latent direction has less
-# loading information, while the fixed unitwise SNR is divided among more latent
+# loading information, while the fixed SNR per feature is divided among more latent
 # contributions. Prediction error also increases (right, pink), although less steeply
 # than denoised-signal error (brown).
 

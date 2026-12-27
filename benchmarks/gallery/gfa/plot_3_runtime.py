@@ -117,7 +117,9 @@ format_fit_timing_table(FIT_TIMING_SUMMARY)
 # ---------------------
 #
 # Both studies use double precision (``float64``), eager PyTorch execution, and one
-# central processing unit (CPU) thread.
+# central processing unit (CPU) thread. The
+# :ref:`execution benchmark <sphx_glr_auto_benchmarks_gfa_plot_4_execution.py>`
+# explores how threading, device choice, and compilation affect iteration time.
 
 format_environment_table(
     {

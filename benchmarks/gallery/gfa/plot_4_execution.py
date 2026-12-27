@@ -103,6 +103,7 @@ format_compilation_table(EXECUTION_SUMMARY)
 # runtime study took about 670 to 1,560 iterations. Their lowest estimated
 # break-even point here was about 3,500 iterations. For a single fit at those sizes,
 # eager execution is a good starting point when compilation would occur at startup.
+# The :ref:`fitting guide <gfa-execution-mode>` shows how to enable compilation.
 
 
 # %%

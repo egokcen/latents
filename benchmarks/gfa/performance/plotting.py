@@ -70,7 +70,7 @@ def plot_iteration_scaling(summary: pd.DataFrame) -> Figure:
         ]
         axis.set_xticks(sizes, labels=tick_labels)
         axis.tick_params(axis="x", labelsize=9)
-        axis.tick_params(which="minor", bottom=False, left=False)
+        axis.minorticks_off()
         axis.set_xlabel(xlabel)
         axis.legend(loc="upper left", frameon=False)
         axis.spines[["top", "right"]].set_visible(False)

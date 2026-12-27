@@ -9,14 +9,16 @@ variables. We fit GFA with 20 candidate latent variables, giving the model room 
 select a smaller set after fitting.
 
 The study varies sample count and the generating signal-to-noise ratio (SNR).
+We set the same target SNR for every observed feature.
 Within each repetition, noise levels share the same generating loadings, latent
 variables, and standardized noise draws. Smaller datasets use the first samples
 of the largest dataset. Every point averages 20 independent repetitions, with
 shading showing one standard error of the mean on either side.
 
 After fitting, :func:`~latents.gfa.analysis.analyze_dimensionality` selects variables
-that each account for at least 2% of estimated shared variance. The group must
-also have an estimated SNR of at least 0.001 for any variables to be selected.
+that each account for at least 2% of estimated shared variance. All 10 generating
+variables meet this threshold in the simulated model. The group must also have an
+estimated SNR of at least 0.001 for any variables to be selected.
 """
 
 from pathlib import Path

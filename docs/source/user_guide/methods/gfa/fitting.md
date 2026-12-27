@@ -43,6 +43,7 @@ when the iteration limit, convergence tolerances, or private-variance bound need
 changed. Keeping solver policy outside the model makes the same model definition
 usable across different fitting experiments.
 
+(gfa-execution-mode)=
 ### Choose an execution mode
 
 CAVI uses ordinary PyTorch execution by default. This eager mode starts without a
