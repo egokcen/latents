@@ -43,29 +43,6 @@ when the iteration limit, convergence tolerances, or private-variance bound need
 changed. Keeping solver policy outside the model makes the same model definition
 usable across different fitting experiments.
 
-(gfa-execution-mode)=
-### Choose an execution mode
-
-CAVI uses ordinary PyTorch execution by default. This eager mode starts without a
-compilation delay and is a sensible choice for short fits or workloads whose tensor
-shapes change frequently.
-
-For a fit with many repeated iterations, PyTorch can compile the numerical calculation:
-
-```python
-from latents.gfa.fitting.solvers import CAVI
-
-solver = CAVI(execution="compiled")
-fit_result = model.fit(observations, solver=solver, seed=0)
-```
-
-Compiled fitting uses the same update equations and convergence policy as eager
-fitting. The first iteration includes the cost of preparing the optimized calculation,
-while later iterations reuse it. Whether that startup cost is recovered depends on the
-problem dimensions, device, data type, and number of iterations. Eager execution
-therefore remains the default rather than Latents selecting an execution mode from a
-fixed problem-size threshold.
-
 ## Locate fitted quantities
 
 Successful fitting updates the model and returns data-specific results:
@@ -116,6 +93,66 @@ whether an observation-noise variance reached its configured lower bound. These 
 identify results that deserve closer inspection; neither flag alone determines
 whether a fitted model is scientifically useful. Inspect the ELBO trajectory,
 recovered structure, and predictive behavior together.
+
+(gfa-execution-mode)=
+## Choose execution settings
+
+Start with double precision (`torch.float64`) and the default *eager* execution
+mode, in which PyTorch runs each operation directly. To explore ways to speed
+up fitting, change one setting at a time and compare
+{ref}`complete fit times <sphx_glr_auto_benchmarks_gfa_plot_3_runtime.py>`
+on a representative dataset. Check how many iterations each fit took, too.
+A fit can finish sooner because each iteration ran faster or because the
+solver stopped earlier.
+
+**Device and threads.** A central processing unit (CPU) is a good starting
+point for small datasets. For larger matrix operations, several CPU threads
+can help. To try four threads, for example, call
+[`torch.set_num_threads(4)`](https://docs.pytorch.org/docs/stable/generated/torch.set_num_threads.html)
+at the start of your script, before any PyTorch computations. The setting
+applies to PyTorch operations throughout the process.
+
+With many samples or observed features, a graphics processing unit (GPU) may
+save time. On a machine with a compatible NVIDIA GPU, move the observations
+before constructing the model in the fitting example above.
+
+```python
+import torch
+
+observations = observations.to(device="cuda", dtype=torch.float64)
+```
+
+The example sets `device=observations.device` and `dtype=observations.dtype`
+so the model and data follow the same
+{ref}`tensor conventions <grouped-observations>`.
+
+**Compilation.** For a long fit, PyTorch can optimize the calculations that
+CAVI repeats at every iteration. To try compiled execution, pass a solver
+when fitting the model.
+
+```python
+from latents.gfa.fitting.solvers import CAVI
+
+solver = CAVI(execution="compiled")
+fit_result = model.fit(observations, solver=solver, seed=0)
+```
+
+The first iteration pays the cost of compilation. Later iterations can reuse
+the compiled calculation. For example, if compilation adds five seconds and
+each subsequent iteration saves ten milliseconds, it takes 500 more iterations
+to recover that cost. A fit that converges sooner may finish faster in eager
+mode.
+
+**Fitting precision.** To try single precision on either device, convert the
+observations with `observations = observations.to(dtype=torch.float32)` before
+constructing the model. Single precision can speed up a fit, but changes in
+the ELBO can become too small to represent. Two successive iterations can
+then give the same ELBO value and trigger convergence earlier. In the
+{ref}`execution and fitting precision study <sphx_glr_auto_benchmarks_gfa_plot_4_execution.py>`,
+one dataset yielded six selected latent variables in single precision and
+five in double precision, with nearly identical held-out prediction scores.
+If your conclusions depend on dimensionality, check that the selected counts
+remain stable when you repeat the fit in double precision.
 
 ## Warm starts, continuation, and callbacks
 
