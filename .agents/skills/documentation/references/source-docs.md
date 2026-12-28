@@ -12,8 +12,8 @@ Treat the current filesystem and Sphinx toctrees as the source of truth. Do not 
 a second inventory of documentation paths in prose because it will drift as the site
 evolves.
 
-For conceptual guides and other narrative pages, also read
-[user-guide.md](user-guide.md).
+For guides and other narrative pages, also read
+[narrative-docs.md](narrative-docs.md).
 
 ## Title Conventions
 

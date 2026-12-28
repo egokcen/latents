@@ -20,6 +20,8 @@ Inspect representative user journeys and page types:
 - principal example gallery page
 - main model API page
 - a dataclass or configuration API page
+- developer guide and its contributor workflows
+- Benchmark Gallery and its figures and tables
 
 For every reported visual finding, capture direct evidence from the rendered page or
 HTML. Check:
