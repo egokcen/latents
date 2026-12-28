@@ -60,8 +60,8 @@ valuable.
 Benchmarks can evaluate computational performance or scientific recovery across
 controlled conditions.
 
-See {doc}`benchmarks` for the principles used to design performance and scientific-
-recovery studies.
+See {doc}`benchmarks/index` for guidance on designing a study, running it, and
+interpreting the results.
 
 ## How to contribute
 

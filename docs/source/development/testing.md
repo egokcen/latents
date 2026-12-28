@@ -4,9 +4,9 @@
 
 Latents tests protect software behavior, numerical behavior, and scientific
 interpretation. The test suite provides focused pass-or-fail checks for documented
-requirements. The {doc}`benchmark suite <benchmarks>` complements those checks by studying
-scientific recovery and computational performance across broader experimental
-conditions.
+requirements. The {doc}`benchmark suite <benchmarks/index>` complements those
+checks by studying scientific recovery and computational performance across
+broader experimental conditions.
 
 ## Run and select tests
 

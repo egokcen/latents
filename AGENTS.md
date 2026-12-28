@@ -104,7 +104,7 @@ The developer guide is the canonical source for detailed policies:
 - [Development workflow](docs/source/development/workflow.md)
 - [Testing and scientific validation](docs/source/development/testing.md)
 - [Documentation](docs/source/development/documentation.md)
-- [Benchmark design](docs/source/development/benchmarks.md)
+- [Benchmark design](docs/source/development/benchmarks/design.md)
 - [Contributing](docs/source/development/contributing.md)
 
 ## Agent infrastructure

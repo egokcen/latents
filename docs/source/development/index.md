@@ -32,9 +32,9 @@ capabilities, and maintainers responsible for the project as a whole.
 : Learn how existing functionality and design conventions can support new models,
   model components, and inference algorithms.
 
-{doc}`Benchmarks <benchmarks>`
-: Learn how performance and scientific recovery are evaluated across controlled
-  experimental conditions.
+{doc}`Benchmarking <benchmarks/index>`
+: Design and run benchmark studies, interpret recovery metrics, and refresh
+  the Benchmark Gallery.
 
 ```{toctree}
 :maxdepth: 1
@@ -46,5 +46,5 @@ testing
 documentation
 architecture
 extending
-benchmarks
+benchmarks/index
 ```

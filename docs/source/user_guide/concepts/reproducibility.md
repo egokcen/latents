@@ -133,8 +133,8 @@ parameter_samples = model.observation_posterior.sample(
 For a parameter sweep or repeated fit, assign and record one initialization seed for
 each run identifier. Do not assign seeds according to the order in which parallel
 workers execute, because that order may change between runs. The {doc}`benchmark
-guide </development/benchmarks>` describes a more structured multi-stream design used
-by Latents' benchmark suite.
+design guide </development/benchmarks/design>` explains how Latents assigns
+separate random streams to different parts of a study.
 
 ## Preserve a simulation recipe or result
 

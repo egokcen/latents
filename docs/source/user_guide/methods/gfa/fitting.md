@@ -137,6 +137,7 @@ each observation group. Its column magnitudes provide a natural basis for quanti
 shared variance and deciding which groupwise contributions are scientifically
 meaningful.
 
+(gfa-loading-energy)=
 ### Loading energy and variance
 
 For latent variable $j$ in group $m$, Latents defines the posterior predictive shared
