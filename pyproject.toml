@@ -81,6 +81,13 @@ benchmark = [
     "scipy",
 ]
 
+[tool.uv]
+# Latents derives its package version from Git commits and tags.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { git = { commit = true, tags = true } },
+]
+
 [tool.uv.dependency-groups]
 # Sphinx 9.2 supports Docutils 0.23 and requires Python 3.13.
 doc = { requires-python = ">=3.13" }
