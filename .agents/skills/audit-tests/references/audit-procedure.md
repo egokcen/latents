@@ -14,7 +14,9 @@
 - Run the smallest relevant test or coverage command when permissions allow. Record the
   command and exit status. Do not imply that a command ran when it did not.
 - Use searches only to identify candidates. A regex match is not a finding.
-- Check whether indirect integration coverage already protects a public contract.
+- Check whether another test already verifies the behavior. For benchmark code,
+  use the [separate benchmark report](../../../../docs/source/development/testing.md#inspect-coverage).
+  Verify which tests produced the data before inferring a gap from a missed line.
 - Consolidate repeated symptoms under one root-cause finding.
 
 ## 3. Check registry
@@ -27,40 +29,67 @@ change, and explain the adjustment.
 | Rule | Severity | Report when |
 |---|---|---|
 | `TST-NUM-001` | High | A tolerance can conceal a meaningful regression or reject valid numerical variation |
-| `TST-NUM-002` | Medium | Computed floating-point values are compared exactly without a contract requiring exactness |
-| `TST-NUM-003` | Medium | A test omits a material invariant such as finiteness, symmetry, positive definiteness, shape, or data type |
-| `TST-NUM-004` | Medium | A convergence property is asserted or assumed without support from the algorithm contract |
+| `TST-NUM-002` | Medium | Exact comparison of floating-point values can reject valid rounding differences |
+| `TST-NUM-003` | Medium | A test misses a required property such as finiteness, symmetry, shape, data type, device, or gradient behavior |
+| `TST-NUM-004` | Medium | A test assumes convergence behavior the algorithm does not guarantee |
 
-Prefer `numpy.testing.assert_allclose` for ordinary floating-point comparisons. NumPy
-recommends it over decimal-place assertions for consistent comparisons; do not describe
-`assert_almost_equal` as deprecated. Require an absolute tolerance near zero when the
-intended contract allows nonzero numerical error. Judge tolerances from the operation,
-scale, data type, and statistical variability rather than fixed global thresholds.
+**Floating-point comparisons.** Check what `torch.testing.assert_close` already
+verifies before asking for additional assertions. Judge tolerances against the
+operation, data type, and expected scale. Near zero, check the absolute tolerance.
+Exact comparisons can be appropriate for structurally masked zeros, saved tensor
+values, and exact continuation under the same execution settings.
+
+**Gradients.** Check whether the test verifies that gradients reach an input,
+their numerical accuracy, or both. A finite, nonzero gradient can still have the
+wrong sign. Look for an independent derivative or a finite-difference check
+such as `torch.autograd.gradcheck` where accuracy matters. For a mask, check
+both active and inactive entries so a disconnected calculation cannot pass
+simply by returning zeros. Respect deliberate gradient boundaries such as
+the solver's use of `torch.no_grad()`.
 
 ### Randomness and reproducibility
 
 | Rule | Severity | Report when |
 |---|---|---|
-| `TST-RNG-001` | Medium | A test depends on NumPy's legacy global random-number state |
+| `TST-RNG-001` | Medium | A test depends on global random state or changes it in a way that can affect other tests |
 | `TST-RNG-002` | High | Random behavior can produce an irreproducible failure or bypass the intended assertion |
-| `TST-RNG-003` | Medium | A seed or generator is not propagated through the behavior being tested |
+| `TST-RNG-003` | Medium | A test of seed or generator propagation would still pass if the implementation ignored it |
 
-A fixed seed is one reproducibility mechanism, not a universal requirement. Frameworks
-that record failing randomized inputs are acceptable. Prefer explicit
-`numpy.random.Generator` ownership and reproducible failure evidence.
+Trace each random draw to its seed or local generator, including draws in
+fixtures. Benchmark tests may derive several PyTorch or NumPy streams from one
+seed. Check which inputs should be shared across conditions and which should
+vary independently.
 
-### Oracles and behavioral coverage
+For a statistical assertion, check the fixed seed, sample size, and rationale
+for the tolerance. Replaying the same draws can verify reproducibility, but
+cannot establish that the draws follow the intended distribution.
+
+### Reference calculations and behavioral coverage
 
 | Rule | Severity | Report when |
 |---|---|---|
-| `TST-ORC-001` | High | The expected result calls the implementation under test or duplicates its algorithm closely enough to share the defect |
+| `TST-ORC-001` | High | A reference calculation used to establish correctness would reproduce the same defect as the implementation |
 | `TST-COV-001` | High | A test's name or stated contract is not actually verified |
 | `TST-COV-002` | Medium | A value-producing behavior is protected only by a shape or no-exception assertion |
-| `TST-COV-003` | Medium | Source and coverage evidence show a material public behavior or branch is unprotected |
+| `TST-COV-003` | Medium | The implementation and available tests show a material behavior or branch is unprotected |
 
-Do not require one direct test for every public method. Indirect coverage is sufficient
-when failures would be localized and the contract is asserted clearly. Plotting smoke
-tests are acceptable when they inspect the relevant Matplotlib objects or state.
+Judge independence against the question the test asks.
+
+- **Composition.** Comparing `model(observations)` with
+  `model.posterior(observations).mean` can verify what the model returns. Look
+  elsewhere for an independent check of the posterior calculation.
+- **Scientific recovery.** Check which quantities the simulation makes
+  identifiable. Matching signs and column order cannot resolve arbitrary
+  rotations. A subspace comparison may better capture the intended claim.
+- **Continuation.** A checkpoint round trip can preserve every field while a
+  resume bug changes later iterations. Check whether the resumed solver history
+  and fitted values match an uninterrupted run from the same initialization.
+- **Benchmarks.** A small test can verify that precision comparisons use the
+  same data or that a failed fit is counted correctly. Performance trends and
+  recovery across problem sizes belong in the studies themselves.
+
+Indirect coverage is sufficient when the assertion would catch the regression.
+Plotting tests can inspect the relevant Matplotlib objects directly.
 
 ### Isolation, failures, and runtime
 
@@ -69,8 +98,14 @@ tests are acceptable when they inspect the relevant Matplotlib objects or state.
 | `TST-ISO-001` | High | Shared mutable fixtures, global state, or test ordering can change outcomes |
 | `TST-ISO-002` | Medium | A test relies unnecessarily on the working directory, wall-clock timing, or files outside pytest temporary paths |
 | `TST-ERR-001` | Medium | A material documented error or warning path is untested |
-| `TST-PERF-001` | Medium | A test or fixture fits a model to convergence without the `fit` marker |
+| `TST-PERF-001` | Medium | A convergence-oriented or materially expensive model fit runs in the fast suite |
 | `TST-STR-001` | Low | Repetition or control flow materially obscures which cases ran or allows zero assertions |
+
+Check whether the `fit` marker applies through the test, class, or module.
+Include fits triggered by fixtures. A small fit capped at a few iterations
+can stay in the fast suite.
+When setup changes process-wide settings such as PyTorch's thread count, check
+that they are restored even on failure.
 
 Do not require `match` on every `pytest.raises` call. Require it when message text is part
 of the contract or distinguishes multiple branches with the same exception type. Loops,
@@ -96,7 +131,7 @@ section.
 ## 5. Return findings
 
 Use sequential finding identifiers local to the response and stable rule codes from the
-registry above. Return the response instead of writing an audit file.
+registry above.
 
 ```markdown
 ## Scope
