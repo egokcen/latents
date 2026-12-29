@@ -201,9 +201,14 @@ public namespace for the names that follow, and `autosummary` creates the compac
 near the top of the page. The `autoclass` and `autofunction` directives render the full
 object documentation below it.
 
-**Public namespaces.** Present objects where users import them, even when their
-implementation lives in a private module. For example, `GFAModel` is implemented in a
-private module but documented under `latents.gfa`.
+**Public namespaces.** Give the page a descriptive title. If it covers a single
+module or package, put its public import path on a separate line below the title
+using the `:mod:` role, as in the example above. A page that groups several modules
+around a task can omit that line.
+
+Document objects where users import them, even when their implementation lives in
+a private module. For example, `GFAModel` is implemented in a private module but
+documented under `latents.gfa`.
 
 **Page organization.** An API page can organize several objects around a user-facing
 concept even when their implementations occupy different files. Because `automodule`
