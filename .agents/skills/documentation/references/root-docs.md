@@ -1,183 +1,43 @@
-# Root Documentation Conventions
+# Root documentation
 
-Conventions for root-level markdown files (`README.md`, `CHANGELOG.md`, etc.).
+Check each document against its purpose and the audience that will read it.
+Use the [development workflow](../../../../docs/source/development/workflow.md)
+for contributor commands and the [contributing guide](../../../../docs/source/development/contributing.md)
+for submission and changelog policies.
 
-**Note**: `CONTRIBUTING.md` at the repo root is a redirect stub pointing to the full
-contributing guide in `docs/source/development/contributing.md`. Then Sphinx docs are
-the source of truth for contributor documentation.
+## README
 
-## Code Examples
+The [README](../../../../README.md) also serves as the package description on
+the Python Package Index (PyPI). Review both reading contexts.
 
-All code examples in root docs must be runnable.
+- Check installation instructions against the published package and the Python
+  requirements in [pyproject.toml](../../../../pyproject.toml). Distinguish a
+  released interface from changes available only in the checkout.
+- Run the quick start from its first import in a fresh process. Check the printed
+  output and its interpretation. For a factor model, distinguish a change in
+  column order or sign from a change in the recovered structure.
+- Use fenced code blocks with a language identifier. Separate expected output
+  from copyable commands.
+- Use absolute links and image URLs that also work on PyPI. Check that links to
+  versioned documentation describe the interface readers can install.
+- Compare the project name, license, repository links, and badges with the
+  package metadata and the files they describe.
 
-### Fenced Code Blocks
+## Contributor instructions
 
-Use fenced code blocks with language identifier:
+Keep [CONTRIBUTING.md](../../../../CONTRIBUTING.md) a short entry point to the
+contributing guide. Check commands in root files against the environment and
+dependency groups specified in the development workflow. For example, a
+documentation build requires additional dependencies beyond the test group.
 
-````markdown
-```bash
-uv run pytest
-```
-````
+## Changelog
 
-````markdown
-```python
-from latents.gfa import GFAModel
-model = GFAModel()
-```
-````
+Apply the [changelog policy](../../../../docs/source/development/contributing.md#changelog)
+to the user-visible difference from the previous release. A series of internal
+refactors may warrant a single entry describing how a workflow changed. For a
+breaking change, identify the affected interface and the replacement when one
+exists.
 
-### Shell Commands
-
-Shell commands should use the project's tooling:
-
-| Correct | Incorrect |
-|---------|-----------|
-| `uv run pytest` | `pytest` |
-| `uv run pre-commit run --all-files` | `pre-commit run --all-files` |
-| `uv run sphinx-build ...` | `sphinx-build ...` |
-
-**Rationale**: `uv run` ensures the correct virtual environment and dependencies.
-
-### Output Examples
-
-When showing command output, use a separate unfenced block or include it in the same block with clear separation:
-
-````markdown
-```bash
-uv run pytest tests/test_data.py -v
-```
-
-Output:
-```
-tests/test_data.py::TestGroupLayout::test_properties PASSED
-tests/test_data.py::TestGroupLayout::test_rejects_nonpositive_layouts PASSED
-```
-````
-
-## Cross-File Consistency
-
-Terms and commands should be consistent across all root docs.
-
-### Commands
-
-If the contributing guide documents a command one way, `README.md` should use the same form:
-
-| Document | Command |
-|----------|---------|
-| contributing.md | `uv run pre-commit run --all-files` |
-| README.md | `uv run pre-commit run --all-files` (same) |
-
-### Project Metadata
-
-These should match across files:
-
-- Package name (`latents`)
-- Repository URL
-- Author information
-- License
-
-### Terminology
-
-Use the same terms as in source documentation. See [terminology.md](terminology.md).
-
-## README Structure
-
-The README should include these sections (in rough order):
-
-| Section | Required | Contents |
-|---------|----------|----------|
-| Title + badges | Yes | Package name, CI status, version badges |
-| Description | Yes | One-paragraph summary |
-| Installation | Yes | How to install the package |
-| Quick start | Yes | Minimal working example |
-| Documentation | Yes | Link to full docs |
-| Contributing | Recommended | Link to CONTRIBUTING.md |
-| License | Yes | License type and link |
-
-## Contributing Guide Structure
-
-The contributing guide (`docs/source/development/contributing.md`) should include:
-
-| Section | Contents |
-|---------|----------|
-| Development setup | How to clone, install deps, run tests |
-| Code style | Linting, formatting, conventions |
-| Testing | How to run tests, add new tests |
-| Documentation | How to build docs, docstring style |
-| Pull requests | PR process, commit conventions |
-
-## CHANGELOG Format
-
-Follow [Keep a Changelog](https://keepachangelog.com/) format:
-
-```markdown
-## [Unreleased]
-
-### Added
-- New feature description
-
-### Changed
-- Change to existing functionality
-
-### Fixed
-- Bug fix description
-
-## [0.1.0] - 2025-01-15
-
-### Added
-- Initial release features
-```
-
-### Categories
-
-| Category | Use For |
-|----------|---------|
-| Added | New features |
-| Changed | Changes to existing functionality |
-| Deprecated | Soon-to-be removed features |
-| Removed | Removed features |
-| Fixed | Bug fixes |
-| Security | Vulnerability fixes |
-
-## Markdown Style
-
-### Headings
-
-Use ATX-style headings (`#`) not Setext-style (underlines):
-
-```markdown
-# Good heading
-
-Bad heading
-===========
-```
-
-### Lists
-
-Use `-` for unordered lists, `1.` for ordered lists:
-
-```markdown
-- Item one
-- Item two
-
-1. First step
-2. Second step
-```
-
-### Links
-
-Prefer inline links for short URLs:
-
-```markdown
-See the [documentation](https://latents.readthedocs.io).
-```
-
-Use reference links for repeated or long URLs:
-
-```markdown
-See the [documentation][docs] and [API reference][api].
-
-[docs]: https://latents.readthedocs.io
-[api]: https://latents.readthedocs.io/stable/reference/index.html
-```
+Check the section headings and comparison links in
+[CHANGELOG.md](../../../../CHANGELOG.md) against the release history. Preserve
+historical descriptions of earlier interfaces when reviewing a new release.

@@ -1,14 +1,9 @@
 # Rendered documentation conventions
 
-Audit rendered HTML only when a current build is available or the requesting agent can
-produce one with:
-
-```sh
-uv run sphinx-build -W -b html docs/source docs/_build/html
-```
-
-If the build cannot be run, state the build age or absence as a limitation. Do not infer
-visual correctness from source markup alone.
+Use a current build. Follow the [build instructions](../../../../docs/source/development/documentation.md#building-and-reviewing)
+for the available Python environment. A read-only reviewer can ask the parent
+agent to build the site. If only an older build is available, identify which
+changes could not be verified.
 
 ## Inspection priorities
 
@@ -33,5 +28,6 @@ HTML. Check:
 - signatures, tables, code blocks, and navigation remain usable at representative widths
 - related-reading sections remain focused enough to scan
 
-Long signatures, large tables, and raw LaTeX-like strings are candidates, not findings.
+Inspect a browser rendering for layout, mathematics, and diagrams. Page source
+can contain unprocessed notation that renders correctly after scripts run.
 Report layout problems only after observing overflow, clipping, or unusable navigation.

@@ -6,8 +6,8 @@ Apply this procedure to every documentation audit, regardless of scope.
 
 - Record the requested target, files inspected, relevant source files, exclusions, and
   existing rendered artifacts.
-- Treat generated documentation such as `docs/source/auto_examples/` according to its
-  generator rather than auditing generated text as hand-written source.
+- Trace generated pages to their source. For example, check a Benchmark Gallery
+  result against its script and the summary data used to produce the figure.
 - Read the relevant project configuration before assuming a generic Sphinx, MyST, or
   reStructuredText convention applies.
 
@@ -25,7 +25,10 @@ Apply this procedure to every documentation audit, regardless of scope.
 ## 3. Judge materiality
 
 - Report user impact, correctness, build reliability, or material maintainability issues.
-- Do not report preferences that are absent from project policy.
+- Distinguish project requirements from editorial guidance. A Gallery example
+  can depart from the suggested narrative sequence. Report a problem when the
+  presentation misleads readers, for example by describing a result from one
+  dataset as a general trend.
 - Consolidate repeated symptoms with one root cause. List representative locations and
   state the broader scope.
 - Record intentional exceptions so later audit passes do not repeatedly report them.
@@ -50,8 +53,8 @@ Assign confidence independently:
 
 ## 5. Return the audit
 
-Return findings to the requesting agent or user. Do not write an audit file unless the
-user explicitly requests persistence.
+Return findings in the conversation. A delegated reviewer always stays read-only.
+The agent working directly with the user saves a report only on explicit request.
 
 Use stable rule codes from [check-codes.md](check-codes.md), plus sequential finding
 identifiers local to the response:
