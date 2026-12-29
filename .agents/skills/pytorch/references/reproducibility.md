@@ -10,15 +10,9 @@ draws.
 `torch.manual_seed` and NumPy global seeding mutate independent global random-number
 generators. Setting one does not set the other.
 
-For independent experiment streams, NumPy `SeedSequence.spawn` can derive child seeds
-for local PyTorch and NumPy generators. This seed-derivation role remains useful even
-when every scientific draw is performed in PyTorch. Do not require that machinery for
-a simple isolated test when one explicit generator is sufficient.
-
 A public convenience interface may accept either an integer `seed` or a
-caller-managed `generator`. Keep them mutually exclusive. A seed is convenient for
-one reproducible operation; a generator is appropriate when the caller wants to own
-and advance a random stream across operations.
+caller-managed `generator`. Keep them mutually exclusive. Use a seed to repeat one
+operation and a generator to advance a random stream across operations.
 
 Generator support is not uniform across `torch.distributions`. At the current minimum
 supported PyTorch 2.14 release, `Gamma.rsample()` accepts a generator, while
@@ -30,6 +24,32 @@ as `torch.randn(..., generator=generator)` also provides a direct reparameteriza
 Create a generator on the tensor device used for the draw. A composed simulation may
 advance one generator through parameter, latent-variable, and observation draws. That
 gives one reproducible stream, but changing draw order changes every later value.
+
+## Experiment streams
+
+NumPy's `SeedSequence.spawn()` can derive independent child streams for local
+generators, even when PyTorch performs every draw. Assign the children to tasks
+in a stable order before dispatching work.
+
+For benchmark tasks that must be reproducible in isolation, reuse
+[`benchmarks._common.random`](../../../../benchmarks/_common/random.py).
+It builds a `SeedSequence` with an explicit `spawn_key` from stable identifiers
+and a `RandomStreamRole`. Preserve the identifier order and existing role values
+so a resumed or parallel run can reconstruct each stream independently of worker
+order. A single local generator is sufficient for most isolated tests.
+
+## Paired comparisons
+
+Decide which inputs to share and which to vary. For example, to isolate the
+effect of noise level in group factor analysis (GFA), rescale the same
+standardized noise draws while keeping loadings, offsets, and latent variables
+fixed.
+
+The same seed can produce different draws across devices or dtypes. To isolate
+execution differences, generate observations and initial parameters once,
+then transfer or cast those tensors for each case. When comparing predictions,
+use the same held-out data and a common evaluation precision. See the
+[GFA precision study](../../../../benchmarks/gfa/performance/precision.py).
 
 ## Sampling contracts
 
@@ -72,9 +92,10 @@ compatibility requirements differ.
 
 State reproducibility claims narrowly:
 
-- A fixed generator repeats a random stream for a given environment.
+- Restoring a generator's state repeats its stream in a compatible environment.
+  Reusing the generator without resetting it continues the stream.
 - Deterministic-algorithm mode rejects or replaces nondeterministic operations.
-- Exact agreement is not guaranteed across PyTorch versions, devices, hardware, or
+- Exact agreement is not guaranteed across PyTorch versions, dtypes, devices, or
   all parallel execution orders. The same limitation applies to recipe replay.
 
 Enable deterministic algorithms only when the workflow needs that guarantee, and

@@ -56,9 +56,10 @@ the redundancy before adding cache persistence or a more complicated update prot
 ## Share mathematical kernels
 
 Express a full coordinate ascent variational inference (CAVI) iteration and its
-component updates as pure tensor functions. Use the same mathematical kernels for the
-eager solver, compiled experiments, implicit differentiation, and numerical
-equivalence tests.
+component updates as pure tensor functions. The group factor analysis (GFA)
+solver uses the same updates and objective in eager and compiled execution.
+Keep gradient control in the solver so the underlying functions remain usable
+in differentiable workflows.
 
 Expose typed posterior objects through public functions so their mathematical roles
 and shapes remain clear. A repeated solver may extract their numerical parameters into
@@ -74,6 +75,21 @@ Dimension deletion changes shapes and makes the solution map discontinuous. Duri
 differentiable or compiled fitting, prefer fixed dimensionality. Use masks for exact
 structural constraints, not to turn small posterior relevance into a hard constraint.
 If useful, compact a converged model into a smaller deployment model afterward.
+
+## Convergence at the working precision
+
+When fits stop at different iterations, compare the stopping reasons and
+objective histories. For GFA, check the spacing between representable values
+near the final evidence lower bound (ELBO) against the solver's tolerance.
+Two successive ELBO values can round to the same number and trigger convergence
+while the posterior parameters are still changing.
+
+To distinguish early stopping from differences in the updates, start both fits
+from [matched inputs](reproducibility.md#paired-comparisons) and compare them
+after the same number of completed iterations. A shared iteration limit alone
+still allows one fit to stop earlier. Check outputs relevant to the analysis.
+Nearly identical prediction scores can accompany different estimates of
+latent dimensionality.
 
 ## Assign validation by layer
 

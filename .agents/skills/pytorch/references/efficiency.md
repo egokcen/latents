@@ -42,14 +42,30 @@ without forcing reconstruction of the complete variational state.
 
 ## Profiling and timing
 
-Profile before changing mathematical or state-management contracts. Match data,
-initialization, dtype, thread settings, stopping policy, and measured work when
-comparing implementations.
+Start with the existing
+[benchmark studies](../../../../docs/source/development/benchmarks/running.md).
+For group factor analysis (GFA), use `scaling` for numerical iterations,
+`fit-timing` for complete fits, `execution-comparison` for devices, threads, and
+compilation, and `precision` for fit time, prediction, and selected dimensionality.
+Use focused profiling to explain a measured difference.
+
+When comparing implementations, hold the data, initialization, dtype, thread
+settings, stopping policy, and measured work fixed except for the factor under
+study. See [paired comparisons](reproducibility.md#paired-comparisons) for
+matching inputs across devices and precisions.
 
 - Time pure numerical kernels separately from solver orchestration and complete fits.
+- For complete fits, compare elapsed time, iteration counts, and stopping reasons.
+  If a faster fit stopped earlier, check how precision affects
+  [convergence](probabilistic-inference.md#convergence-at-the-working-precision).
 - Record central processing unit (CPU) thread counts and the numerical libraries used
   for linear algebra. Multithreading can help larger matrix operations while slowing
   small workloads through coordination overhead.
+- Record matrix multiplication precision separately from tensor dtype. For example,
+  the [timing settings](../../../../benchmarks/gfa/performance/_runtime.py) request
+  full single precision for `float32` matrix products on NVIDIA graphics
+  processing units. Restore process-wide thread and precision settings on exit,
+  including after failures.
 - Warm up libraries, devices, and compiled functions before steady-state timing.
 - Use repeated measurements and report dispersion rather than one wall-clock sample.
 - Synchronize accelerator work around host timers or use device events. Asynchronous
@@ -70,24 +86,27 @@ comparing implementations.
 
 ## Compilation
 
-Compile the largest cohesive numerical region that remains pure and avoids excessive
-graph breaks or recompilation. For iterative inference, compare component updates, a
-complete parameter step, and the parameter-step-plus-objective calculation rather than
-assuming that the smallest or largest region will perform best.
+Choose what to compile by measuring representative workloads. For iterative
+inference, compare individual updates, a complete parameter step, and the step
+with its objective evaluation. In compiled mode, GFA optimizes the updates
+and objective together.
 
 Callbacks, logging, scalar extraction, convergence checks, and data-dependent
 model-selection decisions belong outside compiled regions. Test candidate library
 regions with `fullgraph=True` to expose unsupported operations rather than silently
 relying on graph breaks.
 
-Monitor recompilation when tensor shapes, dtype, device, gradient tracking, or Python
-values vary. A compiled result is useful only if representative workloads reuse it
-enough to amortize tracing and compilation.
+Check for recompilation when shapes, strides, dtype, device, gradient tracking,
+or Python values change. Test successive iterations using the previous outputs
+as inputs. Cholesky factors can have the same shape as their initial values but
+different memory layouts. Measure the cost of any copy needed to stabilize strides.
 
-Measure eager and compiled steady-state execution separately from compilation cost.
-Report the amortization regime. Compilation can change operation selection and
-reduction order, so compare outputs and gradients at scientifically justified
-tolerances.
+Time the first compiled call separately. If later iterations are faster than
+eager execution, estimate how many iterations it takes to recover the startup
+cost. Compare that count with observed iterations to convergence and check
+whether the compiled calculation is reused. Compilation can change operation
+selection and reduction order, so compare outputs and any required gradients
+at scientifically justified tolerances.
 
 ## Function transforms and memory
 
