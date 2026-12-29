@@ -1,20 +1,12 @@
 # Probabilistic inference in PyTorch
 
-## Separate model, state, and solver
+## Separate model, variational state, and solver
 
-Keep these roles distinct even when the high-level API presents them together:
-
-- The model specifies the generative structure and callable transformations.
-- Variational state contains the current posterior parameters.
-- The solver owns initialization, iteration, convergence, callbacks, and
-  optimization-specific configuration, including any discrete execution state that
-  affects later updates.
-- A fit result contains diagnostics and data-specific outputs that are not intrinsic
-  persistent model state.
-
-Do not store a training dataset's latent posterior on the model by default. Return
-data-specific posterior objects from inference, and persist them only when the user
-requests it.
+Follow the [state ownership table](../../../../docs/source/development/architecture.md#fitting-and-state-ownership)
+when adding a tensor. Decide whether it must move with the model, be available
+to resume a fit, or accompany a particular dataset. For example, a training
+latent posterior belongs in the fit result and the solver checkpoint. Saving
+the fitted model alone should omit it.
 
 When a high-level fit mutates a model, update persistent fitted buffers only after the
 solver and fit-result construction succeed. A failure or interrupt should leave the
@@ -93,16 +85,10 @@ latent dimensionality.
 
 ## Assign validation by layer
 
-- Tensor value objects validate local types, shapes, dtypes, devices, and structural
-  compatibility.
-- Models validate public workflow compatibility, such as observations matching the
-  stored prior and posterior.
-- Solvers validate numerical policy, initialization, convergence, and continuation
-  invariants.
-
-Avoid repeating the same expensive tensor-value checks inside every coordinate update.
-Validation that inspects tensor values may synchronize accelerator execution, so keep
-it at an appropriate boundary unless an iteration can newly violate the invariant.
+Validate fixed inputs before the loop. For example, the solver can check
+observations for finiteness once. The objective changes on each iteration,
+so check each new value.
+Inspecting tensor values can [synchronize accelerator execution](autograd.md#avoid-unintended-accelerator-synchronization).
 
 ## Linear algebra and covariance structure
 

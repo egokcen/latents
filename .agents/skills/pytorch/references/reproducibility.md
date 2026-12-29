@@ -2,17 +2,15 @@
 
 ## Random-number ownership
 
-Use explicit `torch.Generator` instances for PyTorch factories, initialization,
-posterior sampling, and simulation so draws do not depend on test order or unrelated
-global state. Use a NumPy `Generator` when a workflow genuinely performs NumPy random
-draws.
+Use a seed to repeat one operation and a caller-managed `torch.Generator` to
+advance a stream across operations. When an interface accepts both, keep them
+mutually exclusive. For example, `GFAModel.fit()` accepts either option for
+fresh initialization. A warm start or continuation uses neither.
 
-`torch.manual_seed` and NumPy global seeding mutate independent global random-number
-generators. Setting one does not set the other.
-
-A public convenience interface may accept either an integer `seed` or a
-caller-managed `generator`. Keep them mutually exclusive. Use a seed to repeat one
-operation and a generator to advance a random stream across operations.
+Document which generator supplies unseeded draws. For example, group factor
+analysis (GFA) simulation uses PyTorch's default generator when `seed=None`.
+Pass a caller-supplied generator through every draw without reseeding global
+state.
 
 Generator support is not uniform across `torch.distributions`. At the current minimum
 supported PyTorch 2.14 release, `Gamma.rsample()` accepts a generator, while
@@ -40,10 +38,9 @@ order. A single local generator is sufficient for most isolated tests.
 
 ## Paired comparisons
 
-Decide which inputs to share and which to vary. For example, to isolate the
-effect of noise level in group factor analysis (GFA), rescale the same
-standardized noise draws while keeping loadings, offsets, and latent variables
-fixed.
+Decide which inputs to share and which to vary. For example, to vary only the
+noise level in a simulated GFA dataset, rescale the same standardized noise
+draws while keeping loadings, offsets, and latent variables fixed.
 
 The same seed can produce different draws across devices or dtypes. To isolate
 execution differences, generate observations and initial parameters once,
@@ -84,9 +81,10 @@ Distinguish a reproducibility recipe from a realized simulation result:
 - A result stores the realized parameter draws, latent variables, and observations.
   It restores those tensors without depending on random-number implementation details.
 
-A recipe with no seed cannot promise replay of the same realization. A stored result
-remains useful in that case. Version recipe and result schemas independently when their
-compatibility requirements differ.
+For GFA, `save_simulation_recipe()` requires a configured seed. Use
+`save_simulation_result()` to preserve an unseeded realization. Follow the
+[persistence conventions](../../../../docs/source/development/architecture.md#persistence-boundaries)
+when changing either schema.
 
 ## Determinism
 
@@ -104,13 +102,15 @@ bitwise equality.
 
 ## Tests
 
-- Give each randomized test its own generator.
-- Avoid fixtures that share advanced generator state unless sharing is under test.
-- Seed both NumPy and PyTorch when a mixed-framework path uses both.
-- Assert statistical properties with a justified sample size and tolerance rather
-  than treating one frozen realization as a general oracle.
-- Use fixed-seed end-to-end cases for scientific regression properties such as
-  structural recovery, not as substitutes for distribution-level statistical tests.
+Follow the [testing guide](../../../../docs/source/development/testing.md#control-randomness-and-statistical-checks)
+for statistical assertions. For reproducibility tests:
+
+- Give each test a local seed or generator. If both NumPy and PyTorch draw
+  random values, control each stream explicitly. Deriving a seed with NumPy's
+  `SeedSequence` alone does not require a NumPy generator.
+- Check that a seeded operation leaves the default generator unchanged. For
+  a caller-managed generator, check that repeated calls advance its state
+  and that restoring its initial state reproduces the sequence.
 - Restore any global dtype, deterministic-mode, or backend setting changed by a test.
 - Test reproducible initialization separately from reproducible posterior or
   observation sampling.

@@ -40,9 +40,9 @@ Do not make a class an `nn.Module` solely because it contains tensors.
   tensor bundles.
 
 An inference algorithm can learn a value without making it an `nn.Parameter`.
-Conversely, a CAVI estimate may need an explicit parameterized representation when a
-later optimizer should fine-tune it. Keep that conversion explicit when the two roles
-would otherwise make the primary model state ambiguous.
+For example, `GFAModel` keeps fitted estimates in buffers. To fine-tune an
+estimate with a gradient-based optimizer, explicitly construct the optimizer's
+parameters from the estimate.
 
 Register nested modules through normal attributes, `ModuleList`, or `ModuleDict`.
 Create constants from an existing tensor or pass dtype and device explicitly.
@@ -75,13 +75,14 @@ behavior actually promised by the public API.
 
 ## Validation
 
-Do not equate a non-`None` gradient with correctness. For delicate paths:
+Follow the [differentiability checks](../../../../docs/source/development/testing.md#verify-differentiability)
+for the path under test. For example, a fitted `GFAModel` should propagate
+gradients to new observations even though fitting ran under `torch.no_grad()`.
 
-- use `torch.autograd.gradcheck` in double precision;
-- compare against finite differences or an independently derived reference;
-- test vector-Jacobian products in several directions;
-- avoid nondifferentiable model-selection or active-set boundaries in gradient tests;
-- check gradients for finiteness and plausible scale.
+Use `torch.autograd.gradcheck` on small double-precision inputs away from
+discrete selection thresholds. For vector outputs, a gradient of the sum
+can hide errors that cancel across entries. Check the full output or test
+vector-Jacobian products in several directions.
 
 `.detach()` shares storage. Clone when an independent value will be mutated. Avoid
 `retain_graph=True` unless repeated backward passes genuinely require it.

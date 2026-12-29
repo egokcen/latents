@@ -9,6 +9,11 @@ Keep standalone fitting straightforward and the underlying calculations reusable
 in differentiable workflows. Preserve probabilistic meaning, numerical behavior,
 and gradient connectivity on differentiable paths.
 
+Use the [package architecture](../../../docs/source/development/architecture.md)
+for shared design decisions and the [testing guide](../../../docs/source/development/testing.md)
+for validation requirements. The references below cover PyTorch implementation
+choices and checks.
+
 Read only the references relevant to the task:
 
 - Modules, parameters, buffers, gradient modes, and graph integrity:
@@ -27,9 +32,9 @@ interfaces before recommending adoption.
 The public tensor convention is feature-last. Static fitting data have shape
 `(n_samples, observation_dim)`, batched simulated observations have shape
 `(*sample_shape, n_samples, observation_dim)`, and static latent variables replace the
-final dimension with `latent_dim`. Use `observation_dim` and `latent_dim` in the public
-API. For future time-series methods, place time immediately before the feature
-dimension.
+final dimension with `latent_dim`. Use `observation_dim` and `latent_dim` in public
+interfaces. Follow the [extension guide](../../../docs/source/development/extending.md)
+when designing a new method or solver.
 
 Numerical kernels preserve the dtype and device of their tensor inputs without silent
 casting. Scientific factories may deliberately default to `torch.float64`. Never

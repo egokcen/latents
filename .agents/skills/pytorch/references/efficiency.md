@@ -29,25 +29,17 @@ Accelerator launch overhead and small decompositions can dominate nominal parall
 
 ## Repeated iterative calculations
 
-Use typed posterior objects at public boundaries so shapes and probabilistic meaning
-remain explicit. When profiling shows that repeated reconstruction is material, an
-iterative solver may carry a compact, compiler-compatible collection of parameter
-tensors between iterations and reconstruct the typed state only for a return value,
-checkpoint, or callback that requests it.
-
-Keep one tensor implementation for eager, compiled, and differentiable execution when
-their mathematics is identical. Do not add a mutation-heavy fast path solely to improve
-a microbenchmark. Lightweight progress callbacks should consume iteration metadata
-without forcing reconstruction of the complete variational state.
+Profile the [shared numerical updates](probabilistic-inference.md#share-mathematical-kernels)
+separately from the cost of reconstructing typed posterior objects. Check
+whether a progress callback requesting only the iteration number and objective
+forces reconstruction of the complete variational state. Measure the effect
+on a representative fit before introducing a separate implementation.
 
 ## Profiling and timing
 
-Start with the existing
-[benchmark studies](../../../../docs/source/development/benchmarks/running.md).
-For group factor analysis (GFA), use `scaling` for numerical iterations,
-`fit-timing` for complete fits, `execution-comparison` for devices, threads, and
-compilation, and `precision` for fit time, prediction, and selected dimensionality.
-Use focused profiling to explain a measured difference.
+Choose an existing [benchmark study](../../../../docs/source/development/benchmarks/running.md#choosing-a-study)
+that measures the work of interest. Use focused profiling to explain a measured
+difference, then [repeat the timing without the profiler](../../../../docs/source/development/benchmarks/design.md#memory-and-profiling).
 
 When comparing implementations, hold the data, initialization, dtype, thread
 settings, stopping policy, and measured work fixed except for the factor under
@@ -73,6 +65,7 @@ matching inputs across devices and precisions.
   work.
 - For differentiable workflows, identify the gradient target and measure forward and
   backward execution separately. Include memory retained for gradient calculation.
+  Clear accumulated gradients between independent repetitions.
 - Use `torch.profiler` to attribute operator time, device activity, allocation, and
   transfers. Treat profiler measurements as diagnostic because shape and stack
   recording can add overhead and retain tensor references.
@@ -88,8 +81,8 @@ matching inputs across devices and precisions.
 
 Choose what to compile by measuring representative workloads. For iterative
 inference, compare individual updates, a complete parameter step, and the step
-with its objective evaluation. In compiled mode, GFA optimizes the updates
-and objective together.
+with its objective evaluation. The group factor analysis solver compiles the
+updates and objective together.
 
 Callbacks, logging, scalar extraction, convergence checks, and data-dependent
 model-selection decisions belong outside compiled regions. Test candidate library
