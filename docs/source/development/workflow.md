@@ -143,6 +143,11 @@ them:
 - `.claude/` and `.codex/` contain the minimal configuration needed to connect each
   host to the shared instructions and skills.
 
-The developer guide remains the source of truth for durable project policies. Agent
-instructions point to the relevant guide rather than maintaining a separate copy of
-the same guidance.
+Latents provides read-only agents for reviewing tests and documentation in both
+Claude Code and Codex. For example, you can ask the test reviewer to check whether
+a numerical test computes its expected result independently of the implementation.
+The reviewer returns its findings in the conversation so you can discuss them
+before making changes.
+
+The developer guide defines project conventions. Agent instructions summarize
+the essentials and link to the relevant pages.

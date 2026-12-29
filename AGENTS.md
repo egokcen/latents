@@ -20,11 +20,11 @@ uv sync --python 3.13 --all-groups
 # Run the complete test suite with coverage
 uv run pytest
 
-# Run one test module or one test
+# Run one test module or one test class
 uv run pytest tests/test_gfa/test_model/test_fit.py
 uv run pytest tests/test_gfa/test_model/test_fit.py::TestGFAModelFit
 
-# Skip tests that fit complete models
+# Skip convergence-oriented or expensive fits
 uv run pytest -m "not fit"
 
 # Run code checks
@@ -40,7 +40,8 @@ uv build
 ```
 
 Use `uv sync --python 3.11 --group test` to test on Python 3.11. The `doc` group
-and `--all-groups` require Python 3.13 or later.
+and `--all-groups` require Python 3.13 or later. With an older project interpreter,
+use the [isolated documentation build](docs/source/development/documentation.md#building-and-reviewing).
 The package metadata and continuous integration matrix are the source of truth for the
 complete supported range.
 
@@ -104,7 +105,7 @@ The developer guide is the canonical source for detailed policies:
 - [Development workflow](docs/source/development/workflow.md)
 - [Testing and scientific validation](docs/source/development/testing.md)
 - [Documentation](docs/source/development/documentation.md)
-- [Benchmark design](docs/source/development/benchmarks/design.md)
+- [Benchmarking](docs/source/development/benchmarks/index.md)
 - [Contributing](docs/source/development/contributing.md)
 
 ## Agent infrastructure
@@ -114,7 +115,6 @@ The developer guide is the canonical source for detailed policies:
   skill when a task matches its scope.
 - `.claude/agents/` and `.codex/agents/` contain only thin, host-specific adapters.
   Keep reusable procedures and report formats in skills.
-- Audit agents return findings to the requesting conversation. Create a persistent
-  audit report only when the user explicitly requests one.
-- Claude audit adapters are intentionally read-only. If useful validation requires
-  shell access or would modify files, ask the orchestrating agent to perform it.
+- Audit agents are read-only. They return findings to the parent agent and ask it
+  to run checks that require additional permissions. The parent agent saves a report
+  only when the user explicitly requests one.
