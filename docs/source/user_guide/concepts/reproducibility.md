@@ -152,12 +152,17 @@ complete result when the exact realized tensors must remain available across sof
 updates or computing environments. The {ref}`simulation example
 <sphx_glr_auto_examples_gfa_plot_1_simulation.py>` demonstrates both approaches.
 
+(reproducibility-limits)=
 ## Understand the limits of reproducibility
 
 A fixed seed or generator repeats a random stream under a given implementation. It
 does not guarantee bitwise-identical results across PyTorch releases, devices,
-hardware, or every parallel execution order. In particular, CPU and accelerator
-results should not be expected to match exactly.
+hardware, or every parallel execution order. Even the initial parameter values
+can differ when you reuse a seed on another device or switch between single and
+double precision. To isolate the effect of precision during fitting, the
+{ref}`fitting precision study <sphx_glr_auto_benchmarks_gfa_plot_4_execution.py>`
+generates one set of initial values for each comparison and converts it to both
+precisions.
 
 PyTorch can require deterministic implementations where they are available:
 

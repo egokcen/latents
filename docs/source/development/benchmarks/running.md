@@ -135,14 +135,36 @@ The report already specifies the workload and devices. Leave out `--smoke` and
 
 ## Refreshing the Gallery
 
-Before publishing a full run, review the individual measurements and the
-{doc}`study design <design>`. Check convergence and unusual results, and
-confirm that the conditions support the comparisons on the page. A small
+**Before a full run.** Start from a clean checkout of the revision you want
+to measure. The manifest records the Git commit and whether you have local
+changes, but it cannot reconstruct those changes. Latents derives its version
+from Git, so check that the checkout includes the relevant tags.
+
+uv normally rebuilds Latents when the commit or tags change. Local edits can
+also affect the version recorded at installation. To check exactly which
+version the benchmark will report, reinstall Latents from the clean checkout
+and print its version before starting the study.
+
+```sh
+git status --short
+git describe --tags --long
+uv run --locked --group benchmark --reinstall-package latents \
+    python -c "import latents; print(latents.__version__)"
+```
+
+On a development revision, check that the commit identifiers in the printed
+version and in `git describe` agree. One may be abbreviated. At a release tag
+such as `v0.0.6`, expect the release version `0.0.6`.
+
+**Review the results.** Inspect individual measurements for convergence
+issues and unusual results. Confirm that the {doc}`study design <design>`
+supports the comparisons on the page. A small
 `--smoke` run or a CPU-only run of a device comparison cannot supply the full
 Gallery results.
 
-Copy the study's `*-summary.csv` and `manifest.json` together into the matching
-directory under `benchmarks/gallery/data/gfa/`.
+**Update the figures and tables.** Copy the study's `*-summary.csv` and
+`manifest.json` together into the matching directory under
+`benchmarks/gallery/data/gfa/`.
 
 - The scientific studies use `recovery/` and `dimensionality/`.
 - The runtime page reads `runtime/scaling/` and `runtime/fit-timing/`.
@@ -164,3 +186,24 @@ uv run --isolated --locked --python 3.13 --group doc \
 Inspect the rendered figures and tables. Check the numerical examples and
 conclusions in `benchmarks/gallery/gfa/` against the new results before
 committing the reviewed summaries, manifests, and any changes to the pages.
+
+## Extending a study
+
+The GFA studies are organized under `benchmarks/gfa/` in `recovery/`,
+`dimensionality/`, and `performance/`. Adding a sample count to an existing
+sweep usually requires only a change to the study design. Adding a recovery
+metric also affects which values each fit records and how the study summarizes
+them.
+
+| Task | Where to start |
+| --- | --- |
+| Change the conditions or workloads | The study's `design.py` |
+| Change how a scientific study generates data or scores fits | The study's `simulation.py` or `metrics.py` |
+| Change the timing procedure | The relevant study module in `benchmarks/gfa/performance/` |
+| Revise a figure or table | The study's plotting or table helpers and the corresponding script in `benchmarks/gallery/gfa/` |
+| Test a change | The corresponding tests in `tests/test_benchmarks/` |
+
+Keep calculations specific to a study alongside that study. The GFA studies
+share simulation components in `benchmarks/gfa/simulation/`. Utilities such as
+recording the computing environment apply across models and live in
+`benchmarks/_common/`.

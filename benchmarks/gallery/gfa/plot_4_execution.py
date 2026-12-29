@@ -57,8 +57,12 @@ plt.show()
 # With only 32 observed features (left column), the GPU first overtakes the CPU
 # at 10,000 samples in eager mode and at 4,000 samples in compiled mode. At the
 # largest data size (top-right cell of each panel), the A100 is about 30 times faster
-# than the CPU in eager mode and 24 times faster in compiled mode. GPU memory allocated
-# to tensors peaked at about 408 MiB at the largest grid point in eager mode.
+# than the CPU in eager mode and 24 times faster in compiled mode. At that size,
+# GPU memory allocated to tensors peaked at about 408 MiB in eager mode.
+#
+# These speedups apply to individual iterations after warm-up. For a complete
+# analysis, the time saved also depends on data transfer, initialization,
+# compilation, and the number of iterations to convergence.
 #
 # CPU threading also matters as the work grows. In eager double precision, one and
 # eight threads take similar time on the small workload sized to match the
@@ -100,9 +104,10 @@ format_compilation_table(EXECUTION_SUMMARY)
 # iterations. For that workload, we measured iteration time only.
 #
 # The three workloads timed through convergence in the eager, double-precision
-# runtime study took about 670 to 1,560 iterations. Their lowest estimated
-# break-even point here was about 3,500 iterations. For a single fit at those sizes,
-# eager execution is a good starting point when compilation would occur at startup.
+# runtime study took about 670 to 1,560 iterations. Across those workloads,
+# the lowest estimated break-even point in double precision was about 3,750
+# iterations. For a single fit at those sizes, eager execution is a good
+# starting point when compilation would occur at startup.
 # The :ref:`fitting guide <gfa-execution-mode>` shows how to enable compilation.
 
 
@@ -119,8 +124,9 @@ format_compilation_table(EXECUTION_SUMMARY)
 # Each simulation supplies 4,000 training samples and a separate set of 1,000 held-out
 # samples. The smaller workload uses the first 1,000 training samples. At both sizes,
 # we fit 20 candidate latent dimensions in eager mode with the solver's default
-# stopping settings. Each precision pair starts from the same observations and
-# initialization, cast to the appropriate data type.
+# stopping settings. Both fits in each pair start from the same observations
+# and initial parameter values. We prepare these inputs in the appropriate
+# precision before starting the timer for each fit.
 #
 # After fitting, we evaluate every model in double precision on the CPU. As in the
 # :ref:`worked fitting example <sphx_glr_auto_examples_gfa_plot_2_fitting.py>`,

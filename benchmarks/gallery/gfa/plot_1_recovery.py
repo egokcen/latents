@@ -28,8 +28,9 @@ better:
   automatic relevance determination (ARD) variances.
 - **Signals and prediction** report one minus the coefficient of determination,
   ``1 - R²``, as unexplained variance. Denoised-signal recovery evaluates the fitted
-  latent representation of the training samples. Cross-group prediction evaluates
-  1,000 independent held-out samples.
+  latent representation of the training samples. We evaluate
+  :ref:`leave-group-out prediction <gfa-leave-group-out>` on 1,000 independent
+  held-out samples.
 """
 
 from pathlib import Path
@@ -112,13 +113,18 @@ plt.show()
 # More groups primarily challenge ARD recovery
 # --------------------------------------------
 #
-# This sweep increases :math:`M`, the number of groups, while holding the total observed
-# dimensionality at 30. Subspace, offset, noise-variance, signal, and prediction errors
-# remain nearly constant across their respective panels. ARD variance is the clear
-# exception (center, purple): more groups mean fewer observed dimensions and therefore
-# fewer loading entries per group-level latent precision. The resulting trend is close
-# to the gray :math:`M^{1/2}` reference. Cross-group prediction is undefined for the
-# single-group condition, so the pink curve begins at two groups.
+# This sweep divides 30 observed features evenly among an increasing number of
+# groups :math:`M`. Subspace, offset, and noise-variance errors remain nearly
+# constant (left and center panels). ARD variance error increases (center, purple)
+# because each group has fewer loading entries from which to estimate the
+# precision of each latent variable. The trend is close to the gray
+# :math:`M^{1/2}` reference.
+#
+# Denoising error stays nearly flat (right, brown). All 30 features are available
+# to infer the latent variables regardless of how we group them. Cross-group
+# prediction error decreases modestly (right, pink). As groups get smaller,
+# withholding one group leaves more features available for inference. The pink
+# curve starts at two groups because prediction requires at least one other group.
 
 plot_recovery_sweep(RECOVERY_SUMMARY, sweep="n_groups")
 plt.show()

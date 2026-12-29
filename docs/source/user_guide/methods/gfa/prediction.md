@@ -60,6 +60,7 @@ inferred from the source data, and observation noise has zero conditional mean. 
 predictions will therefore often span a narrower range than the observed target
 values.
 
+(gfa-leave-group-out)=
 ## Evaluate leave-group-out prediction
 
 Leave-group-out prediction treats each group as the target in turn and uses every
@@ -90,6 +91,10 @@ indicate more accurate predictions, while values below zero indicate performance
 than predicting each feature's sample mean. Mean squared error retains the squared
 units and scale of the observations, so comparisons across datasets may require
 consistent preprocessing.
+
+The {ref}`recovery and prediction benchmark <sphx_glr_auto_benchmarks_gfa_plot_1_recovery.py>`
+shows how the fraction of unexplained variance, $1 - R^2$, changes with the
+number of training samples and the strength of the signal.
 
 Use
 {func}`~latents.gfa.prediction.leave_group_out_predictive_performance` when only the

@@ -12,11 +12,13 @@ The study varies sample count and the generating signal-to-noise ratio (SNR).
 We set the same target SNR for every observed feature.
 Within each repetition, noise levels share the same generating loadings, latent
 variables, and standardized noise draws. Smaller datasets use the first samples
-of the largest dataset. Every point averages 20 independent repetitions, with
-shading showing one standard error of the mean on either side.
+of the largest dataset. We run 20 independent repetitions of each condition.
+The curves show means across repetitions, with shading indicating one standard
+error of the mean on either side.
 
 After fitting, :func:`~latents.gfa.analysis.analyze_dimensionality` selects variables
-that each account for at least 2% of estimated shared variance. All 10 generating
+that each account for at least 2% of the
+:ref:`estimated shared variance <gfa-loading-energy>`. All 10 generating
 variables meet this threshold in the simulated model. The group must also have an
 estimated SNR of at least 0.001 for any variables to be selected.
 """
@@ -129,3 +131,9 @@ plt.show()
 # directions in observation space. A sharp drop after the leading values can
 # indicate that fewer directions account for most of the fitted loading energy
 # than the selected count suggests.
+#
+# With multiple observation groups, even an accurate count leaves a second
+# question open. Which groups does each latent variable involve? The
+# :ref:`worked fitting example <sphx_glr_auto_examples_gfa_plot_2_fitting.py>`
+# shows how to identify variables shared across groups and those specific to
+# one group.

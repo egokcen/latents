@@ -152,7 +152,9 @@ then give the same ELBO value and trigger convergence earlier. In the
 one dataset yielded six selected latent variables in single precision and
 five in double precision, with nearly identical held-out prediction scores.
 If your conclusions depend on dimensionality, check that the selected counts
-remain stable when you repeat the fit in double precision.
+remain stable when you repeat the fit in double precision. Keep in mind that
+{ref}`reusing a seed <reproducibility-limits>` across precisions can give the
+two fits different starting values.
 
 ## Warm starts, continuation, and callbacks
 
@@ -289,8 +291,12 @@ and visualization on simulated data with known structure.
 
 ### Choose thresholds in context
 
-The default thresholds provide a practical starting point, not a universal definition
-of scientific relevance. Conclusions near either threshold should be checked for
+The default thresholds provide a practical starting point. The
+{ref}`dimensionality benchmark <sphx_glr_auto_benchmarks_gfa_plot_2_dimensionality.py>`
+shows how the number of variables selected with these thresholds changes with
+sample count and signal strength, even when the generating dimensionality stays fixed.
+
+Conclusions near either threshold should be checked for
 sensitivity to reasonable alternatives. Loading structure, SNR, prediction on held-out
 data, and domain knowledge provide complementary evidence. When comparing datasets or
 experimental conditions, use a consistent analysis convention and report the selected

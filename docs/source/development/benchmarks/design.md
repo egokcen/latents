@@ -166,6 +166,12 @@ SNRs by rescaling the same noise draws. At a given sample count, each dataset
 therefore contains the same underlying signal. Pairing the datasets this way
 makes it easier to see how noise affects recovery.
 
+In both the recovery and dimensionality studies, each fit has its own
+initialization seed. Differences between fits can therefore reflect different
+starting values even when the simulations share random draws. To isolate the
+effect of numerical precision, the fitting precision study generates one set
+of starting values for each pair of fits and converts it to both precisions.
+
 **Random streams.** Separate random number generators give us control over
 which draws the conditions share. For example, changing how we initialize a
 fit leaves the simulated observations unchanged. The recovery and dimensionality
