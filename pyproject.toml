@@ -154,7 +154,7 @@ known-first-party = ["latents"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = [
-    "--cov=latents",
+    "--cov",
     "--cov-report=xml",
     "--cov-report=term-missing",
     "-v",
@@ -164,10 +164,14 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src/latents"]
+source_dirs = ["src/latents", "benchmarks"]
+# Sphinx executes the Gallery scripts during the documentation build.
+omit = ["benchmarks/gallery/*"]
 branch = true
 
 [tool.coverage.report]
+# Keep the default terminal and Codecov reports focused on the shipped package.
+include = ["src/latents/*"]
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",

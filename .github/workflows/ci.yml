@@ -69,12 +69,17 @@ jobs:
       - name: Run tests
         run: uv run --no-sync pytest
 
-      - name: Upload coverage
+      - name: Report benchmark coverage
+        if: matrix.python-version == '3.12'
+        run: uv run --no-sync coverage report --include="benchmarks/*" -m
+
+      - name: Upload package coverage
         if: matrix.python-version == '3.12'
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
+          disable_search: true
           fail_ci_if_error: false
 
   docs:

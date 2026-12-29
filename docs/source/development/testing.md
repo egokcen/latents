@@ -14,7 +14,7 @@ Latents uses [pytest](https://docs.pytest.org/en/stable/). Run the smallest rele
 test while developing, then expand validation in proportion to the change:
 
 ```sh
-# One module or one test
+# One module or one test class
 uv run pytest tests/test_gfa/test_analysis.py
 uv run pytest tests/test_gfa/test_analysis.py::TestAnalyzeDimensionality
 
@@ -30,6 +30,25 @@ a materially expensive model fit. Apply the marker when fitting occurs inside a 
 as well as when it occurs directly in a test. Small tests with a fixed, low iteration
 limit remain in the fast suite even when they call `model.fit()`. See the
 {doc}`development workflow <workflow>` for the complete set of validation commands.
+
+### Inspect coverage
+
+Each pytest run records line and branch coverage for both `src/latents/` and
+`benchmarks/`. The terminal summary and the `coverage.xml` file sent to Codecov
+cover only the Python package, so changes to the benchmark suite leave the
+package coverage percentage comparable across runs.
+
+To see which lines of benchmark code the tests missed, run the following command
+from the repository root after `uv run pytest`:
+
+```sh
+uv run coverage report --include="benchmarks/*" -m
+```
+
+The command reads the coverage data from the most recent test run without
+rerunning any tests. If you selected only a few tests, the report reflects
+only those tests. Sphinx runs the Benchmark Gallery scripts during the
+documentation build, so they are excluded from test coverage.
 
 ## Organize test code
 
@@ -134,8 +153,8 @@ continuing from the equivalent in-memory solver state.
 
 ## Validate scientific behavior
 
-Scientific tests should target identifiable consequences of the model. Group Factor
-Analysis (GFA), like other factor models, is not fully identifiable: equivalent fits can
+Scientific tests should target identifiable consequences of the model. Group factor
+analysis (GFA), like other factor models, is not fully identifiable. Equivalent fits can
 differ by latent ordering and sign, and dimensions with the same group-sparsity pattern
 can differ by a rotation. Elementwise parameter equality is therefore often the wrong
 criterion.
@@ -164,6 +183,11 @@ The two evidence layers serve different purposes:
 | Regression, edge-case, and failure-path coverage | Recovery as sample count, dimensionality, group structure, or signal-to-noise ratio changes |
 | Numerical and differentiability checks | Runtime, memory, device, and compilation comparisons |
 | Fixed cases suitable for continuous integration | Tables and figures for scientific interpretation |
+
+The tests in `tests/test_benchmarks/` check the benchmark code itself. For
+example, a small test can check that two fits at different numerical precisions
+start from the same data. The benchmark then measures how changing precision
+affects the results.
 
 A benchmark can reveal scaling behavior or asymptotic recovery that would be too slow
 or too qualitative for continuous integration. Its result is evidence over the studied
