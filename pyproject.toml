@@ -6,7 +6,8 @@ build-backend = "hatchling.build"
 name = "latents"
 description = "PyTorch tools for latent variable modeling and dimensionality reduction"
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "LICENSES/Matplotlib.txt"]
 requires-python = ">=3.11.5"
 dynamic = ["version"]
 authors = [{ name = "Evren Gokcen", email = "egokcen@cmu.edu" }]

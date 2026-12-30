@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   environments
 - Added PyTorch 2.14 or newer as a runtime dependency
 - Raised the minimum supported Python version from 3.10 to 3.11.5
+- Changed the project license from the MIT License to the Apache License 2.0
 
 ### Removed
 

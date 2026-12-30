@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.abspath("../.."))
 # Project information
 project = "latents"
 author = "Evren Gokcen"
-copyright = f"{datetime.now().year}, {author}"
+copyright = f"2024-{datetime.now().year}, {author}"
 release = get_version("latents")
 version = release  # Full version; reconsider at 1.0
 

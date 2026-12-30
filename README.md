@@ -7,8 +7,8 @@
 <div align="center">
 
 [![PyPI Version](https://img.shields.io/pypi/v/latents.svg)](https://pypi.org/project/latents/)
-[![Python Versions](https://img.shields.io/pypi/pyversions/latents.svg)](https://pypi.org/project/latents/)
-[![License](https://img.shields.io/pypi/l/latents.svg)](https://github.com/egokcen/latents/blob/main/LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://latents.readthedocs.io/latest/user_guide/getting_started.html#installation)
+[![License](https://img.shields.io/badge/License-Apache_2.0-green.svg)](https://github.com/egokcen/latents/blob/main/LICENSE)
 
 [![CI](https://github.com/egokcen/latents/actions/workflows/ci.yml/badge.svg)](https://github.com/egokcen/latents/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/egokcen/latents/branch/main/graph/badge.svg)](https://codecov.io/gh/egokcen/latents)
@@ -148,4 +148,6 @@ Please consult the
 ## License
 
 Latents is available under the
-[MIT License](https://github.com/egokcen/latents/blob/main/LICENSE).
+[Apache License 2.0](https://github.com/egokcen/latents/blob/main/LICENSE).
+See [NOTICE](https://github.com/egokcen/latents/blob/main/NOTICE) for third-party
+attribution.

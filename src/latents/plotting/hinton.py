@@ -24,7 +24,7 @@ def hinton_diagram(
     element, and the size of each square reflects the magnitude of the
     corresponding element.
 
-    Code adapted from `here
+    Adapted from `Matplotlib's Hinton diagram example
     <https://matplotlib.org/stable/gallery/specialty_plots/hinton_demo.html>`_.
 
     Parameters
