@@ -482,10 +482,13 @@ class TestCAVIContinuation:
         ):
             torch.testing.assert_close(actual_tensor, expected_tensor, rtol=0, atol=0)
 
-    def test_preserves_convergence_iteration(self) -> None:
-        """A resumed run converges on the same cycle as an uninterrupted run."""
-        observations = _make_observations()
-        prior = _make_prior()
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_preserves_convergence_iteration_despite_roundoff(
+        self, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Rounding during validation leaves the next stopping decision unchanged."""
+        observations = _make_observations(dtype)
+        prior = _make_prior(dtype=dtype)
         initial = initialize_gfa_variational_state(
             observations, prior, generator=_make_generator()
         )
@@ -519,6 +522,14 @@ class TestCAVIContinuation:
             absolute_tolerance=third_cycle_change,
         ).solve(observations, prior, initial=initial)
 
+        # Simulate an ELBO recomputation one representable value below the
+        # recorded one. Using it for convergence would put the next increase
+        # just above the tolerance and delay stopping by an iteration.
+        recorded = partial.history.elbo[-1]
+        recomputed = torch.nextafter(recorded, torch.full_like(recorded, -torch.inf))
+        monkeypatch.setattr(
+            "latents.gfa.fitting.solvers.cavi.gfa_elbo", lambda *_: recomputed
+        )
         continued = full_solver.solve(observations, prior, resume=partial)
 
         assert uninterrupted.status.completed_iterations == 3
@@ -630,6 +641,19 @@ class TestCAVIContinuation:
                 prior,
                 generator=_make_generator(),
                 resume=partial,
+            )
+
+    @pytest.mark.parametrize("value", [torch.inf, -torch.inf, torch.nan])
+    def test_rejects_nonfinite_recorded_elbo(self, value: float) -> None:
+        """A non-finite ELBO cannot pass the roundoff check."""
+        observations = _make_observations()
+        prior = _make_prior()
+        partial = _make_partial_run(observations, prior)
+        partial.history.elbo[-1] = value
+
+        with pytest.raises(ValueError, match="objective"):
+            CAVI(max_iterations=4, relative_tolerance=0.0).solve(
+                observations, prior, resume=partial
             )
 
     def test_rejects_changed_observations(self) -> None:

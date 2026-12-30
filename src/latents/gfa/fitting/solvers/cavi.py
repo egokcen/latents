@@ -78,6 +78,11 @@ def _cavi_step_and_elbo(
     return next_parameters, next_elbo
 
 
+def _elbo_roundoff_allowance(first: float, second: float, epsilon: float) -> float:
+    """Scale the rounding allowance to the ELBO magnitude and input precision."""
+    return _ROUNDOFF_MULTIPLIER * epsilon * max(1.0, abs(first), abs(second))
+
+
 def _convergence_status(
     current_elbo: float,
     previous_elbo: float,
@@ -91,9 +96,7 @@ def _convergence_status(
     change = current_elbo - previous_elbo
     # Small negative changes can arise from floating-point roundoff even when
     # coordinate ascent is mathematically monotone.
-    rounding_allowance = (
-        _ROUNDOFF_MULTIPLIER * epsilon * max(1.0, abs(previous_elbo), abs(current_elbo))
-    )
+    rounding_allowance = _elbo_roundoff_allowance(previous_elbo, current_elbo, epsilon)
     decreased = change < -rounding_allowance
     convergence_tolerance = absolute_tolerance + relative_tolerance * abs(
         previous_elbo - baseline
@@ -294,8 +297,10 @@ class CAVI:
         No partial result is returned on failure.
 
         Seamless continuation requires the same observations, prior, and
-        reproducibility environment as the original run. The current objective
-        must exactly match the last recorded value before iteration resumes.
+        reproducibility environment as the original run. The solver recomputes
+        the ELBO and checks it against the last recorded value, allowing for
+        floating-point roundoff. The next convergence check uses the recorded
+        value.
 
         Scalar convergence checks synchronize accelerator execution once per
         objective evaluation. History remains on the input device.
@@ -360,7 +365,7 @@ class CAVI:
             variational_state = initial
 
         # Evaluate every starting posterior through the same structural checks.
-        # For continuation, this objective also identifies changed data or priors.
+        # On continuation, the ELBO can help detect changes to the data or prior.
         current_elbo_tensor = gfa_elbo(
             observations, variational_state, observation_prior
         )
@@ -379,8 +384,8 @@ class CAVI:
         # Resolve structural sparsity once at the solver boundary. An all-active
         # model can skip repeated masking inside every numerical iteration.
         kernel_loading_mask = None if loading_mask.all().item() else loading_mask
-        previous_elbo = current_elbo_tensor.item()
-        if not math.isfinite(previous_elbo):
+        starting_elbo = current_elbo_tensor.item()
+        if not math.isfinite(starting_elbo):
             msg = "Starting ELBO must be finite."
             raise FloatingPointError(msg)
 
@@ -403,17 +408,24 @@ class CAVI:
             # without rebuilding the full history after every iteration.
             history = observations.new_empty(self.max_iterations + 1)
             history[0] = current_elbo_tensor
-            baseline = previous_elbo
+            previous_elbo = starting_elbo
+            baseline = starting_elbo
             elbo_decreased = False
             floor_reached = observations.new_zeros((), dtype=torch.bool)
             first_iteration = 1
         else:
-            # The final history value must describe the recorded variational state.
-            # Exact agreement is required by the same-environment resume contract.
             if resume.history.elbo.shape[0] != resume.status.completed_iterations + 1:
                 msg = "The resumed history is inconsistent with its fit status."
                 raise ValueError(msg)
-            if previous_elbo != resume.history.elbo[-1].item():
+
+            # Eager reevaluation can round differently from a compiled iteration.
+            # Use the same allowance as for detecting decreases in either mode.
+            recorded_elbo = resume.history.elbo[-1].item()
+            allowance = _elbo_roundoff_allowance(starting_elbo, recorded_elbo, eps)
+            if (
+                not math.isfinite(recorded_elbo)
+                or abs(starting_elbo - recorded_elbo) > allowance
+            ):
                 msg = (
                     "The resumed objective is incompatible with the current "
                     "observations or prior."
@@ -431,7 +443,8 @@ class CAVI:
                 )
                 raise ValueError(msg)
 
-            # Restore the metadata needed to reproduce the next iteration.
+            # Even a rounding difference could change the next stopping decision.
+            previous_elbo = recorded_elbo
             minimum_private_variance = resume.minimum_private_variance
             history = observations.new_empty(self.max_iterations + 1)
             history[: resume.history.elbo.shape[0]] = resume.history.elbo
