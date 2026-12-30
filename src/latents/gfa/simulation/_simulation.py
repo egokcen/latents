@@ -29,8 +29,9 @@ class GFASimulationConfiguration:
     signal_to_noise_ratio : float, Tensor, or None, default None
         Optional positive target signal-to-noise ratio. A scalar applies to all
         groups and simulated datasets. A tensor may have shape `()`,
-        `(n_groups,)`, or `(*sample_shape, n_groups)`. `None` preserves the
-        noise precisions drawn from the observation prior.
+        `(n_groups,)`, or `(*sample_shape, n_groups)`. A positive target requires
+        at least one active loading in every group. `None` preserves the noise
+        precisions drawn from the observation prior.
     seed : int or None, default None
         Nonnegative seed used to construct the simulation's local random-number
         generator. `None` uses PyTorch's default generator.
@@ -262,6 +263,12 @@ def simulate(
         Sampled observation parameters, latent variables, and observations,
         together with their generating configuration and prior.
 
+    Raises
+    ------
+    ValueError
+        If a signal-to-noise ratio is requested and the prior masks every
+        loading in any group.
+
     Notes
     -----
     A configured seed initializes a local generator on the prior's device and
@@ -271,6 +278,17 @@ def simulate(
     Reparameterized simulation preserves autograd connectivity only when the
     caller has gradient tracking enabled.
     """
+    # Each mask row describes one group. With no active loadings, its signal
+    # variance is zero regardless of how much we reduce the observation noise.
+    target = configuration.signal_to_noise_ratio
+    if target is not None and not prior.loading_mask.any(dim=1).all().item():
+        msg = (
+            "A positive signal_to_noise_ratio requires at least one active loading "
+            "in every group. Use signal_to_noise_ratio=None to keep the noise "
+            "precisions drawn from the prior."
+        )
+        raise ValueError(msg)
+
     generator = None
     if configuration.seed is not None:
         generator = torch.Generator(device=prior.ard_shape.device).manual_seed(
@@ -286,10 +304,10 @@ def simulate(
             configuration.sample_shape,
             generator=generator,
         )
-        if configuration.signal_to_noise_ratio is not None:
+        if target is not None:
             observation_parameters = adjust_signal_to_noise_ratio(
                 observation_parameters,
-                configuration.signal_to_noise_ratio,
+                target,
             )
 
         latent_variables = StaticLatentPrior().sample(

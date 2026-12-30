@@ -56,8 +56,12 @@ For a single dataset, `latent_variables` has shape `(n_samples, latent_dim)` and
 The optional `signal_to_noise_ratio` controls the noise level without changing the
 sampled loadings, offsets, or latent variables. A scalar sets the same target
 signal-to-noise ratio (SNR) in every group. A tensor with shape `(n_groups,)` sets a
-different target for each group. `None` preserves the noise precisions drawn from the
-prior.
+different target for each group.
+
+If the loading mask excludes all latent variables from a group, that group has no
+signal variance. Reducing its noise cannot produce a positive SNR. To simulate
+such a group, use `signal_to_noise_ratio=None` (the default). This preserves the
+noise precisions drawn from the prior for all groups.
 
 ## Generate multiple datasets
 

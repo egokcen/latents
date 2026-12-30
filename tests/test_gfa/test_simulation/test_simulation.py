@@ -1,5 +1,7 @@
 """Test group factor analysis simulation."""
 
+from dataclasses import replace
+
 import pytest
 import torch
 
@@ -601,6 +603,40 @@ class TestSimulate:
             signal_to_noise_ratio,
         )
 
+    @pytest.mark.parametrize(
+        "target", [1.0, torch.tensor([2.0, 5.0], dtype=torch.float64)]
+    )
+    def test_rejects_signal_to_noise_ratio_for_fully_masked_group(
+        self, target: float | torch.Tensor
+    ) -> None:
+        """A group with no active loadings cannot reach a positive target."""
+        prior = replace(
+            _make_prior(), loading_mask=torch.tensor([[True, False], [False, False]])
+        )
+        configuration = GFASimulationConfiguration(
+            n_samples=7, signal_to_noise_ratio=target, seed=11
+        )
+
+        with pytest.raises(ValueError, match="at least one active loading"):
+            simulate(configuration, prior)
+
+    def test_fully_masked_group_preserves_prior_noise(self) -> None:
+        """A fully masked group can be simulated with noise drawn from the prior."""
+        prior = replace(
+            _make_prior(), loading_mask=torch.tensor([[True, False], [False, False]])
+        )
+        configuration = GFASimulationConfiguration(n_samples=7, seed=11)
+        expected = prior.sample(generator=torch.Generator().manual_seed(11))
+
+        result = simulate(configuration, prior)
+
+        params = result.observation_parameters.params
+        masked_group = prior.group_layout.slices[1]
+        assert torch.count_nonzero(params.loading[masked_group]) == 0
+        torch.testing.assert_close(
+            params.noise_precision, expected.params.noise_precision, rtol=0, atol=0
+        )
+
     def test_fixed_seed_reproduces_complete_simulation(self) -> None:
         """Equivalent seeded calls reproduce every sampled tensor."""
         configuration = GFASimulationConfiguration(
@@ -653,21 +689,13 @@ class TestSimulate:
             torch.random.set_rng_state(global_state)
 
     def test_preserves_structural_loading_zeros(self) -> None:
-        """Inactive loading blocks remain zero through complete simulation."""
-        base_prior = _make_prior()
-        loading_mask = torch.tensor([[True, False], [False, True]])
-        prior = BayesianGaussianObservationPrior(
-            group_layout=base_prior.group_layout,
-            ard_shape=base_prior.ard_shape,
-            ard_rate=base_prior.ard_rate,
-            offset_precision=base_prior.offset_precision,
-            noise_precision_shape=base_prior.noise_precision_shape,
-            noise_precision_rate=base_prior.noise_precision_rate,
-            loading_mask=loading_mask,
+        """Partially masked groups retain their zeros when adjusting noise."""
+        prior = replace(
+            _make_prior(), loading_mask=torch.tensor([[True, False], [False, True]])
         )
 
         result = simulate(
-            GFASimulationConfiguration(n_samples=7, seed=11),
+            GFASimulationConfiguration(n_samples=7, signal_to_noise_ratio=1.0, seed=11),
             prior,
         )
         observation_mask = result.observation_parameters.observation_loading_mask
