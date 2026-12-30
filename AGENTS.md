@@ -43,7 +43,8 @@ Use `uv sync --python 3.11 --group test` to test on Python 3.11. The `doc` group
 and `--all-groups` require Python 3.13 or later. With an older project interpreter,
 use the [isolated documentation build](docs/source/development/documentation.md#building-and-reviewing).
 The package metadata and continuous integration matrix are the source of truth for the
-complete supported range.
+complete supported range. When testing a new Python release, confirm that uv selected
+a stable interpreter with `uv run --no-sync python --version`.
 
 ## Architecture
 

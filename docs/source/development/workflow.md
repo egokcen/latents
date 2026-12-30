@@ -101,19 +101,21 @@ suite.
 ## Supported Python versions
 
 The package requires Python 3.11.5 or later. Continuous integration currently runs the
-test suite on Python 3.11 through 3.14. To test one version locally, synchronize the
-environment with that interpreter before running pytest:
+test suite on Python 3.11 through 3.15. To test a particular version locally,
+synchronize the environment with that interpreter before running pytest.
 
 ```sh
 uv sync --python 3.11 --group test
 uv run pytest
 
-uv sync --python 3.14 --group test
+uv sync --python 3.15 --group test
 uv run pytest
 ```
 
-uv can download the requested interpreter when necessary. Re-synchronizing changes the
-project environment used by subsequent `uv run` commands.
+uv can download a missing interpreter. Older versions of uv may select a prerelease
+of a recent Python version. Check the active interpreter with
+`uv run --no-sync python --version` after synchronizing. Subsequent `uv run` commands
+use that project environment.
 
 ## Commits and pull requests
 

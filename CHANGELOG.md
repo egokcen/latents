@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Python 3.15 support
 - `GroupLayout` for describing contiguous groups of observed features
 - Batched prior and posterior sampling, together with reproducible group factor
   analysis (GFA) simulation using structured loading masks, group-specific
