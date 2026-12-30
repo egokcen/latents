@@ -23,7 +23,7 @@ class GFACAVICheckpoint:
     observation_prior : BayesianGaussianObservationPrior
         Observation-model prior used by the fit.
     solver_state : GFACAVISolverState
-        State after the most recently completed solver iteration.
+        Solver state after initialization or a completed iteration.
 
     Raises
     ------
@@ -32,9 +32,14 @@ class GFACAVICheckpoint:
 
     Notes
     -----
-    Training observations are not stored. Supply the original observations to
-    the solver when continuing the fit. The solver verifies their compatibility
-    before computing another iteration.
+    Keep the training observations separately. To resume an unfinished fit,
+    supply them in the original sample and feature order and reuse the saved
+    prior. The solver checks the objective and variance bound for consistency.
+    These checks cannot establish that the inputs are identical.
+
+    A checkpoint saved after convergence is available for inspection. To fit
+    again from that posterior, pass `solver_state.variational_state` as
+    `initial` to :meth:`~latents.gfa.GFAModel.fit`.
     """
 
     observation_prior: BayesianGaussianObservationPrior

@@ -25,7 +25,7 @@ class GFACAVICallbackContext:
     observation_prior : BayesianGaussianObservationPrior
         Observation-model prior used by the fit.
     history : GFAFitHistory
-        Evidence lower bound values through the most recently completed
+        Evidence lower bound at initialization and after each completed
         iteration.
     status : GFAFitStatus
         Current progress, termination, and numerical diagnostics.
@@ -38,10 +38,10 @@ class GFACAVICallbackContext:
 
     Notes
     -----
-    The solver constructs callback contexts; users ordinarily consume them in
-    callback hooks rather than instantiate them. The complete `solver_state`
-    is constructed only if a callback requests it, then cached for the
-    remainder of that lifecycle event.
+    The solver passes a context to each callback. Access `context.solver_state`
+    to retrieve the complete :class:`~latents.gfa.fitting.solvers.GFACAVISolverState`.
+    The solver constructs it on first access and reuses it for all callbacks
+    handling the same event.
 
     Fields cannot be reassigned, but tensor contents remain mutable. Callbacks
     should treat the context and its nested values as read-only.
@@ -59,7 +59,7 @@ class GFACAVICallbackContext:
 
     @cached_property
     def solver_state(self) -> "GFACAVISolverState":
-        """Complete state after the most recently completed iteration."""
+        """Complete solver state after initialization or a completed iteration."""
         return self._solver_state_factory()
 
 
@@ -84,7 +84,7 @@ class GFACAVICallback:
         """Run after fitting reaches a terminal stopping condition."""
 
     def on_fit_interrupt(self, context: GFACAVICallbackContext) -> None:
-        """Run after an interrupt with the latest completed iteration."""
+        """Run after a keyboard interrupt with the last complete solver state."""
 
 
 def _invoke_callbacks(

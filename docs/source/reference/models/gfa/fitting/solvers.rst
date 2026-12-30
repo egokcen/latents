@@ -10,9 +10,9 @@ Solvers
 
 .. currentmodule:: latents.gfa.fitting.solvers
 
-The CAVI solver controls convergence and numerical policy. Its returned state
-contains the complete information needed for diagnostics or seamless
-continuation.
+The coordinate ascent variational inference (CAVI) solver controls convergence
+and numerical settings. Its returned state includes fit diagnostics and the
+information needed to continue an unfinished fit.
 
 .. rubric:: Solver
 
@@ -33,7 +33,7 @@ continuation.
 
 .. autoclass:: CAVI
    :members: configuration, solve
-   :exclude-members: max_iterations, relative_tolerance, absolute_tolerance, minimum_private_variance_fraction
+   :exclude-members: max_iterations, relative_tolerance, absolute_tolerance, minimum_private_variance_fraction, execution
 
 .. autoclass:: GFACAVIConfiguration
    :no-members:

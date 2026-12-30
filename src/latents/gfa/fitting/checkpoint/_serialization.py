@@ -133,7 +133,7 @@ def save_gfa_cavi_checkpoint(
     prior : BayesianGaussianObservationPrior
         Observation-model prior used by the fit.
     solver_state : GFACAVISolverState
-        Solver state at a completed coordinate-cycle boundary.
+        Solver state after initialization or a completed iteration.
     """
     status = solver_state.status
     configuration = solver_state.configuration
@@ -301,7 +301,7 @@ def load_gfa_cavi_checkpoint(
     prior : BayesianGaussianObservationPrior
         Observation-model prior used by the saved fit.
     solver_state : GFACAVISolverState
-        Solver state at the saved coordinate-cycle boundary.
+        Solver state at the time the checkpoint was saved.
 
     Raises
     ------

@@ -10,8 +10,9 @@ Checkpoints
 
 .. currentmodule:: latents.gfa.fitting.checkpoint
 
-A checkpoint combines the fixed observation-model prior with complete solver
-state. It supports seamless continuation from the latest completed iteration.
+A checkpoint combines the observation prior with the complete solver state.
+Use :class:`~latents.gfa.callbacks.CheckpointCallback` to save checkpoints
+automatically during fitting.
 
 ----
 

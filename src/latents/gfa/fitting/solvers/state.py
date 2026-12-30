@@ -78,7 +78,8 @@ class GFACAVISolverState:
     Parameters
     ----------
     variational_state : GFAVariationalState
-        Variational posterior after the most recently completed iteration.
+        Initial variational posterior or the posterior after the latest
+        completed iteration.
     history : GFAFitHistory
         Evidence lower bound (ELBO) values from the initial variational state
         and each completed iteration.

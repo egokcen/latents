@@ -351,10 +351,11 @@ class GFAModel(nn.Module):
         Parameters
         ----------
         observations : Tensor of float, shape (n_samples, observation_dim)
-            Feature-last static observations.
+            Finite, feature-last observations with at least two samples.
         solver : CAVI or None, default None
             Inference solver used to estimate the model posterior. `None`
-            constructs :class:`CAVI` with its default configuration.
+            constructs :class:`~latents.gfa.fitting.solvers.CAVI` with its
+            default configuration.
         seed : int or None, default None
             Seed for fresh random initialization. A fixed seed uses a local
             generator without changing PyTorch's global generator. `None` uses
@@ -368,10 +369,10 @@ class GFAModel(nn.Module):
             fit history and convergence baseline. A warm start is mutually
             exclusive with `seed`, `generator`, and `resume`.
         resume : GFACAVISolverState or None, default None
-            Solver state for seamless continuation. It preserves fit history,
-            convergence information, diagnostics, and numerical policy. A
-            continuation is mutually exclusive with `seed`, `generator`, and
-            `initial`.
+            Solver state from an unfinished fit. Supply the original observations
+            and keep the same solver settings except for `max_iterations`, which
+            must exceed the number of completed iterations. A continuation is
+            mutually exclusive with `seed`, `generator`, and `initial`.
         callbacks : sequence of GFACAVICallback, default ()
             Lifecycle callbacks passed to the solver in the supplied order.
 
@@ -395,7 +396,10 @@ class GFAModel(nn.Module):
         Notes
         -----
         The model is updated only after fitting and result construction succeed.
-        A failed fit therefore preserves any existing fitted posterior.
+        A failed or interrupted fit preserves any existing fitted posterior.
+        A `KeyboardInterrupt` propagates to the caller. Use
+        :class:`~latents.gfa.callbacks.CheckpointCallback` to save progress
+        during fitting.
         """
         if solver is None:
             solver = CAVI()

@@ -28,8 +28,9 @@ class CheckpointCallback(GFACAVICallback):
     save_on_interrupt : bool, default True
         Whether to save after a keyboard interrupt.
     max_periodic_checkpoints : int, default 3
-        Maximum number of periodic checkpoints retained by this callback. Set
-        to zero to retain all periodic checkpoints.
+        Maximum number of periodic checkpoints retained per call to the solver.
+        The count starts over when resuming a fit. Set to zero to retain all
+        periodic checkpoints.
     prefix : str or None, default None
         Optional filename prefix. Path separators are not allowed.
 

@@ -177,7 +177,7 @@ class CAVI:
     relative_tolerance : float, default 1e-6
         Nonnegative tolerance relative to improvement since the baseline.
     absolute_tolerance : float, default 0.0
-        Nonnegative tolerance in total evidence lower bound units.
+        Nonnegative tolerance in total evidence lower bound (ELBO) units.
     minimum_private_variance_fraction : float, default 1e-3
         Fraction of each marginal sample variance used as a private-variance
         bound. Must lie strictly between zero and one. The effective bound is
@@ -198,8 +198,8 @@ class CAVI:
     Notes
     -----
     Group factor analysis (GFA) uses fixed latent dimensionality throughout.
-    The solver runs under `torch.no_grad()`. Differentiation through coordinate
-    updates remains available through the functional numerical functions.
+    The solver runs under `torch.no_grad()`. To differentiate through individual
+    updates, use :mod:`latents.gfa.functional`.
 
     Compiled execution covers one numerical iteration and its objective
     evaluation. Initialization, convergence checks, history, and callbacks
@@ -266,10 +266,11 @@ class CAVI:
             Compatible, proper variational posterior for this dataset. A warm
             start begins new history and a new convergence baseline.
         resume : GFACAVISolverState or None, default None
-            Solver state to continue. It may represent an active, interrupted,
-            or iteration-limited run. Its history, convergence baseline,
-            diagnostics, and effective variance bound are preserved. `resume`
-            is mutually exclusive with `initial` and `generator`.
+            Solver state from an active, interrupted, or iteration-limited run.
+            Keep the original solver settings except for `max_iterations`, which
+            limits the combined run and must exceed the number of completed
+            iterations. `resume` is mutually exclusive with `initial` and
+            `generator`.
         callbacks : sequence of GFACAVICallback, default ()
             Lifecycle callbacks invoked in the supplied order.
 

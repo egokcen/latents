@@ -49,8 +49,8 @@ class GFAFitStatus:
     completed_iterations : int
         Nonnegative number of completed solver iterations.
     stop_reason : {None, "interrupted", "converged", "max_iterations"}
-        Reason the fit stopped, if fitting has stopped. `None` identifies an
-        active snapshot taken at a completed-iteration boundary.
+        Reason the fit stopped. `None` indicates that the fit is still in
+        progress, including just after initialization.
     elbo_decreased : bool
         Whether any iteration decreased the evidence lower bound beyond
         numerical tolerance.
