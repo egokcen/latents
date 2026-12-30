@@ -610,14 +610,33 @@ class TestPredictionMetrics:
 
         assert result.r2 < 0
 
+    @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+    def test_r2_preserves_small_variation_at_large_offsets(
+        self, dtype: torch.dtype
+    ) -> None:
+        """R-squared is accurate even when the exact mean is unrepresentable."""
+        # At this magnitude, consecutive integers are representable, but
+        # their midpoint is not. The two observations still differ by one.
+        offset = 1.0 / torch.finfo(dtype).eps
+        observations = torch.tensor([[offset], [offset + 1.0]], dtype=dtype)
+        predictions = torch.full_like(observations, offset)
+
+        result = prediction_metrics(observations, predictions)
+
+        # Squared error is 1 and total variation is 0.5, giving 1 - 1 / 0.5.
+        torch.testing.assert_close(result.r2, torch.tensor(-1.0, dtype=dtype))
+
     def test_constant_observations_return_undefined_r2(self) -> None:
         """Zero observed variation produces the natural undefined result."""
-        observations = torch.ones(3, 2)
+        # Averaging three copies of 0.1 can introduce a small rounding error.
+        observations = torch.full((3, 2), 0.1, dtype=torch.float64)
 
         result = prediction_metrics(observations, observations)
 
         assert torch.isnan(result.r2)
-        torch.testing.assert_close(result.mean_squared_error, torch.tensor(0.0))
+        torch.testing.assert_close(
+            result.mean_squared_error, torch.tensor(0.0, dtype=torch.float64)
+        )
 
     @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
     def test_preserves_dtype_and_device(self, dtype: torch.dtype) -> None:

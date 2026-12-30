@@ -361,7 +361,12 @@ def prediction_metrics(
 
     squared_error = (observations - predictions).square()
     mean_squared_error = squared_error.mean()
-    centered_observations = observations - observations.mean(dim=0, keepdim=True)
+
+    # Any per-feature shift cancels when we subtract the mean. Using the first
+    # sample lets us average small differences without rounding the mean back
+    # to a large offset. Constant features become exactly zero.
+    shifted = observations - observations[0]
+    centered_observations = shifted - shifted.mean(dim=0, keepdim=True)
     r2 = 1.0 - squared_error.sum() / centered_observations.square().sum()
     return PredictionMetrics(r2=r2, mean_squared_error=mean_squared_error)
 
