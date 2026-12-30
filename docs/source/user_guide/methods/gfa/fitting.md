@@ -165,7 +165,7 @@ numerical policy. In the same reproducibility environment, continuation follows 
 same subsequent trajectory as an uninterrupted run.
 
 Callbacks can display progress, emit structured log messages, or save recoverable
-checkpoints without changing the numerical updates. The {ref}`production workflow
+checkpoints without changing the numerical updates. The {ref}`reliable fitting example
 <sphx_glr_auto_examples_gfa_plot_4_production.py>` demonstrates callbacks,
 checkpointing, continuation, and model persistence.
 
@@ -349,6 +349,8 @@ variables for new observations.
 A model file and a fitting checkpoint therefore serve different purposes. A model
 file preserves the fitted parameters needed for later use. A checkpoint additionally
 preserves solver progress so that an interrupted fit can continue from its last
-completed iteration. The {ref}`production workflow
+completed iteration. The checkpoint omits the training observations. Keep them
+separately and supply them in the same sample and feature order when resuming
+the fit. The {ref}`reliable fitting example
 <sphx_glr_auto_examples_gfa_plot_4_production.py>` demonstrates both forms of
 persistence.

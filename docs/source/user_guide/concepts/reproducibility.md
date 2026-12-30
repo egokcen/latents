@@ -183,7 +183,7 @@ splits.
 
 - [PyTorch reproducibility notes](https://docs.pytorch.org/docs/stable/notes/randomness.html)
   describe framework-level sources of randomness and nondeterminism.
-- {ref}`Production workflow
+- {ref}`Reliable fitting example
   <sphx_glr_auto_examples_gfa_plot_4_production.py>` demonstrates model checkpoints
   and persistence during a longer fitting workflow.
 - {doc}`Probabilistic quantities and uncertainty <probabilistic_quantities>` explains

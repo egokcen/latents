@@ -2,7 +2,7 @@
 Posterior uncertainty and sampling
 ==================================
 
-Fitting Group Factor Analysis (GFA) uses variational inference, an
+Fitting group factor analysis (GFA) uses variational inference, an
 optimization-based approximation, to estimate posterior distributions over
 observation-model parameters and data-specific latent variables. This example
 compares samples from a model's prior and approximate posterior, then relates
@@ -12,6 +12,8 @@ latent posterior uncertainty to known latent-variable values.
 # %%
 # Imports
 # -------
+
+import math
 
 import matplotlib.pyplot as plt
 import torch
@@ -161,7 +163,7 @@ aligned_loading_mean = (
 # -----------------------------------
 #
 # The prior and posterior both draw complete observation-model parameters:
-# loading matrices, Automatic Relevance Determination (ARD) parameters,
+# loading matrices, automatic relevance determination (ARD) parameters,
 # offsets, and noise precisions. The tuple passed to ``sample`` is PyTorch's
 # sample shape. It adds a leading dimension of independent parameter draws and
 # is distinct from the number of observations in a dataset.
@@ -212,9 +214,9 @@ aligned_posterior_loading_draws = (
 # Inspect uncertainty in one loading
 # ----------------------------------
 #
-# We examine the loading from the final observed dimension to the fourth latent
-# variable. Its generating value is well separated from zero, making posterior
-# concentration easy to see.
+# We examine how strongly the fourth latent variable contributes to the final
+# observed feature. The generating loading is well separated from zero, making
+# posterior concentration easy to see.
 
 observation_index = 29
 latent_index = 3
@@ -287,62 +289,67 @@ plt.show()
 # Assess recovery of the loading subspace
 # ---------------------------------------
 #
-# A single loading does not summarize recovery of the full loading matrix. The
-# loading matrix is also not unique: rotating its columns together with the
-# latent coordinates leaves the represented observation space unchanged. We
-# therefore measure the fraction of the generating loading matrix that lies
-# outside each sampled loading subspace. An error of zero means that the sampled
-# subspace contains the generating subspace, while larger values indicate poorer
-# recovery.
+# How well do the sampled loading matrices capture the patterns of variation
+# in the simulated data? We compare the subspace spanned by each matrix's
+# columns with the subspace spanned by the generating loadings. Rotating the
+# latent axes changes the individual columns but leaves their span unchanged.
+#
+# The symmetric subspace error gives equal weight to each independent
+# direction in either subspace. It ranges from zero for identical subspaces
+# to one for orthogonal subspaces.
 
 
-def relative_subspace_error(
+def symmetric_subspace_error(
     reference: torch.Tensor,
     candidates: torch.Tensor,
 ) -> torch.Tensor:
-    """Measure reference-matrix energy outside candidate column spaces.
+    """Compare loading subspaces of equal dimension.
 
     Parameters
     ----------
-    reference : Tensor, shape (observed_dim, reference_dim)
-        Matrix defining the reference column space.
-    candidates : Tensor, shape (..., observed_dim, candidate_dim)
-        One or more matrices defining candidate column spaces.
+    reference : Tensor of shape (observation_dim, latent_dim)
+        Generating loading matrix with linearly independent columns.
+    candidates : Tensor of shape (..., observation_dim, latent_dim)
+        One or more loading matrices, each with linearly independent columns.
 
     Returns
     -------
-    Tensor, shape (...,)
-        Fraction of the reference Frobenius norm outside each candidate space.
+    Tensor of shape (...,)
+        Symmetric subspace error for each candidate.
+
+    Notes
+    -----
+    We measure the Frobenius norm of the difference between the orthogonal
+    projection matrices. Dividing by the square root of the sum of their
+    ranks normalizes the error. Both ranks equal `latent_dim` here.
     """
-    # The reduced QR decomposition gives an orthonormal basis for each sampled
-    # loading matrix: (..., observed_dim, latent_dim).
+    # The columns of Q form an orthonormal basis for each loading subspace.
+    reference_basis = torch.linalg.qr(reference, mode="reduced").Q
     candidate_basis = torch.linalg.qr(candidates, mode="reduced").Q
-    # Project the reference through each basis without constructing the larger
-    # (..., observed_dim, observed_dim) projection matrices.
-    projection_coefficients = candidate_basis.mT @ reference
-    projected_reference = candidate_basis @ projection_coefficients
-    residual = reference - projected_reference
-    return torch.linalg.matrix_norm(residual) / torch.linalg.matrix_norm(reference)
+    # Compare the same generating projection with every sampled projection
+    # of shape (..., observation_dim, observation_dim).
+    reference_projector = reference_basis @ reference_basis.mT
+    candidate_projectors = candidate_basis @ candidate_basis.mT
+    distance = torch.linalg.matrix_norm(reference_projector - candidate_projectors)
+    return distance / math.sqrt(2 * reference.shape[-1])
 
 
-prior_subspace_errors = relative_subspace_error(
+prior_subspace_errors = symmetric_subspace_error(
     generating_loading,
     aligned_prior_loading_draws,
 ).cpu()
-posterior_subspace_errors = relative_subspace_error(
+posterior_subspace_errors = symmetric_subspace_error(
     generating_loading,
     aligned_posterior_loading_draws,
 ).cpu()
-posterior_mean_subspace_error = relative_subspace_error(
+posterior_mean_subspace_error = symmetric_subspace_error(
     generating_loading,
     aligned_loading_mean,
 ).item()
 
 # %%
-# Prior loading matrices generally span unrelated subspaces. In contrast, the
-# approximate posterior draws concentrate around low error. The posterior mean
-# provides a point summary, while the draw distribution shows the remaining
-# uncertainty in the recovered subspace.
+# We compute the error for each prior and posterior draw. For comparison,
+# the vertical line shows the error of the posterior mean loading matrix.
 
 subspace_error_bins = torch.linspace(0.0, 1.0, 51)
 figure, axis = plt.subplots(figsize=(6, 3.2), layout="constrained")
@@ -371,20 +378,24 @@ axis.axvline(
 )
 axis.set(
     xlim=(0.0, 1.0),
-    xlabel="Relative loading-subspace error",
+    xlabel="Symmetric subspace error",
     ylabel="Density",
     title="Recovery of the loading subspace",
 )
-axis.legend(frameon=False)
+axis.legend(loc="upper center", bbox_to_anchor=(0.6, 1.0), frameon=False)
 axis.spines[["top", "right"]].set_visible(False)
 plt.show()
 
 # %%
-# The posterior mean minimizes expected elementwise squared error under the
-# approximate posterior. Individual draws additionally express parameter
-# uncertainty, which typically perturbs their loading subspaces away from this
-# central estimate. Consequently, the posterior mean lies near the low-error
-# edge of the sampled subspace-error distribution in this example.
+# The posterior draws recover the generating subspace much more closely
+# than the prior draws. The spread of the orange histogram shows how much
+# the recovery error varies across plausible loading matrices after fitting.
+#
+# The posterior mean loading matrix minimizes expected elementwise squared
+# error under the approximate posterior. Individual draws also reflect
+# uncertainty in the loadings, which can shift the subspace they span.
+# Here, the error of the posterior mean loading matrix lies near the
+# low-error edge of the posterior histogram.
 
 # %%
 # Infer held-out latent variables

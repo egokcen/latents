@@ -1,11 +1,13 @@
-Group Factor Analysis (GFA)
+Group factor analysis (GFA)
 ---------------------------
 
-These examples demonstrate Group Factor Analysis, a Bayesian method for
+These examples demonstrate group factor analysis, a Bayesian method for
 discovering shared and group-specific latent structure in multi-group data.
 
-GFA uses Automatic Relevance Determination (ARD) to automatically select
-the appropriate latent dimensionality during inference.
+During fitting, automatic relevance determination (ARD) shrinks loading
+columns with little support from the data. After fitting, dimensionality
+analysis identifies which latent variables contribute meaningfully to
+each group.
 
 Start with :ref:`sphx_glr_auto_examples_gfa_plot_1_simulation.py` to understand
 the generative model, then proceed through fitting and posterior analysis.

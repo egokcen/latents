@@ -1,8 +1,8 @@
 """
-Fitting Group Factor Analysis
+Fitting group factor analysis
 =============================
 
-Group Factor Analysis (GFA) estimates latent variables that explain variation
+Group factor analysis (GFA) estimates latent variables that explain variation
 within and across groups of observations. This example fits GFA to simulated
 data with known structure, evaluates recovery of that structure, and measures
 cross-group prediction on held-out samples.
@@ -149,7 +149,7 @@ plt.show()
 #
 # The other three columns arise because the fitted model deliberately included
 # more candidate dimensions than the simulation. The fitting procedure retains
-# all 10 columns, but Automatic Relevance Determination (ARD) shrinks dimensions
+# all 10 columns, but automatic relevance determination (ARD) shrinks dimensions
 # that are unsupported by the data. We therefore expect the additional
 # candidates to explain little shared variance in every group. They appear as
 # columns 8 through 10 in the fitted matrix below.
@@ -310,10 +310,13 @@ for group_name, fraction in zip(
 # predict observations in another. Leave-group-out prediction takes each group
 # in turn as the target. It infers the latent variables from all remaining
 # groups, then maps the inferred posterior means into the target observation
-# space.
-# Dimensions specific to the target group cannot contribute because its
-# observations were not used for latent inference. We evaluate these
-# predictions on the test samples that were not used to fit the model.
+# space. We evaluate these predictions on test samples that were not used
+# to fit the model.
+#
+# Variation unique to the target group cannot be predicted from the other
+# groups. In our fit, however, the relevance thresholds leave the loadings
+# unchanged. A variable classified as specific to the target group can still
+# contribute to its prediction through small loadings in the other groups.
 #
 # Here the prediction groups match the model's structural groups. A different
 # contiguous grouping could instead be supplied through

@@ -2,7 +2,7 @@
 Simulating structured multi-group data
 ======================================
 
-Group Factor Analysis (GFA) models several groups of observations through a
+Group factor analysis (GFA) models several groups of observations through a
 shared set of latent variables. This example simulates a dataset with known
 shared and group-specific structure, then examines how that structure and the
 observation noise appear in the generated data.
@@ -62,7 +62,7 @@ loading_mask = torch.tensor(
 )
 
 # %%
-# GFA uses Automatic Relevance Determination (ARD) to control loading-column
+# GFA uses automatic relevance determination (ARD) to control loading-column
 # scales within each group. Concentrated Gamma priors keep active ARD
 # precisions near one while the loading mask imposes exact structural zeros.
 # Noise precision is sampled before being adjusted to the requested

@@ -20,8 +20,8 @@ A structured prior can instead use a loading mask to encode which latent variabl
 participate in which groups. A masked loading is exactly zero in every generated
 dataset. That structural constraint is different from a fitted loading that is merely
 small or scientifically insignificant. The {ref}`simulation example
-<sphx_glr_auto_examples_gfa_plot_1_simulation.py>` constructs and visualizes both
-forms.
+<sphx_glr_auto_examples_gfa_plot_1_simulation.py>` constructs a structured prior
+and shows how its mask shapes the sampled loading matrix.
 
 ## Generate one dataset
 
@@ -136,9 +136,12 @@ replayed_simulation = simulate(loaded_configuration, loaded_prior)
 restored_simulation = load_simulation_result("simulation-result.safetensors")
 ```
 
-A configured seed creates a local PyTorch random-number generator. Simulation does not
-advance PyTorch's global random stream. Replaying a recipe reproduces its sequence of
-random draws only within a compatible software and hardware environment. A complete
-result is the more durable choice when the exact realized tensors matter. See the
+With an explicit seed, simulation uses a local generator and leaves PyTorch's
+global random stream unchanged. With `seed=None`, simulation advances the default
+generator on the prior's device.
+
+Replaying a recipe reproduces its sequence of random draws only within a
+compatible software and hardware environment. Save the complete result when
+you need to preserve the exact realized tensors. See the
 {doc}`reproducibility guide <../../concepts/reproducibility>` for experiment-level seed
 management and the limits of exact reproducibility.

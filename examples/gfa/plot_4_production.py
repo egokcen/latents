@@ -2,7 +2,7 @@
 Reliable fitting workflows
 ==========================
 
-Long-running Group Factor Analysis (GFA) fits benefit from visible progress,
+Long-running group factor analysis (GFA) fits benefit from visible progress,
 recoverable solver state, and portable fitted models. This example builds one
 workflow from callbacks, checkpoints, continuation, and model persistence.
 """
@@ -175,10 +175,13 @@ for checkpoint_path in sorted(checkpoint_directory.iterdir()):
 # Continue the saved fitting trajectory
 # -------------------------------------
 #
-# A checkpoint contains the observation prior and complete solver state. We
-# load both into a fresh model, then raise the total iteration limit while
-# retaining CAVI's other default settings. ``max_iterations`` is the total
-# limit for the continued trajectory, not a number of additional iterations.
+# A checkpoint contains the observation prior and complete solver state.
+# Keep the training observations separately and supply them again in the
+# original sample and feature order when resuming the fit.
+#
+# We construct a fresh model from the saved prior and resume from the saved
+# solver state. We raise ``max_iterations`` to 10,000, keeping the other
+# solver settings unchanged. The limit includes the first 50 iterations.
 
 final_checkpoint_path = (
     checkpoint_directory / "example_checkpoint_final_iteration_00000050.safetensors"

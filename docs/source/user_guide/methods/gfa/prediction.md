@@ -48,17 +48,20 @@ target_prediction = predict_group(
 ```
 
 In this example, `(observation_groups[0],)` supplies the observations identified by
-`source_groups=(0,)`. When using multiple source groups, list their observation
-tensors in the same order as their indices. The target group's observations are not
-passed to the function. They can therefore be unavailable at prediction time. The
-function returns the target group's conditional mean, with shape
+`source_groups=(0,)`. When using multiple source groups, list their indices in
+increasing order and supply the tensors in that order. The target group's
+observations need not be available at prediction time. The function returns
+the target group's conditional mean, with shape
 `(n_new_samples, target_observation_dim)`.
 
-Only variation expressed through latent variables inferred from the source groups can
-contribute to this prediction. Latent variables specific to the target group cannot be
-inferred from the source data, and observation noise has zero conditional mean. The
-predictions will therefore often span a narrower range than the observed target
-values.
+The source groups provide no information about variation unique to the target
+group, including its observation noise. Predictions therefore often span a
+narrower range than the observed target values.
+
+Dimensionality analysis can classify a latent variable as specific to the target
+group even when it has small nonzero loadings in the source groups. Because
+prediction uses the fitted loadings directly, that variable can still contribute
+to the predicted target observations.
 
 (gfa-leave-group-out)=
 ## Evaluate leave-group-out prediction
@@ -162,10 +165,11 @@ It minimizes expected elementwise squared error under the approximate posterior.
 distribution of draws instead shows how conclusions vary with the remaining parameter
 uncertainty.
 
-`model.prior.sample()` provides the corresponding prior draws. The default model prior
-is weakly informative and selected primarily to support fitting. When prior draws have
-a scientific interpretation, specify the intended prior explicitly and construct the
-model with `GFAModel.from_prior()`.
+Use `model.prior.sample()` to draw from the model's prior. The default prior
+is designed for fitting and can generate extremely large loadings and noise
+variances. To compare prior and posterior draws, choose a prior that reflects
+plausible values for your data and construct the model with
+`GFAModel.from_prior()` before fitting.
 
 ### Sample inferred latent variables
 
