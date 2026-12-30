@@ -184,6 +184,19 @@ class TestGFACAVICheckpointSerialization:
         assert loaded.solver_state.variational_state.device == torch.device("cpu")
         _assert_checkpoints_equal(loaded, checkpoint)
 
+    def test_round_trips_shared_noise_hyperparameters(self, tmp_path: Path) -> None:
+        """A checkpoint retains both prior fields when they use one tensor."""
+        checkpoint = _make_checkpoint()
+        prior = checkpoint.observation_prior
+        # Both hyperparameters are already ones, so the fitted prior is unchanged.
+        prior = replace(prior, noise_precision_rate=prior.noise_precision_shape)
+        checkpoint = replace(checkpoint, observation_prior=prior)
+        path = tmp_path / "checkpoint.safetensors"
+
+        checkpoint.save(path)
+
+        _assert_checkpoints_equal(GFACAVICheckpoint.load(path), checkpoint)
+
     @pytest.mark.parametrize(
         "stop_reason", [None, "interrupted", "converged", "max_iterations"]
     )

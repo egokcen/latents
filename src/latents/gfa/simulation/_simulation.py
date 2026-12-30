@@ -48,8 +48,8 @@ class GFASimulationConfiguration:
     Notes
     -----
     Tensor signal-to-noise ratio values are assumed to be positive and finite.
-    Their group count, dtype, and device are validated against the observation
-    prior when a simulation result is constructed.
+    Simulation checks the tensor's group count, dtype, and device against the
+    observation prior before drawing parameters.
     """
 
     n_samples: int
@@ -110,6 +110,57 @@ class GFASimulationConfiguration:
             if self.seed < 0:
                 msg = "seed must be nonnegative."
                 raise ValueError(msg)
+
+
+def _validate_target_tensor(
+    target: torch.Tensor, prior: BayesianGaussianObservationPrior
+) -> None:
+    """Check the target tensor against the prior's groups, dtype, and device."""
+    if target.ndim > 0 and target.shape[-1] != prior.group_layout.n_groups:
+        msg = "signal_to_noise_ratio must have final dimension n_groups."
+        raise ValueError(msg)
+    if target.dtype != prior.ard_shape.dtype:
+        msg = "signal_to_noise_ratio and prior must have identical dtypes."
+        raise ValueError(msg)
+    if target.device != prior.ard_shape.device:
+        msg = "signal_to_noise_ratio and prior must be on the same device."
+        raise ValueError(msg)
+
+
+def validate_simulation_inputs(
+    configuration: GFASimulationConfiguration,
+    prior: BayesianGaussianObservationPrior,
+) -> None:
+    """Check whether the observation prior supports the simulation settings.
+
+    Parameters
+    ----------
+    configuration : GFASimulationConfiguration
+        Simulation settings, including the optional target signal-to-noise ratio.
+    prior : BayesianGaussianObservationPrior
+        Observation prior defining the groups and their active loadings.
+
+    Raises
+    ------
+    ValueError
+        If the target tensor is incompatible with the prior or a positive
+        target is requested for a group with no active loadings.
+    """
+    target = configuration.signal_to_noise_ratio
+    if target is None:
+        return
+    if isinstance(target, torch.Tensor):
+        _validate_target_tensor(target, prior)
+
+    # Each mask row describes one group. With no active loadings, its signal
+    # variance is zero regardless of how much we reduce the observation noise.
+    if not prior.loading_mask.any(dim=1).all().item():
+        msg = (
+            "A positive signal_to_noise_ratio requires at least one active loading "
+            "in every group. Use signal_to_noise_ratio=None to keep the noise "
+            "precisions drawn from the prior."
+        )
+        raise ValueError(msg)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -226,15 +277,7 @@ class GFASimulationResult:
 
         target = self.configuration.signal_to_noise_ratio
         if isinstance(target, torch.Tensor):
-            if target.ndim > 0 and target.shape[-1] != self.prior.group_layout.n_groups:
-                msg = "signal_to_noise_ratio must have final dimension n_groups."
-                raise ValueError(msg)
-            if target.dtype != reference.dtype:
-                msg = "signal_to_noise_ratio and prior must have identical dtypes."
-                raise ValueError(msg)
-            if target.device != reference.device:
-                msg = "signal_to_noise_ratio and prior must be on the same device."
-                raise ValueError(msg)
+            _validate_target_tensor(target, self.prior)
 
 
 def simulate(
@@ -266,8 +309,9 @@ def simulate(
     Raises
     ------
     ValueError
-        If a signal-to-noise ratio is requested and the prior masks every
-        loading in any group.
+        If the target signal-to-noise ratio is incompatible with the prior's
+        group count, dtype, or device, or a group has no active loadings
+        when a target is requested.
 
     Notes
     -----
@@ -278,16 +322,7 @@ def simulate(
     Reparameterized simulation preserves autograd connectivity only when the
     caller has gradient tracking enabled.
     """
-    # Each mask row describes one group. With no active loadings, its signal
-    # variance is zero regardless of how much we reduce the observation noise.
-    target = configuration.signal_to_noise_ratio
-    if target is not None and not prior.loading_mask.any(dim=1).all().item():
-        msg = (
-            "A positive signal_to_noise_ratio requires at least one active loading "
-            "in every group. Use signal_to_noise_ratio=None to keep the noise "
-            "precisions drawn from the prior."
-        )
-        raise ValueError(msg)
+    validate_simulation_inputs(configuration, prior)
 
     generator = None
     if configuration.seed is not None:
@@ -304,6 +339,7 @@ def simulate(
             configuration.sample_shape,
             generator=generator,
         )
+        target = configuration.signal_to_noise_ratio
         if target is not None:
             observation_parameters = adjust_signal_to_noise_ratio(
                 observation_parameters,

@@ -72,6 +72,25 @@ def parse_group_layout(metadata: dict[str, str], *, artifact: str) -> GroupLayou
         raise ValueError(msg) from error
 
 
+def _separate_shared_tensors(
+    tensors: dict[str, torch.Tensor],
+) -> dict[str, torch.Tensor]:
+    """Copy subsequent fields that share storage with an earlier field."""
+    separate = tensors.copy()
+    seen: set[tuple[torch.device, int]] = set()
+    for name, tensor in tensors.items():
+        if tensor.numel() == 0:
+            continue
+        # Overlapping slices can start at different elements. Identify the
+        # underlying allocation by its base address on the tensor's device.
+        storage = (tensor.device, tensor.untyped_storage().data_ptr())
+        if storage in seen:
+            separate[name] = tensor.clone()
+        else:
+            seen.add(storage)
+    return separate
+
+
 def atomic_save_file(
     tensors: dict[str, torch.Tensor],
     path: str | os.PathLike[str],
@@ -90,6 +109,9 @@ def atomic_save_file(
 
     Notes
     -----
+    SafeTensors rejects overlapping fields. When fields share storage, the
+    file preserves each field's values independently.
+
     The temporary file resides beside the destination so `os.replace` operates
     within one filesystem. Failure before replacement preserves any existing
     destination, and the `finally` block removes the temporary file when the
@@ -103,7 +125,9 @@ def atomic_save_file(
     )
     os.close(file_descriptor)
     try:
-        save_torch_file(tensors, temporary_path, metadata=metadata)
+        save_torch_file(
+            _separate_shared_tensors(tensors), temporary_path, metadata=metadata
+        )
         os.replace(temporary_path, destination)
     finally:
         Path(temporary_path).unlink(missing_ok=True)

@@ -620,6 +620,20 @@ class TestSimulate:
         with pytest.raises(ValueError, match="at least one active loading"):
             simulate(configuration, prior)
 
+    def test_incompatible_target_does_not_advance_global_generator(self) -> None:
+        """Reject a target with the wrong group count before sampling parameters."""
+        configuration = GFASimulationConfiguration(
+            n_samples=7, signal_to_noise_ratio=torch.ones(3, dtype=torch.float64)
+        )
+        prior = _make_prior()
+
+        # Restore the default CPU generator even if simulation draws before failing.
+        with torch.random.fork_rng(devices=[]):
+            before = torch.random.get_rng_state()
+            with pytest.raises(ValueError, match="final dimension n_groups"):
+                simulate(configuration, prior)
+            assert torch.equal(torch.random.get_rng_state(), before)
+
     def test_fully_masked_group_preserves_prior_noise(self) -> None:
         """A fully masked group can be simulated with noise drawn from the prior."""
         prior = replace(

@@ -1,5 +1,6 @@
 """Test SafeTensors persistence for group factor analysis simulations."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -172,6 +173,19 @@ class TestGFASimulationRecipeSerialization:
             torch.testing.assert_close(actual, expected, rtol=0, atol=0)
             assert actual.device.type == "cpu"
 
+    def test_round_trips_shared_noise_hyperparameters(self, tmp_path: Path) -> None:
+        """One tensor can supply both the shape and rate of the noise prior."""
+        configuration, prior = _make_recipe()
+        prior = replace(prior, noise_precision_rate=prior.noise_precision_shape)
+        path = tmp_path / "recipe.safetensors"
+
+        save_simulation_recipe(path, configuration, prior)
+        _, loaded_prior = load_simulation_recipe(path)
+
+        torch.testing.assert_close(
+            _recipe_tensors(loaded_prior), _recipe_tensors(prior), rtol=0, atol=0
+        )
+
     def test_loaded_recipe_regenerates_complete_simulation(
         self, tmp_path: Path
     ) -> None:
@@ -199,6 +213,42 @@ class TestGFASimulationRecipeSerialization:
                 rtol=0,
                 atol=0,
             )
+
+    @pytest.mark.parametrize(
+        "target", [1.0, torch.tensor([2.0, 5.0], dtype=torch.float64)]
+    )
+    def test_impossible_target_preserves_existing_recipe(
+        self, tmp_path: Path, target: float | torch.Tensor
+    ) -> None:
+        """A positive target for a fully masked group cannot replace a valid recipe."""
+        configuration, prior = _make_recipe(signal_to_noise_ratio=target)
+        path = tmp_path / "recipe.safetensors"
+        save_simulation_recipe(path, configuration, prior)
+        original = path.read_bytes()
+
+        masked_prior = replace(
+            prior, loading_mask=torch.tensor([[True, False], [False, False]])
+        )
+        with pytest.raises(ValueError, match="at least one active loading"):
+            save_simulation_recipe(path, configuration, masked_prior)
+
+        assert path.read_bytes() == original
+
+    def test_round_trips_fully_masked_group_without_target(
+        self, tmp_path: Path
+    ) -> None:
+        """A recipe can retain a noise-only group when no target is set."""
+        configuration, prior = _make_recipe(signal_to_noise_ratio=None)
+        prior = replace(
+            prior, loading_mask=torch.tensor([[True, False], [False, False]])
+        )
+        path = tmp_path / "recipe.safetensors"
+
+        save_simulation_recipe(path, configuration, prior)
+        loaded_configuration, loaded_prior = load_simulation_recipe(path)
+
+        assert loaded_configuration.signal_to_noise_ratio is None
+        assert torch.equal(loaded_prior.loading_mask, prior.loading_mask)
 
     def test_requires_seed(self, tmp_path: Path) -> None:
         """A recipe requires the seed needed to regenerate its random stream."""
@@ -238,6 +288,20 @@ class TestGFASimulationRecipeSerialization:
 
 class TestGFASimulationRecipeSerializationValidation:
     """Tests for simulation-recipe schema validation."""
+
+    def test_rejects_positive_target_for_fully_masked_group(
+        self, tmp_path: Path
+    ) -> None:
+        """Loading rejects a stored recipe whose target cannot be achieved."""
+        configuration, prior = _make_recipe(signal_to_noise_ratio=1.0)
+        path = tmp_path / "recipe.safetensors"
+        save_simulation_recipe(path, configuration, prior)
+        tensors, metadata = _read_artifact(path)
+        tensors["prior.loading_mask"] = torch.tensor([[True, False], [False, False]])
+        save_file(tensors, path, metadata=metadata)
+
+        with pytest.raises(ValueError, match="at least one active loading"):
+            load_simulation_recipe(path)
 
     @pytest.mark.parametrize(
         ("metadata_key", "value", "message"),
@@ -370,6 +434,27 @@ class TestGFASimulationResultSerialization:
         ):
             torch.testing.assert_close(actual_tensor, expected_tensor, rtol=0, atol=0)
             assert actual_tensor.device.type == "cpu"
+
+    def test_round_trips_overlapping_prior_tensors(self, tmp_path: Path) -> None:
+        """Overlapping slices retain their distinct values in a saved result."""
+        configuration, prior = _make_recipe()
+        # The two views start at different elements of the same allocation.
+        values = torch.tensor([2.0, 3.0, 4.0, 5.0], dtype=torch.float64)
+        prior = replace(
+            prior, noise_precision_shape=values[:-1], noise_precision_rate=values[1:]
+        )
+        expected = simulate(configuration, prior)
+        path = tmp_path / "result.safetensors"
+
+        save_simulation_result(path, expected)
+        actual = load_simulation_result(path)
+
+        torch.testing.assert_close(
+            _recipe_tensors(actual.prior), _recipe_tensors(prior), rtol=0, atol=0
+        )
+        torch.testing.assert_close(
+            _simulation_tensors(actual), _simulation_tensors(expected), rtol=0, atol=0
+        )
 
     def test_round_trips_result_without_seed(self, tmp_path: Path) -> None:
         """Complete results do not require a seed for later regeneration."""

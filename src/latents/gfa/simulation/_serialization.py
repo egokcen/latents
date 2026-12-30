@@ -14,6 +14,7 @@ from latents._internal.serialization import (
 from latents.gfa.simulation._simulation import (
     GFASimulationConfiguration,
     GFASimulationResult,
+    validate_simulation_inputs,
 )
 from latents.observation.gaussian import (
     BayesianGaussianObservationPrior,
@@ -66,30 +67,16 @@ _RESULT_SAMPLE_TENSOR_KEYS = frozenset(
 )
 
 
-def _validate_configuration_prior(
+def _validate_recipe_inputs(
     configuration: GFASimulationConfiguration,
     prior: BayesianGaussianObservationPrior,
 ) -> None:
-    """Validate relationships spanning a simulation configuration and prior."""
+    """Require a seed for replay and check the inputs used by simulation."""
     if configuration.seed is None:
         msg = "A simulation recipe requires a configured seed."
         raise ValueError(msg)
 
-    signal_to_noise_ratio = configuration.signal_to_noise_ratio
-    if not isinstance(signal_to_noise_ratio, torch.Tensor):
-        return
-    if (
-        signal_to_noise_ratio.ndim > 0
-        and signal_to_noise_ratio.shape[-1] != prior.group_layout.n_groups
-    ):
-        msg = "signal_to_noise_ratio must have final dimension n_groups."
-        raise ValueError(msg)
-    if signal_to_noise_ratio.dtype != prior.ard_shape.dtype:
-        msg = "signal_to_noise_ratio and prior must have identical dtypes."
-        raise ValueError(msg)
-    if signal_to_noise_ratio.device != prior.ard_shape.device:
-        msg = "signal_to_noise_ratio and prior must be on the same device."
-        raise ValueError(msg)
+    validate_simulation_inputs(configuration, prior)
 
 
 def _recipe_tensors(
@@ -188,7 +175,7 @@ def save_simulation_recipe(
     Raises
     ------
     ValueError
-        If the configuration has no seed or its tensor signal-to-noise ratio is
+        If the configuration has no seed or its target signal-to-noise ratio is
         incompatible with the prior.
 
     Notes
@@ -196,7 +183,7 @@ def save_simulation_recipe(
     The recipe stores no sampled values. Loading it and calling `simulate`
     reproduces the random stream within the same PyTorch environment.
     """
-    _validate_configuration_prior(configuration, prior)
+    _validate_recipe_inputs(configuration, prior)
     atomic_save_file(
         _recipe_tensors(configuration, prior),
         path,
@@ -374,7 +361,7 @@ def load_simulation_recipe(
         noise_precision_rate=tensors["prior.noise_precision_rate"],
         loading_mask=tensors["prior.loading_mask"],
     )
-    _validate_configuration_prior(configuration, prior)
+    _validate_recipe_inputs(configuration, prior)
     return configuration, prior
 
 
