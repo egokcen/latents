@@ -10,6 +10,7 @@ from safetensors import safe_open
 from safetensors.torch import save_file
 
 from latents.data import GroupLayout
+from latents.gfa import GFAModel
 from latents.gfa.fitting.checkpoint import GFACAVICheckpoint
 from latents.gfa.fitting.solvers import CAVI
 from latents.observation.gaussian import BayesianGaussianObservationPrior
@@ -241,6 +242,29 @@ class TestGFACAVICheckpointSerialization:
 
         _assert_checkpoints_equal(loaded, checkpoint)
         assert not noncontiguous_elbo.is_contiguous()
+
+    def test_preserves_latent_covariance_exactly(self, tmp_path: Path) -> None:
+        """The first resumed loading update uses the same latent covariance."""
+        # With eight latent variables, the matrix product that reconstructs
+        # the covariance can round differently depending on memory alignment.
+        observations = torch.randn(
+            (128, 20), dtype=torch.float64, generator=torch.Generator().manual_seed(0)
+        )
+        prior = GFAModel((10, 10), latent_dim=8).prior
+        solver_state = CAVI(max_iterations=3).solve(
+            observations, prior, generator=torch.Generator().manual_seed(0)
+        )
+        path = tmp_path / "checkpoint.safetensors"
+        GFACAVICheckpoint(prior, solver_state).save(path)
+
+        loaded = GFACAVICheckpoint.load(path)
+
+        torch.testing.assert_close(
+            loaded.solver_state.variational_state.latent_posterior.covariance,
+            solver_state.variational_state.latent_posterior.covariance,
+            rtol=0,
+            atol=0,
+        )
 
     def test_loaded_checkpoint_continues_exact_trajectory(self, tmp_path: Path) -> None:
         """A loaded checkpoint reproduces in-memory seamless continuation."""

@@ -358,7 +358,10 @@ def load_gfa_cavi_checkpoint(
     )
     latent_posterior = StaticLatentPosterior(
         mean=tensors["variational.latent.mean"],
-        covariance_cholesky=tensors["variational.latent.covariance_cholesky"],
+        # A factor mapped from the checkpoint can have a different memory
+        # alignment from one allocated by PyTorch. Copy it once so the matrix
+        # product that reconstructs the covariance rounds as it did during fitting.
+        covariance_cholesky=tensors["variational.latent.covariance_cholesky"].clone(),
     )
     variational_state = GFAVariationalState(
         observation_posterior=observation_posterior,
