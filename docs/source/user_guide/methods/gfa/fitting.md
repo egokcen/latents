@@ -156,6 +156,14 @@ remain stable when you repeat the fit in double precision. Keep in mind that
 {ref}`reusing a seed <reproducibility-limits>` across precisions can give the
 two fits different starting values.
 
+**Large observation offsets.** When a feature's mean is large compared with
+its standard deviation, rounding in single precision can obscure differences
+between samples and disrupt convergence. In that case, keep the data and model
+in double precision, or subtract each feature's training mean before converting
+to single precision. If you center the data, subtract the same training means
+from new observations and add them back to predictions to recover the original
+scale.
+
 ## Warm starts, continuation, and callbacks
 
 A **warm start** begins a new fit from supplied variational posterior parameters. It
