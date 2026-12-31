@@ -7,45 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Breaking changes for v0.0.5 users.** Group factor analysis (GFA) now uses
+PyTorch. Models, checkpoints, simulation results, and recipes saved with
+v0.0.5 cannot be loaded in this release. Keep a v0.0.5 environment if you
+need to read those files.
+
 ### Added
 
 - Python 3.15 support
-- `GroupLayout` for describing contiguous groups of observed features
-- Batched prior and posterior sampling, together with reproducible group factor
-  analysis (GFA) simulation using structured loading masks, group-specific
-  signal-to-noise ratios, and reusable simulation recipes
-- Analysis of loading energy, shared and total variance, signal-to-noise ratio,
-  dimensionality, and group-pair structure
-- Conditional group prediction, leave-group-out prediction, and predictive metrics
-- Fitted-model compaction based on dimensionality analysis
-- Autograd-compatible Gaussian observation, static latent-state, and GFA inference
-  components for use in differentiable PyTorch workflows
-- Loading and dimensionality visualizations
+- GPU support and optional compilation of GFA fitting iterations with `torch.compile`
+- Automatic differentiation through individual posterior updates, latent inference,
+  and reparameterized sampling
+- Batched sampling from priors and posteriors, including simulation of multiple
+  datasets in one call
+- `predict_group()` and `predict_leave_group_out()` for obtaining predictions directly
+- Plots of loading matrices and structural loading masks
 
 ### Changed
 
-- Rebuilt the GFA workflow around PyTorch tensors, including coordinate-ascent
-  variational inference (CAVI), posterior inference, simulation, callbacks, and
-  SafeTensors persistence
-- GFA fitting now provides warm starts, convergence histories, interrupt-safe
-  continuation, progress reporting, structured logging, and periodic checkpoints
-- Simplified GFA construction around `GFAModel`, `GroupLayout`, and explicit prior
-  customization through `GFAModel.from_prior()`
-- Reorganized GFA functionality into focused model, fitting, simulation, analysis,
-  prediction, callback, and plotting namespaces
-- Rewrote the GFA examples to cover simulation, fitting, posterior uncertainty, and
-  reproducible persistence workflows through the public PyTorch API
-- Reduced the runtime dependency set by moving SciPy to the test and benchmark
-  environments
-- Added PyTorch 2.14 or newer as a runtime dependency
-- Raised the minimum supported Python version from 3.10 to 3.11.5
-- Changed the project license from the MIT License to the Apache License 2.0
+- Replaced `ObsStatic` with PyTorch tensors of shape `(n_samples, observation_dim)`.
+  Transpose v0.0.5 observation arrays before converting them to tensors.
+- Replaced `GFAFitConfig` with separate model and solver settings. Construct the
+  model with `GFAModel(group_layout=(4, 6), latent_dim=3)`, for example. Pass a
+  `CAVI` solver to `fit()` to customize coordinate ascent variational inference.
+- `model.fit()` updates the model and now returns a `GFAFitResult` containing the
+  training latent posterior and fit diagnostics. Use `model.posterior()` to infer
+  latent variables for new observations.
+- Fitting now keeps the latent dimensionality fixed. After fitting, use
+  `analyze_dimensionality()` and `model.compact()` to create a smaller model
+  retaining only latent variables significant in at least one group.
+- Dimensionality analysis now uses expected loading energy and expected noise
+  variance by default. Values equal to the significance thresholds now qualify.
+- Replaced `GFASimConfig` with `GFASimulationConfiguration`. Simulation now
+  preserves the noise precisions drawn from the prior by default. Set
+  `signal_to_noise_ratio=1.0` to use the previous target.
+- Raised the minimum Python version from 3.10 to 3.11.5. Latents now requires
+  PyTorch 2.14 or later. SciPy is only needed for tests and benchmarks.
+- Changed the license from MIT to Apache 2.0
 
 ### Removed
 
-- Legacy NumPy GFA configuration, inference, tracking, simulation, and model APIs
-- Legacy NumPy data containers, probabilistic objects, fitting infrastructure, and
-  unimplemented mDLAG placeholders
+- The NumPy implementation and the unimplemented `latents.mdlag` package
 
 ### Security
 
