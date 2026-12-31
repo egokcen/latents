@@ -1,14 +1,14 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
-license: MIT
+license: Apache-2.0
 title: "latents"
 abstract: "Python library for latent variable modeling and dimensionality reduction."
 authors:
   - family-names: "Gokcen"
     given-names: "Evren"
     orcid: "https://orcid.org/0000-0002-2301-1429"
-version: 0.0.5
-date-released: 2026-03-06
+version: 0.0.6
+date-released: 2026-12-31
 url: "https://github.com/egokcen/latents"
 repository-code: "https://github.com/egokcen/latents"
