@@ -1,58 +1,46 @@
-name: Feature Request
-description: Suggest an idea for latents
-title: "[ENH] "
+name: Feature request
+description: Suggest an improvement or new capability for Latents
 labels: [enhancement, needs-triage]
 
 body:
   - type: checkboxes
     id: prerequisites
     attributes:
-      label: Prerequisites
+      label: Before submitting
       options:
-        - label: I have searched the existing issues to ensure this feature has not already been requested.
+        - label: I have searched the existing issues for the same request.
           required: true
-
-  - type: checkboxes
-    id: feature-type
-    attributes:
-      label: Feature Type
-      description: What type of feature request is this?
-      options:
-        - label: Adding new functionality to latents
-        - label: Changing existing functionality in latents
-        - label: Removing existing functionality in latents
 
   - type: textarea
     id: problem-description
     attributes:
-      label: Problem Description
+      label: Motivation
       description: >
-        What problem would this feature solve?
+        What research or software problem would the change address?
     validations:
       required: true
 
   - type: textarea
-    id: feature
+    id: proposed-change
     attributes:
-      label: Feature Description
+      label: Proposed change
       description: >
-        Describe how the new feature would work. Include pseudocode if relevant.
+        Describe the behavior or interface you would like to see. Include pseudocode
+        if useful.
     validations:
       required: true
 
   - type: textarea
-    id: alternative
+    id: alternatives
     attributes:
-      label: Alternative Solutions
+      label: Alternatives considered
       description: >
-        Describe any alternative solutions (existing functionality, 3rd party packages, etc.)
-        that could address this need.
-    validations:
-      required: true
+        Describe any existing Latents functionality, third-party packages, or other
+        approaches that partly address the need.
 
   - type: textarea
     id: context
     attributes:
-      label: Additional Context
+      label: Additional context
       description: >
-        Any relevant GitHub issues, code examples, papers, or references.
+        Add any relevant GitHub issues, code examples, papers, or references.

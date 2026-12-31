@@ -1,9 +1,5 @@
-"""Group Factor Analysis (GFA)."""
+"""Group factor analysis (GFA)."""
 
-from latents.gfa.config import GFAFitConfig
 from latents.gfa.model import GFAModel
 
-__all__ = [
-    "GFAFitConfig",
-    "GFAModel",
-]
+__all__ = ["GFAModel"]

@@ -1,8 +1,9 @@
 # Docstring conventions
 
-Use the [contributing guide](../../../../docs/source/development/contributing.md#docstrings)
-as the canonical style policy. Use this reference for audit judgment that is specific to
-Python docstrings.
+Use the
+[documentation guide](../../../../docs/source/development/documentation.md#python-docstrings)
+as the canonical style policy. Use this reference for audit judgment that is specific
+to Python docstrings.
 
 ## Determine the public contract
 
@@ -13,6 +14,12 @@ not proof that it is a supported public interface.
 Private helpers generally need only enough documentation to explain non-obvious
 assumptions. Do not require full public-interface sections for simple accessors or private
 implementation details.
+
+## Module and subpackage docstrings
+
+Read the module docstring alongside the page that renders it. Check that it
+describes the public namespace and that any additional introduction helps
+readers understand the objects or choose among them.
 
 ## Compare signatures and docstrings
 
@@ -27,19 +34,10 @@ Equivalent type phrasing is acceptable. Examples include `int | None` in a signa
 `int or None` in a NumPy-style docstring, or `list[Callback]` and `list of Callback`.
 Report only inconsistencies that could mislead a caller or break rendered documentation.
 
-## Validate content by object type
-
-Use sections only when the object has relevant content:
-
-| Object | Expected content |
-|---|---|
-| Function or method | Parameters, Returns, and Raises when applicable |
-| Class | Constructor parameters and meaningful post-construction attributes |
-| Dataclass | Fields in Parameters rather than a duplicate Attributes section |
-| Property | A concise summary and any non-obvious type or behavior |
-
-For a single return, document the type without a name. Name each item when a callable
-returns multiple values.
+Use the guide's table of expected sections for each object type. For a
+dataclass, check the rendered page before attributing repeated field descriptions
+to the docstring. The [Sphinx member selection](source-docs.md#member-selection)
+can also cause duplication.
 
 ## Check references and inline code
 
@@ -47,7 +45,11 @@ returns multiple values.
   clickable reference helps the reader.
 - Use a fully qualified target where short names are ambiguous. A leading tilde may
   shorten the displayed name.
-- Use backticks for parameters, attributes, shapes, and literals.
+- In descriptive prose, use backticks for parameters, attributes, shapes, and
+  literals. Ordinary names and types in structured fields need no extra markup.
+- Wrap shapes containing starred dimensions in inline code, such as
+  `(*sample_shape, observation_dim)`. Otherwise, reStructuredText may interpret the
+  asterisks as emphasis markers.
 - Treat searches for snake-case or CamelCase terms only as candidate discovery. Natural
   prose and established scientific notation are not formatting violations.
 

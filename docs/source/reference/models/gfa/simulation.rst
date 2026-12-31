@@ -1,45 +1,58 @@
 .. _gfa_simulation:
 
-gfa.simulation
-==============
+Simulation
+==========
+
+:mod:`latents.gfa.simulation`
 
 .. automodule:: latents.gfa.simulation
    :no-members:
 
 .. currentmodule:: latents.gfa.simulation
 
-.. rubric:: Classes
+Simulation recipes describe how to generate reproducible synthetic GFA datasets.
+Simulation results contain both the generated observations and the parameter
+samples used to generate them.
+
+.. rubric:: Configuration and results
 
 .. autosummary::
    :nosignatures:
 
+   GFASimulationConfiguration
    GFASimulationResult
 
-.. rubric:: Functions
+.. rubric:: Generate data
 
 .. autosummary::
    :nosignatures:
 
    simulate
-   sample_observations
-   save_simulation
+
+.. rubric:: Persistence
+
+.. autosummary::
+   :nosignatures:
+
+   save_simulation_result
    save_simulation_recipe
-   load_simulation
+   load_simulation_result
    load_simulation_recipe
 
 ----
+
+.. autoclass:: GFASimulationConfiguration
+   :no-members:
 
 .. autoclass:: GFASimulationResult
    :no-members:
 
 .. autofunction:: simulate
 
-.. autofunction:: sample_observations
-
-.. autofunction:: save_simulation
+.. autofunction:: save_simulation_result
 
 .. autofunction:: save_simulation_recipe
 
-.. autofunction:: load_simulation
+.. autofunction:: load_simulation_result
 
 .. autofunction:: load_simulation_recipe

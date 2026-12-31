@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.abspath("../.."))
 # Project information
 project = "latents"
 author = "Evren Gokcen"
-copyright = f"{datetime.now().year}, {author}"
+copyright = f"2024-{datetime.now().year}, {author}"
 release = get_version("latents")
 version = release  # Full version; reconsider at 1.0
 
@@ -68,13 +68,12 @@ sphinx_gallery_conf = {
     # Subsection ordering
     "subsection_order": [
         "../../examples/gfa",
-        "../../examples/mdlag",
         "../../benchmarks/gallery/gfa",
         "*",
     ],
     "within_subsection_order": "FileNameSortKey",
     "matplotlib_animations": True,
-    # Separate index page per subsection (gfa/, mdlag/, etc.)
+    # Separate index page per subsection.
     "nested_sections": True,
 }
 
@@ -83,7 +82,8 @@ sphinx_gallery_conf = {
 # =============================================================================
 html_theme = "pydata_sphinx_theme"
 html_js_files = [
-    "pypi-icon.js",
+    # Register the icon after the theme's deferred Font Awesome script runs.
+    ("pypi-icon.js", {"defer": "defer"}),
 ]
 
 html_theme_options = {

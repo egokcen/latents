@@ -1,0 +1,349 @@
+"""Plots for pairwise group factor analysis comparisons."""
+
+from collections.abc import Sequence
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.ticker import MaxNLocator
+
+from latents.gfa.analysis import PairwiseDimensionalityResult
+from latents.gfa.plotting._common import _resolve_group_names
+
+
+def _resolve_pair(
+    pair: tuple[int, int],
+    n_groups: int,
+) -> tuple[int, int, int]:
+    """Validate a group pair and locate it in lexicographic pair order."""
+    if not isinstance(pair, tuple):
+        msg = "pair must be a tuple of two group indices."
+        raise TypeError(msg)
+    if len(pair) != 2:
+        msg = "pair must contain exactly two group indices."
+        raise ValueError(msg)
+    if any(type(index) is not int for index in pair):
+        msg = "pair must contain only integer group indices."
+        raise TypeError(msg)
+
+    first_group, second_group = pair
+    if first_group == second_group:
+        msg = "pair must select two distinct groups."
+        raise ValueError(msg)
+    if any(index < 0 or index >= n_groups for index in pair):
+        msg = f"pair indices must be in the interval [0, {n_groups})."
+        raise ValueError(msg)
+
+    lower_group, upper_group = sorted(pair)
+    # PairwiseDimensionalityResult stores combinations in lexicographic order.
+    pair_index = (
+        lower_group * (2 * n_groups - lower_group - 1) // 2
+        + upper_group
+        - lower_group
+        - 1
+    )
+    return first_group, second_group, pair_index
+
+
+def plot_pairwise_dimensionality(
+    result: PairwiseDimensionalityResult,
+    *,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Plot dimensionality shared by every pair of observation groups.
+
+    The diagonal reports the total significant dimensionality of each group.
+    Each off-diagonal entry reports the number of latent variables significant
+    in both corresponding groups.
+
+    Parameters
+    ----------
+    result : PairwiseDimensionalityResult
+        Pairwise dimensionality analysis to visualize.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the annotated matrix.
+
+    Raises
+    ------
+    TypeError
+        If `result` is not a `PairwiseDimensionalityResult`, or if a group name
+        is not a string.
+    ValueError
+        If the number of group names does not match the analysis.
+
+    """
+    if not isinstance(result, PairwiseDimensionalityResult):
+        msg = "result must be a PairwiseDimensionalityResult."
+        raise TypeError(msg)
+
+    n_groups = result.group_layout.n_groups
+    labels = _resolve_group_names(result.group_layout, group_names)
+
+    # Keep device transfer and NumPy conversion at the plotting boundary so
+    # callers can retain the original tensor-valued analysis result.
+    pairs = result.pairs.detach().cpu().numpy()
+    group_dimensionality = result.group_dimensionality.detach().cpu().numpy()
+    shared_dimensionality = result.shared_dimensionality.detach().cpu().numpy()
+
+    matrix = np.zeros((n_groups, n_groups), dtype=np.int64)
+    np.fill_diagonal(matrix, group_dimensionality)
+    matrix[pairs[:, 0], pairs[:, 1]] = shared_dimensionality
+    matrix[pairs[:, 1], pairs[:, 0]] = shared_dimensionality
+
+    ax = ax if ax is not None else plt.gca()
+    ax.imshow(matrix, cmap="Blues", vmin=0, interpolation="none")
+
+    # Dark cells receive light labels so every integer remains legible.
+    contrast_threshold = matrix.max() / 2
+    for row, column in np.ndindex(matrix.shape):
+        color = "white" if matrix[row, column] > contrast_threshold else "black"
+        ax.text(
+            column,
+            row,
+            str(matrix[row, column]),
+            ha="center",
+            va="center",
+            color=color,
+        )
+
+    positions = np.arange(n_groups)
+    ax.set_xticks(positions, labels=labels)
+    ax.set_yticks(positions, labels=labels)
+    ax.set_xlabel("Group")
+    ax.set_ylabel("Group")
+    ax.set_aspect("equal", "box")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax
+
+
+def plot_pair_dimensionality(
+    result: PairwiseDimensionalityResult,
+    pair: tuple[int, int],
+    *,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Compare total and shared dimensionality for one group pair.
+
+    Parameters
+    ----------
+    result : PairwiseDimensionalityResult
+        Pairwise dimensionality analysis to visualize.
+    pair : tuple of int
+        Two distinct group indices. Their order determines the order of the
+        group-total bars.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the bar plot.
+
+    Raises
+    ------
+    TypeError
+        If `result`, `pair`, or a group name has an incompatible type.
+    ValueError
+        If the pair or number of group names is invalid.
+
+    """
+    if not isinstance(result, PairwiseDimensionalityResult):
+        msg = "result must be a PairwiseDimensionalityResult."
+        raise TypeError(msg)
+
+    n_groups = result.group_layout.n_groups
+    labels = _resolve_group_names(result.group_layout, group_names)
+    first_group, second_group, pair_index = _resolve_pair(pair, n_groups)
+
+    group_dimensionality = result.group_dimensionality.detach().cpu().numpy()
+    shared_dimensionality = result.shared_dimensionality.detach().cpu().numpy()
+    values = np.array(
+        [
+            group_dimensionality[first_group],
+            shared_dimensionality[pair_index],
+            group_dimensionality[second_group],
+        ],
+    )
+    tick_labels = [
+        f"{labels[first_group]} total",
+        "Shared",
+        f"{labels[second_group]} total",
+    ]
+
+    ax = ax if ax is not None else plt.gca()
+    bars = ax.bar(tick_labels, values, color=["C0", "C1", "C0"])
+    ax.bar_label(bars, padding=3)
+    ax.set_ylabel("Dimensionality")
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.margins(y=0.15)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax
+
+
+def plot_pair_shared_variance_fraction(
+    result: PairwiseDimensionalityResult,
+    pair: tuple[int, int],
+    *,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Compare pairwise shared-variance fractions between two groups.
+
+    Each bar reports the fraction of one group's shared variance attributed to
+    latent variables that are significant in both selected groups. The values
+    can differ because they are normalized separately within each group.
+
+    Parameters
+    ----------
+    result : PairwiseDimensionalityResult
+        Pairwise dimensionality analysis to visualize.
+    pair : tuple of int
+        Two distinct group indices. Their order determines the order of the
+        bars.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the bar plot.
+
+    Raises
+    ------
+    TypeError
+        If `result`, `pair`, or a group name has an incompatible type.
+    ValueError
+        If the pair or number of group names is invalid.
+
+    """
+    if not isinstance(result, PairwiseDimensionalityResult):
+        msg = "result must be a PairwiseDimensionalityResult."
+        raise TypeError(msg)
+
+    n_groups = result.group_layout.n_groups
+    labels = _resolve_group_names(result.group_layout, group_names)
+    first_group, second_group, pair_index = _resolve_pair(pair, n_groups)
+
+    pair_fraction = result.shared_variance_fraction[pair_index].detach().cpu().numpy()
+    # Fractions follow the ascending group order stored by the pairwise result.
+    # Reverse them when the requested display order is descending.
+    values = pair_fraction if first_group < second_group else pair_fraction[::-1]
+
+    ax = ax if ax is not None else plt.gca()
+    bars = ax.bar(
+        [labels[first_group], labels[second_group]],
+        values,
+        color="C0",
+    )
+    ax.bar_label(bars, labels=[f"{value:.2f}" for value in values], padding=3)
+    ax.set_ylabel("Fraction of shared variance")
+    ax.set_ylim(0, 1)
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax
+
+
+def plot_pairwise_shared_variance_fraction(
+    result: PairwiseDimensionalityResult,
+    *,
+    group_names: Sequence[str] | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Plot the shared-variance fraction associated with every group pair.
+
+    Cell ``(i, j)`` reports the fraction of group ``i``'s shared variance
+    attributed to latent variables that are significant in both group ``i``
+    and group ``j``. The matrix is generally asymmetric because shared-variance
+    fractions are normalized separately within each group.
+
+    Parameters
+    ----------
+    result : PairwiseDimensionalityResult
+        Pairwise dimensionality analysis to visualize.
+    group_names : sequence of str or None, default None
+        Plot-specific labels for the observation groups. These override names
+        stored by the result's group layout. `None` uses the stored names when
+        available, then falls back to one-based numeric labels.
+    ax : Axes or None, default None
+        Axes on which to draw. `None` uses the current axes.
+
+    Returns
+    -------
+    Axes
+        Axes containing the annotated matrix.
+
+    Raises
+    ------
+    TypeError
+        If `result` is not a `PairwiseDimensionalityResult`, or if a group name
+        is not a string.
+    ValueError
+        If the number of group names does not match the analysis.
+
+    """
+    if not isinstance(result, PairwiseDimensionalityResult):
+        msg = "result must be a PairwiseDimensionalityResult."
+        raise TypeError(msg)
+
+    n_groups = result.group_layout.n_groups
+    labels = _resolve_group_names(result.group_layout, group_names)
+
+    # The two columns hold fractions normalized within the first and second
+    # groups of each pair, respectively.
+    pairs = result.pairs.detach().cpu().numpy()
+    fractions = result.shared_variance_fraction.detach().cpu().numpy()
+    matrix = np.full((n_groups, n_groups), np.nan)
+    matrix[pairs[:, 0], pairs[:, 1]] = fractions[:, 0]
+    matrix[pairs[:, 1], pairs[:, 0]] = fractions[:, 1]
+
+    ax = ax if ax is not None else plt.gca()
+    ax.imshow(matrix, cmap="Blues", vmin=0, vmax=1, interpolation="none")
+
+    for row, column in np.ndindex(matrix.shape):
+        if row == column:
+            continue
+        value = matrix[row, column]
+        color = "white" if value > 0.5 else "black"
+        ax.text(
+            column,
+            row,
+            f"{value:.2f}",
+            ha="center",
+            va="center",
+            color=color,
+        )
+
+    positions = np.arange(n_groups)
+    ax.set_xticks(positions, labels=labels)
+    ax.set_yticks(positions, labels=labels)
+    ax.set_xlabel("Partner group")
+    ax.set_ylabel("Reference group")
+    ax.set_aspect("equal", "box")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+
+    return ax

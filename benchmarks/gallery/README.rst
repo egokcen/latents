@@ -1,21 +1,20 @@
 Benchmarks
 ==========
 
-Runtime and statistical performance benchmarks for Latents methods.
+How long will a model take to fit, and what can it recover from the data you have?
+The current benchmarks examine group factor analysis (GFA). We measure how
+fitting time scales with problem size and use controlled simulations to study
+how accurately GFA recovers known structure and predicts held-out observations.
 
-These benchmarks serve two purposes:
+To relate these results to your own data, consider how closely the simulated
+conditions resemble your problem. Even at a fixed sample count, recovery depends
+on the number of observed features, the number of latent variables, and the
+strength of the signal relative to noise.
 
-1. **User guidance** — Help users understand computational scaling and
-   data requirements for each method.
-
-2. **Correctness verification** — Transparent proof that implementations
-   recover ground truth parameters across a range of conditions.
-
-Benchmarks are organized by method. Results are generated from pre-computed
-data to keep documentation builds fast.
-
-.. note::
-
-   The scripts in this gallery require data files and dependencies not included
-   in standalone downloads. To run benchmarks or regenerate results, see the
-   :doc:`/development/benchmarks` page in the developer guide for setup instructions.
+The downloadable scripts and notebooks use plotting functions and saved results
+from the Latents repository. To reproduce the figures without rerunning the studies,
+:doc:`set up a local checkout </development/workflow>` and
+:doc:`build the documentation </development/documentation>`. The developer guide
+explains how we :doc:`design studies </development/benchmarks/design>`,
+:doc:`run benchmarks </development/benchmarks/running>`, and
+:doc:`calculate recovery metrics </development/benchmarks/metrics>`.

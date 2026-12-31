@@ -3,32 +3,28 @@ name: CD
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   # Run CI first to ensure everything passes
   ci:
     uses: ./.github/workflows/ci.yml
-    secrets: inherit
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   build:
     name: Build Package
     needs: ci
     runs-on: ubuntu-latest
+    outputs:
+      release_notes: ${{ steps.validate.outputs.notes }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Verify CITATION.cff version matches tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          CFF_VERSION=$(grep '^version:' CITATION.cff | awk '{print $2}')
-          if [ "$TAG_VERSION" != "$CFF_VERSION" ]; then
-            echo "::error::CITATION.cff version ($CFF_VERSION) does not match tag ($TAG_VERSION)"
-            echo "Update CITATION.cff before releasing."
-            exit 1
-          fi
-          echo "CITATION.cff version ($CFF_VERSION) matches tag"
+        with:
+          # hatch-vcs derives the distribution version from Git history and tags.
+          fetch-depth: 0
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -38,11 +34,41 @@ jobs:
       - name: Build sdist and wheel
         run: uv build
 
+      - name: Validate release metadata and extract release notes
+        id: validate
+        run: |
+          notes=$(uv run --no-project python .github/scripts/validate_release.py "${GITHUB_REF_NAME#v}")
+          # Preserve the Markdown line breaks when passing the notes between jobs.
+          delimiter=$(uuidgen)
+          {
+            echo "notes<<$delimiter"
+            printf '%s\n' "$notes"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify installation from the built wheel
+        run: |
+          # Use only the wheel and its dependencies. Python's -I also keeps the
+          # checkout and any local PYTHONPATH entries off the import path.
+          uv run --isolated --no-project --with dist/*.whl python -I - "${GITHUB_REF_NAME#v}" <<'PY'
+          import sys
+
+          import latents
+          from latents.gfa import GFAModel
+
+          expected = sys.argv[1]
+          if latents.__version__ != expected:
+              sys.exit(f"Installed Latents {latents.__version__}, expected {expected}.")
+          print(f"Imported Latents {latents.__version__} from {latents.__file__}")
+          PY
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
         with:
           name: dist
-          path: dist/
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
 
   publish-pypi:
     name: Publish to PyPI
@@ -70,38 +96,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
 
-      - name: Extract release notes from CHANGELOG
-        id: changelog
-        run: |
-          # Get version from tag (strip leading 'v')
-          VERSION="${GITHUB_REF_NAME#v}"
-
-          # Extract section between this version's header and the next section
-          # Stops at: next version header (## [) or link references ([X]: http...)
-          NOTES=$(sed -n "/^## \[${VERSION}\]/,/^\(## \[\|^\[.\+\]:\)/p" CHANGELOG.md | sed '1d;$d')
-
-          if [ -z "$NOTES" ]; then
-            echo "::warning::No CHANGELOG entry found for version ${VERSION}"
-            NOTES="Release ${VERSION}"
-          fi
-
-          # Write to GitHub output using heredoc delimiter
-          {
-            echo "notes<<CHANGELOG_EOF"
-            echo "$NOTES"
-            echo "CHANGELOG_EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          body: ${{ steps.changelog.outputs.notes }}
+          body: ${{ needs.build.outputs.release_notes }}
           files: dist/*

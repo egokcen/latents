@@ -4,39 +4,43 @@ build-backend = "hatchling.build"
 
 [project]
 name = "latents"
-description = "A library for latent variable modeling and dimensionality reduction"
+description = "PyTorch tools for latent variable modeling and dimensionality reduction"
 readme = "README.md"
-license = "MIT"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "LICENSES/Matplotlib.txt"]
 requires-python = ">=3.11.5"
 dynamic = ["version"]
 authors = [{ name = "Evren Gokcen", email = "egokcen@cmu.edu" }]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Scientific/Engineering",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Mathematics",
 ]
 keywords = [
     "dimensionality reduction",
-    "latent variable model",
-    "latent variables",
-    "latents",
+    "latent variable models",
+    "probabilistic modeling",
+    "factor analysis",
     "group factor analysis",
     "GFA",
-    "delayed latents across groups",
-    "DLAG",
+    "Bayesian inference",
+    "variational inference",
+    "PyTorch",
 ]
 dependencies = [
     "numpy",
-    "scipy",
     "matplotlib",
     "safetensors",
+    "torch>=2.14",
     "tqdm",
 ]
 
@@ -56,6 +60,7 @@ test = [
     "pytest",
     "pytest-cov",
     "coverage[toml]",
+    { include-group = "benchmark" },
 ]
 doc = [
     "autodocsumm",
@@ -75,6 +80,14 @@ benchmark = [
     "joblib",
     "pandas",
     "psutil",
+    "scipy",
+]
+
+[tool.uv]
+# Latents derives its package version from Git commits and tags.
+cache-keys = [
+    { file = "pyproject.toml" },
+    { git = { commit = true, tags = true } },
 ]
 
 [tool.uv.dependency-groups]
@@ -133,8 +146,6 @@ ignore = [
 "*.ipynb" = ["I001"]        # Import block is un-sorted or un-formatted
 "examples/*" = ["D100", "D103", "D205", "D400", "D415", "I001"]  # Gallery
 "benchmarks/gallery/*" = ["D100", "D103", "D205", "D400", "D415", "I001"]  # Gallery
-"src/latents/callbacks.py" = ["D102", "ARG002"]  # Callback interface methods
-"tests/test_callbacks.py" = ["ARG002"]  # Callback interface methods in tests
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
@@ -145,20 +156,24 @@ known-first-party = ["latents"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = [
-    "--cov=latents",
+    "--cov",
     "--cov-report=xml",
     "--cov-report=term-missing",
     "-v",
 ]
 markers = [
-    "fit: tests that run model fitting to convergence (slow)",
+    "fit: convergence-oriented or otherwise materially expensive model fits",
 ]
 
 [tool.coverage.run]
-source = ["src/latents"]
+source_dirs = ["src/latents", "benchmarks"]
+# Sphinx executes the Gallery scripts during the documentation build.
+omit = ["benchmarks/gallery/*"]
 branch = true
 
 [tool.coverage.report]
+# Keep the default terminal and Codecov reports focused on the shipped package.
+include = ["src/latents/*"]
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",

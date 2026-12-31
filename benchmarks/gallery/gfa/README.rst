@@ -1,20 +1,11 @@
-Group Factor Analysis (GFA)
+Group factor analysis (GFA)
 ---------------------------
 
-Benchmarks for Group Factor Analysis covering runtime scaling and parameter
-recovery.
-
-**Runtime benchmarks** validate theoretical complexity:
-
-- Linear scaling in samples (N) and observed dimensions (D)
-- Cubic scaling in latent dimensions (K), though optimized LAPACK routines
-  yield quadratic scaling at typical sizes
-
-**Recovery benchmarks** verify parameter estimation across:
-
-- Sample sizes and noise levels
-- Observed and latent dimensionalities
-- Number of groups
-
-**Dimensionality recovery benchmarks** evaluate post-hoc latent dimension
-selection across sample sizes and noise levels.
+- **Recovery and prediction.** Explore how accurately GFA recovers the structure
+  of simulated data and predicts held-out observations in one group from the others.
+- **Dimensionality recovery.** See when GFA selects fewer or more latent dimensions
+  than generated the data as sample count and signal strength vary.
+- **Fitting runtime.** See which problem dimensions most affect iteration time and
+  how long representative fits take to converge.
+- **Execution and fitting precision.** Compare processors, compilation, and data
+  types to see how they affect runtime, prediction, and selected dimensionality.

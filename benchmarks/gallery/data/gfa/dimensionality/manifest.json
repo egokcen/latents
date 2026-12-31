@@ -1,0 +1,86 @@
+{
+  "benchmark_format_version": 1,
+  "benchmark_run_id": "gfa-dimensionality-20-403987f",
+  "created_at": "2026-12-14T04:16:04.620422+00:00",
+  "study": {
+    "name": "gfa_dimensionality",
+    "configuration": {
+      "n_samples": [
+        100,
+        300,
+        1000,
+        3000,
+        10000
+      ],
+      "signal_to_noise_ratio": [
+        0.1,
+        0.3,
+        1.0,
+        3.0,
+        10.0
+      ],
+      "group_dims": [
+        50
+      ],
+      "generating_latent_dim": 10,
+      "fitted_latent_dim": 20,
+      "n_repetitions": 20,
+      "shared_variance_threshold": 0.02,
+      "signal_to_noise_ratio_threshold": 0.001,
+      "analysis_method": "posterior_predictive"
+    }
+  },
+  "source": {
+    "git_commit": "403987fd225fe6ff8ef1018eada5d8b02514e695",
+    "git_dirty": false,
+    "latents_version": "0.1.dev224+g403987fd2"
+  },
+  "environment": {
+    "software": {
+      "python": "3.11.14",
+      "torch": "2.14.1+cu130",
+      "numpy": "2.3.5",
+      "scipy": "1.16.3",
+      "joblib": "1.6.0"
+    },
+    "operating_system": {
+      "system": "Linux",
+      "release": "6.8.0-1064-nvidia",
+      "platform": "Linux-6.8.0-1064-nvidia-x86_64-with-glibc2.39"
+    },
+    "hardware": {
+      "machine": "x86_64",
+      "cpu_model": "AMD EPYC 7H12 64-Core Processor",
+      "cpu_count_physical": 30,
+      "cpu_count_logical": 30,
+      "memory_bytes": 237485924352
+    },
+    "device": {
+      "name": "cpu",
+      "type": "cpu"
+    }
+  },
+  "execution": {
+    "solver": {
+      "name": "cavi",
+      "max_iterations": 10000,
+      "relative_tolerance": 1e-06,
+      "absolute_tolerance": 0.0,
+      "minimum_private_variance_fraction": 0.001,
+      "execution": "eager"
+    },
+    "dtype": "float64",
+    "device": "cpu",
+    "n_workers": 20,
+    "threads_per_worker": 1
+  },
+  "randomness": {
+    "base_seed": 42
+  },
+  "results": {
+    "files": [
+      "dimensionality.csv",
+      "dimensionality-summary.csv"
+    ]
+  }
+}

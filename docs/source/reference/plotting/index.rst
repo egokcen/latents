@@ -1,12 +1,34 @@
 .. _plotting:
 
-latents.plotting
-================
+Plotting
+========
 
-Visualization utilities for model components and analysis results.
+:mod:`latents.plotting`
 
-.. toctree::
-   :maxdepth: 1
+.. automodule:: latents.plotting
+   :no-members:
 
-   hinton
-   observation
+.. currentmodule:: latents.plotting
+
+.. rubric:: Loading structure
+
+.. autosummary::
+   :nosignatures:
+
+   plot_loading_matrix
+   plot_loading_mask
+
+.. rubric:: General matrices
+
+.. autosummary::
+   :nosignatures:
+
+   hinton_diagram
+
+----
+
+.. autofunction:: plot_loading_matrix
+
+.. autofunction:: plot_loading_mask
+
+.. autofunction:: hinton_diagram

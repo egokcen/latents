@@ -5,8 +5,16 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # Include PRs retargeted to this branch after a prerequisite merges.
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
   workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -27,13 +35,26 @@ jobs:
       - name: Run pre-commit
         uses: pre-commit/action@v3.0.1
 
+  dependency-review:
+    name: Dependency Review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Review dependency changes
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          fail-on-scopes: runtime
+
   test:
     name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
     steps:
       - uses: actions/checkout@v7
 
@@ -43,17 +64,22 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --group test
+        run: uv sync --locked --group test
 
       - name: Run tests
-        run: uv run pytest
+        run: uv run --no-sync pytest
 
-      - name: Upload coverage
+      - name: Report benchmark coverage
+        if: matrix.python-version == '3.12'
+        run: uv run --no-sync coverage report --include="benchmarks/*" -m
+
+      - name: Upload package coverage
         if: matrix.python-version == '3.12'
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
+          disable_search: true
           fail_ci_if_error: false
 
   docs:
@@ -71,7 +97,7 @@ jobs:
         run: uv sync --locked --group doc
 
       - name: Build docs
-        run: uv run sphinx-build -W -b html docs/source docs/_build/html
+        run: uv run --no-sync sphinx-build -W -b html docs/source docs/_build/html
 
       - name: Upload docs artifact
         uses: actions/upload-artifact@v7

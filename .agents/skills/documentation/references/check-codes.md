@@ -11,11 +11,11 @@ change, and explain the adjustment.
 | Rule | Severity | Report when |
 |---|---|---|
 | `DOC-CONT-001` | High | An exported public object lacks documentation needed to use it safely |
-| `DOC-CONT-002` | Medium | A public contract omits a material parameter, return value, attribute, exception, or example |
+| `DOC-CONT-002` | Medium | A public docstring omits a parameter, return value, attribute, exception, or other information needed to use the object correctly |
 | `DOC-SIG-001` | High | A documented parameter or return value contradicts the callable signature or behavior |
 | `DOC-SIG-002` | Medium | Parameter order, type, or default is materially inconsistent with the signature |
 | `DOC-XREF-001` | Medium | A code-object reference is broken, ambiguous, or resolves to the wrong object |
-| `DOC-TERM-001` | Low | Terminology is materially inconsistent with the project glossary |
+| `DOC-TERM-001` | Low | Inconsistent terminology obscures the meaning of a documented concept |
 
 ## Sphinx source documentation
 
@@ -23,11 +23,11 @@ change, and explain the adjustment.
 |---|---|---|
 | `SRC-BUILD-001` | High | The warning-as-error Sphinx build fails because of project documentation |
 | `SRC-TREE-001` | High | A page is unintentionally orphaned or a toctree target does not exist |
-| `SRC-TREE-002` | Medium | A page appears more than once or in a misleading navigation location |
+| `SRC-TREE-002` | Medium | Duplicate or misplaced navigation entries make the page hierarchy misleading |
 | `SRC-LINK-001` | High | An internal cross-reference is broken or resolves incorrectly |
 | `SRC-LINK-002` | Medium | An external link is confirmed broken rather than transiently unavailable |
 | `SRC-RST-001` | Medium | A reStructuredText directive causes missing, duplicate, or misleading rendered content |
-| `SRC-CONT-001` | Medium | A page conflicts with the public interface or another canonical project document |
+| `SRC-CONT-001` | Medium | A page conflicts with the implementation, reported evidence, or another authoritative project document |
 | `SRC-TITLE-001` | Low | A title materially violates the sentence-case or module-name convention |
 
 ## Root documentation
@@ -45,7 +45,7 @@ change, and explain the adjustment.
 | Rule | Severity | Report when |
 |---|---|---|
 | `CMT-SHAPE-001` | Medium | A non-obvious array transformation lacks the shape or semantic context needed to review it |
-| `CMT-TASK-001` | Low | A TODO or FIXME is vague, stale, or references a confirmed closed issue |
+| `CMT-TASK-001` | Low | A TODO or FIXME misstates remaining work or is too vague to act on |
 | `CMT-NUM-001` | Low | A scientifically meaningful threshold or numerical constant lacks rationale |
 | `CMT-STALE-001` | Medium | A comment contradicts the code and could mislead maintenance |
 

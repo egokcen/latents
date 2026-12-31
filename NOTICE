@@ -1,0 +1,10 @@
+Latents
+Copyright 2024-2027 Evren Gokcen
+
+The Hinton diagram in src/latents/plotting/hinton.py is adapted from
+https://matplotlib.org/stable/gallery/specialty_plots/hinton_demo.html
+Copyright (c) 2012- Matplotlib Development Team; All Rights Reserved
+
+Latents adds support for vectors, PyTorch tensors, and all-zero matrices,
+changes the colors, spacing, and matrix orientation, and returns the axes.
+See LICENSES/Matplotlib.txt for the Matplotlib license.

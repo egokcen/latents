@@ -1,23 +1,22 @@
-name: Installation Issue
-description: Report issues installing the latents package on your system
-title: "[BUILD] "
+name: Installation issue
+description: Report a problem installing Latents
 labels: [build, needs-triage]
 
 body:
   - type: checkboxes
     id: prerequisites
     attributes:
-      label: Prerequisites
+      label: Before submitting
       options:
         - label: >
             I have read the
-            [installation guide](https://latents.readthedocs.io/stable/getting_started/).
+            [installation guide](https://latents.readthedocs.io/stable/user_guide/getting_started.html).
           required: true
 
   - type: input
     id: platform
     attributes:
-      label: Platform
+      label: Operating system
       description: >
         Provide the output of `python -c "import platform; print(platform.platform())"`.
     validations:
@@ -26,7 +25,7 @@ body:
   - type: dropdown
     id: installation-method
     attributes:
-      label: Installation Method
+      label: Installation method
       description: >
         Indicate how you tried to install latents from a clean environment.
       options:
@@ -40,7 +39,7 @@ body:
   - type: input
     id: latents-version
     attributes:
-      label: Latents Version
+      label: Latents version
       description: >
         Provide the version of latents that you are trying to install.
     validations:
@@ -49,13 +48,14 @@ body:
   - type: dropdown
     id: python-version
     attributes:
-      label: Python Version
+      label: Python version
       description: Python version you are using
       options:
         - "3.11"
         - "3.12"
         - "3.13"
         - "3.14"
+        - "3.15"
         - Other (specify in logs below)
     validations:
       required: true
@@ -63,7 +63,7 @@ body:
   - type: textarea
     id: installation-logs
     attributes:
-      label: Installation Logs
+      label: Installation logs
       description: >
         Copy and paste the installation logs when attempting to install latents.
       placeholder: |

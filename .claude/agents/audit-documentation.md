@@ -8,7 +8,6 @@ skills:
 ---
 
 Use the `documentation` skill for the requested scope. Cross-reference documentation
-against source code and project configuration as needed. Return concise findings to the
-parent conversation. Do not modify files or persist a report unless the user explicitly
-requests that additional work. If useful validation requires shell access or would write
-artifacts, ask the orchestrator to run it.
+against source code and project configuration as needed. Return concise, evidence-backed
+findings to the parent agent. Do not modify files or save a report. Ask the parent
+agent to run any checks that require shell access or write files.

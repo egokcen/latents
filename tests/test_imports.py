@@ -1,166 +1,101 @@
-"""Test imports and the overall structure of the latents package."""
+"""Test the root package and shared public import paths."""
 
 from importlib.metadata import version as get_version
 
 
-def test_latents_import():
-    """Test that the latents package can be imported."""
-    import latents
-
-    # Check that the package is in the current namespace
-    assert latents.__name__ in dir()
-
-
-def test_latents_version():
-    """Test that the version of the latents package can be retrieved."""
+def test_latents_import_and_version():
+    """The root package should expose its installed version."""
     import latents
 
     assert latents.__version__ == get_version("latents")
 
 
-def test_latents_namespace():
-    """Test that the latents package has the expected namespace."""
+def test_latents_namespace_exports_current_subpackages():
+    """The root namespace should expose supported package areas."""
     import latents
+    from latents import data, gfa, observation, plotting, state
 
-    # Check that subpackages/modules are in the namespace of latents
-    assert "base" in dir(latents)
-    assert "callbacks" in dir(latents)
-    assert "data" in dir(latents)
-    assert "gfa" in dir(latents)
-    assert "mdlag" in dir(latents)
-    assert "observation" in dir(latents)
-    assert "plotting" in dir(latents)
-    assert "state" in dir(latents)
-    assert "tracking" in dir(latents)
+    expected_exports = {
+        "data": data,
+        "gfa": gfa,
+        "observation": observation,
+        "plotting": plotting,
+        "state": state,
+    }
+    assert latents.__all__ == list(expected_exports)
+    for name, public_object in expected_exports.items():
+        assert getattr(latents, name) is public_object
 
 
-def test_latents_import_subpackages():
-    """Test the 'from latents import' mechanism."""
-    from latents import (
-        base,  # noqa: F401
-        callbacks,  # noqa: F401
-        data,  # noqa: F401
-        gfa,  # noqa: F401
-        mdlag,  # noqa: F401
-        observation,  # noqa: F401
-        plotting,  # noqa: F401
-        state,  # noqa: F401
-        tracking,  # noqa: F401
+def test_data_namespace_exports_group_layout():
+    """The data module should expose contiguous group metadata."""
+    from latents import data
+    from latents.data import GroupLayout
+
+    assert data.GroupLayout is GroupLayout
+
+
+def test_observation_namespace_exports_probability_families():
+    """The observation package should expose implemented model families."""
+    from latents import observation
+    from latents.observation import gaussian
+
+    assert observation.__all__ == ["gaussian"]
+    assert observation.gaussian is gaussian
+
+
+def test_state_namespace_exports_static_state_types():
+    """The state package should expose implemented static-state types."""
+    from latents import state
+    from latents.state import StaticLatentPosterior, StaticLatentPrior
+
+    assert state.StaticLatentPosterior is StaticLatentPosterior
+    assert state.StaticLatentPrior is StaticLatentPrior
+
+
+def test_plotting_namespace_exports_current_functions():
+    """The plotting package should expose its current plotting functions."""
+    from latents import plotting
+    from latents.plotting import (
+        hinton_diagram,
+        plot_loading_mask,
+        plot_loading_matrix,
     )
 
-    # Check that subpackages/modules are in the current namespace
-    assert "base" in dir()
-    assert "callbacks" in dir()
-    assert "data" in dir()
-    assert "gfa" in dir()
-    assert "mdlag" in dir()
-    assert "observation" in dir()
-    assert "plotting" in dir()
-    assert "state" in dir()
-    assert "tracking" in dir()
+    expected_exports = {
+        "hinton_diagram": hinton_diagram,
+        "plot_loading_mask": plot_loading_mask,
+        "plot_loading_matrix": plot_loading_matrix,
+    }
+    assert plotting.__all__ == list(expected_exports)
+    for name, public_object in expected_exports.items():
+        assert getattr(plotting, name) is public_object
 
 
-def test_gfa_namespace():
-    """Test that the gfa subpackage has the expected namespace."""
-    from latents import gfa
+def test_gfa_plotting_namespace_exports_analysis_plots():
+    """The GFA plotting package should expose its public analysis plots."""
+    from latents.gfa import plotting
+    from latents.gfa.plotting import (
+        plot_dimensionality_by_type,
+        plot_pair_dimensionality,
+        plot_pair_shared_variance_fraction,
+        plot_pairwise_dimensionality,
+        plot_pairwise_shared_variance_fraction,
+        plot_shared_variance_fraction_by_type,
+    )
 
-    # Check primary exports
-    assert "GFAModel" in dir(gfa)
-    assert "GFAFitConfig" in dir(gfa)
-
-
-def test_mdlag_namespace():
-    """Test that the mdlag subpackage has the expected namespace."""
-    from latents import mdlag
-
-    # Check primary exports
-    assert "mDLAGModel" in dir(mdlag)
-    assert "mDLAGFitConfig" in dir(mdlag)
-
-
-def test_data_namespace():
-    """Test that the data module has the expected namespace."""
-    from latents import data
-
-    # Check that data classes are in the namespace of data
-    assert "ObsStatic" in dir(data)
-    assert "ObsTimeSeries" in dir(data)
-
-
-def test_observation_namespace():
-    """Test that the observation subpackage has the expected namespace."""
-    from latents import observation
-
-    # Check posterior classes
-    assert "LoadingPosterior" in dir(observation)
-    assert "ARDPosterior" in dir(observation)
-    assert "ObsMeanPosterior" in dir(observation)
-    assert "ObsPrecPosterior" in dir(observation)
-    assert "ObsParamsPosterior" in dir(observation)
-
-    # Check hyperprior classes
-    assert "ObsParamsHyperPrior" in dir(observation)
-    assert "ObsParamsHyperPriorStructured" in dir(observation)
-    assert "ObsParamsPrior" in dir(observation)
-
-    # Check realization classes and utilities
-    assert "ObsParamsRealization" in dir(observation)
-    assert "ObsParamsPoint" in dir(observation)
-    assert "adjust_snr" in dir(observation)
-
-
-def test_state_namespace():
-    """Test that the state subpackage has the expected namespace."""
-    from latents import state
-
-    # Check posterior classes
-    assert "LatentsPosteriorStatic" in dir(state)
-    assert "LatentsPosteriorTimeSeries" in dir(state)
-    assert "LatentsPosteriorDelayed" in dir(state)
-
-    # Check prior classes
-    assert "LatentsPriorStatic" in dir(state)
-    assert "LatentsPriorGP" in dir(state)
-    assert "LatentsHyperPriorGP" in dir(state)
-
-    # Check realization classes
-    assert "LatentsRealization" in dir(state)
-
-
-def test_plotting_namespace():
-    """Test that the plotting subpackage has the expected namespace."""
-    from latents import plotting
-
-    # Check visualization functions
-    assert "hinton_diagram" in dir(plotting)
-    assert "plot_dimensionalities" in dir(plotting)
-    assert "plot_var_exp" in dir(plotting)
-    assert "plot_dims_pairs" in dir(plotting)
-    assert "plot_var_exp_pairs" in dir(plotting)
-
-
-def test_base_namespace():
-    """Test that the base module has the expected namespace."""
-    from latents import base
-
-    # Check base class
-    assert "ArrayContainer" in dir(base)
-
-
-def test_callbacks_namespace():
-    """Test that the callbacks module has the expected namespace."""
-    from latents import callbacks
-
-    # Check callback classes
-    assert "LoggingCallback" in dir(callbacks)
-    assert "ProgressCallback" in dir(callbacks)
-    assert "CheckpointCallback" in dir(callbacks)
-
-
-def test_tracking_namespace():
-    """Test that the tracking module has the expected namespace."""
-    from latents import tracking
-
-    # Check base tracker classes
-    assert "FitTracker" in dir(tracking)
-    assert "FitFlags" in dir(tracking)
+    expected_exports = {
+        "plot_dimensionality_by_type": plot_dimensionality_by_type,
+        "plot_pair_dimensionality": plot_pair_dimensionality,
+        "plot_pair_shared_variance_fraction": plot_pair_shared_variance_fraction,
+        "plot_pairwise_dimensionality": plot_pairwise_dimensionality,
+        "plot_pairwise_shared_variance_fraction": (
+            plot_pairwise_shared_variance_fraction
+        ),
+        "plot_shared_variance_fraction_by_type": (
+            plot_shared_variance_fraction_by_type
+        ),
+    }
+    assert plotting.__all__ == list(expected_exports)
+    for name, public_object in expected_exports.items():
+        assert getattr(plotting, name) is public_object

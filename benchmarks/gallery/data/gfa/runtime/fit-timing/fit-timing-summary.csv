@@ -1,0 +1,4 @@
+benchmark_run_id,workload,n_samples,observation_dim,n_groups,fitted_latent_dim,n_repetitions,completed_iterations,stop_reason,median_elapsed_seconds,min_elapsed_seconds,max_elapsed_seconds
+gfa-fit-timing-cda9f71,gallery_sized,100,30,3,10,3,673,converged,0.8433874599999172,0.8427517029999763,0.844756306000022
+gfa-fit-timing-cda9f71,scaling_baseline,1000,200,4,20,3,1188,converged,8.764108443000055,8.760706894000009,8.81705755400003
+gfa-fit-timing-cda9f71,more_samples,4000,200,4,20,3,1555,converged,52.48482749599998,52.36094379999997,52.53711113199995

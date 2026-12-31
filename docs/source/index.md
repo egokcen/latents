@@ -9,14 +9,15 @@
    :gutter: 3
 
    .. grid-item::
-      :columns: 12 12 7 7
+      :columns: 12 12 6 6
 
-      .. rubric:: A Python library for latent variable modeling and dimensionality reduction
+      .. rubric:: Latent variable modeling and dimensionality reduction
 
-      with an emphasis on linear, probabilistic methods.
+      PyTorch tools to discover, interpret, and simulate low-dimensional structure in
+      data with linear probabilistic models.
 
    .. grid-item::
-      :columns: 12 12 5 5
+      :columns: 12 12 6 6
       :class: hero-artwork
 
       .. image:: _static/latents-hero.webp
@@ -35,23 +36,24 @@
 
    .. grid-item::
 
-      **Sample & fit**
+      **From data to structure**
 
-      Generative models with explicit distributions support both simulation and
-      inference.
-
-   .. grid-item::
-
-      **Structure follows theory**
-
-      Methods compose from core mathematical building blocks: state models, observation
-      models, and priors.
+      Fit probabilistic models to identify low-dimensional patterns in data, quantify
+      uncertainty, and support interpretation and prediction.
 
    .. grid-item::
 
-      **Canonical**
+      **From models to data**
 
-      Authoritative implementations — no more cobbling together research code.
+      Simulate data with known underlying structure to test assumptions and validate
+      analyses.
+
+   .. grid-item::
+
+      **Built to compose**
+
+      Analyze data with ready-to-use models, or build custom PyTorch workflows from
+      modular probabilistic components.
 ```
 
 ```{eval-rst}
@@ -59,19 +61,13 @@
 
    <div class="nav-section">
 
+.. container:: getting-started-link
+
+   :octicon:`rocket;1em` **New to Latents?** :doc:`Get started with installation and a first model. <user_guide/getting_started>`
+
 .. grid:: 2 2 4 4
    :gutter: 3
    :class-container: nav-cards
-
-   .. grid-item-card::
-      :link: getting_started/index
-      :link-type: doc
-      :class-card: nav-card
-      :text-align: center
-
-      :octicon:`rocket;2.5em`
-
-      Getting started
 
    .. grid-item-card::
       :link: user_guide/index
@@ -82,6 +78,16 @@
       :octicon:`book;2.5em`
 
       User guide
+
+   .. grid-item-card::
+      :link: auto_examples/index
+      :link-type: doc
+      :class-card: nav-card
+      :text-align: center
+
+      :octicon:`workflow;2.5em`
+
+      Examples
 
    .. grid-item-card::
       :link: reference/index
@@ -113,10 +119,10 @@
 :hidden:
 :titlesonly:
 
-getting_started/index
-user_guide/index
-reference/index
-development/index
-auto_examples/index
-auto_benchmarks/index
+User guide <user_guide/index>
+Examples <auto_examples/index>
+API reference <reference/index>
+Benchmarks <auto_benchmarks/index>
+Development <development/index>
+Release notes <release_notes>
 ```

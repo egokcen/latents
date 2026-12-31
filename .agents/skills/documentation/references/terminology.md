@@ -1,76 +1,43 @@
-# Documentation Terminology
+# Documentation terminology
 
-Canonical terms and their usage across the Latents documentation.
+Use these terms to keep scientific distinctions clear. Prefer the wording of
+the relevant public interface in code examples. In an audit, check whether a
+change of wording would affect the reader's interpretation.
 
-## Project Terms
+## Project and method names
 
-| Canonical Term | Avoid | Notes |
-|----------------|-------|-------|
-| Latents | latents, LATENTS | The project's name is capitalized; the technical term can be lowercase in prose |
-| GFA | gfa, Gfa | Uppercase acronym |
-| mDLAG | MDLAG, mdlag | Mixed case as shown |
-| Group Factor Analysis | group factor analysis | Title case for full name |
+Use **Latents** for the project and `latents` for the Python package. Use
+sentence case for method names, including **group factor analysis (GFA)**.
 
-## Technical Terms
+Expand abbreviations on first use in explanatory prose, including **evidence
+lower bound (ELBO)** and **automatic relevance determination (ARD)**. Established
+navigation labels such as **API reference** can stand alone.
 
-| Canonical Term | Avoid | Definition |
-|----------------|-------|------------|
-| posterior | posterior distribution | Shorthand acceptable in context |
-| prior | prior distribution | Shorthand acceptable in context |
-| latent variable | latent, hidden variable | Full term preferred on first use |
-| observation model | emission model | Consistent with codebase |
-| state model | latent model | Consistent with codebase |
-| loading matrix | factor loadings, weight matrix | Consistent with codebase |
-| ELBO | evidence lower bound | Acronym preferred after first use |
-| ARD | automatic relevance determination | Acronym preferred after first use |
+## Scientific distinctions
 
-## Variable Names in Docs
+- Distinguish the **latent state model** from a particular **latent variable**
+  and from a solver's **variational state**. Specify which kind of state is
+  meant when several are in scope.
+- Use **observation model** for the conditional distribution of observations
+  given the latent variables and parameters. A column of the **loading matrix**
+  describes how one latent variable contributes to the observed features.
+- Use **prior** and **posterior** once their meaning is clear. Distinguish a
+  distribution from its mean and from a sample drawn from it.
+- A **structural group** belongs to the model's observation layout. An
+  **analytical group** is defined for a particular analysis and can cross
+  structural group boundaries. See [grouped observations](../../../../docs/source/user_guide/concepts/grouped_observations.md).
 
-These appear frequently in docstrings and examples:
+## Dimensions in examples
 
-| Variable | Meaning | Type/Shape |
-|----------|---------|------------|
-| `x_dim` | Latent dimensionality | int |
-| `y_dim` | Observed dimensionality summed across groups | int |
-| `y_dims` | Observed dimensionalities per group | list of int |
-| `n_groups` | Number of observation groups | int |
-| `n_samples` | Number of samples | int |
-| `Y` | Observation data | ObsStatic or ndarray |
-| `X` | Latent variables | ndarray of shape (x_dim, n_samples) |
-| `C` | Loading matrix | ndarray of shape (y_dim, x_dim) |
+Use `n_samples` for the number of data samples, `n_groups` for the number of
+groups, `observation_dim` for the total number of observed features, and
+`latent_dim` for the number of latent variables in the model. Distinguish the
+fitted dimension from the number selected by a dimensionality analysis.
 
-## Code Object References
+Check shapes against the specific function. For example, `GFAModel.fit` takes
+one dataset of shape `(n_samples, observation_dim)`. A batch of simulated
+datasets can have shape `(*sample_shape, n_samples, observation_dim)`.
+Explain what the leading dimensions count when both kinds of samples appear.
 
-When referencing code objects in documentation:
-
-| Object Type | How to Reference | Example |
-|-------------|------------------|---------|
-| Class | `:class:` role | `:class:`GFAModel`` |
-| Method | `:meth:` role | `:meth:`GFAModel.fit`` |
-| Function | `:func:` with full path | `:func:`~latents.gfa.inference.fit`` |
-| Module | `:mod:` with full path | `:mod:`~latents.callbacks`` |
-| Parameter | backticks | `` `x_dim` `` |
-| Attribute | backticks | `` `model.obs_posterior` `` |
-
-## Abbreviations
-
-Define on first use, then use abbreviation:
-
-| Abbreviation | Full Form | First Use Example |
-|--------------|-----------|-------------------|
-| GFA | Group Factor Analysis | "Group Factor Analysis (GFA) is..." |
-| mDLAG | Delayed Latents Across Multiple Groups | "Delayed Latents Across Multiple Groups (mDLAG)..." |
-| ELBO | Evidence Lower Bound | "...maximizes the Evidence Lower Bound (ELBO)..." |
-| ARD | Automatic Relevance Determination | "...uses Automatic Relevance Determination (ARD)..." |
-| API | Application programming interface | "application programming interface (API)" |
-| CI/CD | Continuous integration and continuous delivery | "continuous integration and continuous delivery (CI/CD)" |
-
-## Units and Formatting
-
-| Item | Format | Example |
-|------|--------|---------|
-| Dimensions | lowercase with underscore | `x_dim`, `y_dim` |
-| Counts | `n_` prefix | `n_groups`, `n_samples` |
-| Shapes | parentheses | `(x_dim, n_samples)` |
-| Ranges | en-dash | "iterations 1–100" |
-| Code literals | backticks | `` `None` ``, `` `True` `` |
+Use conventional symbols such as $\mathbf{x}$, $\mathbf{y}$, and $\mathbf{C}$
+in equations. Connect them to the descriptive names used in nearby Python code.

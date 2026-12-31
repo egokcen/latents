@@ -8,6 +8,6 @@ skills:
 ---
 
 Use the `audit-tests` skill. Read both tests and the production paths they exercise.
-Return concise findings to the parent conversation. Do not modify files or persist a
-report unless the user explicitly requests that additional work. If useful validation
-requires shell access or would write artifacts, ask the orchestrator to run it.
+Return concise, evidence-backed findings to the parent agent. Do not modify files or
+save a report. Ask the parent agent to run any checks that require shell access or
+write files.

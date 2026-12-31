@@ -1,0 +1,45 @@
+name: Testing improvement
+description: Propose stronger software or scientific validation for Latents
+labels: [test, needs-triage]
+
+body:
+  - type: textarea
+    id: testing-need
+    attributes:
+      label: Testing need
+      description: >
+        Describe the software behavior or scientific property that needs stronger
+        validation, including what the current test suite may not establish or detect.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: validation-type
+    attributes:
+      label: Type of validation
+      description: Select each category that applies.
+      options:
+        - label: Unit behavior
+        - label: Integration or end-to-end workflow
+        - label: Numerical behavior
+        - label: Automatic differentiation
+        - label: Persistence or serialization
+        - label: Scientific recovery or reproducibility
+        - label: Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggested-validation
+    attributes:
+      label: Suggested validation
+      description: >
+        If you have a test case, dataset, expected result, or acceptance criterion in
+        mind, describe it here.
+
+  - type: textarea
+    id: relevant-code
+    attributes:
+      label: Relevant code
+      description: >
+        List any related packages, modules, classes, or functions.

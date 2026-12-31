@@ -1,134 +1,39 @@
-# Inline Comment Conventions
+# Inline comments
 
-Conventions for inline comments in source code (`src/**/*.py`).
+Use the [inline comment guidance](../../../../docs/source/development/documentation.md#inline-comments)
+for source code, tests, and benchmarks. Read the surrounding calculation before
+judging whether a comment would help.
 
-See the [contributing guide](../../../../docs/source/development/contributing.md#style-guides) for general code style.
+## Tensor shapes
 
-## Shape Comments
+Trace the input and output shapes through a non-obvious broadcast, reshape, or
+matrix product. Check which axes represent observations, latent variables,
+groups, or independent draws. Two axes of the same length can still play
+different roles.
 
-For complex array operations involving broadcasting or reshaping, add shape comments
-showing the transformation:
-
-```python
-# Broadcast precision across groups
-# psi: (n_groups,) -> (n_groups, 1, 1)
-psi_expanded = psi[:, None, None]
-```
-
-### When to Add Shape Comments
-
-- Broadcasting operations that change rank
-- Reshaping operations
-- Einsum or tensordot operations
-- Any array manipulation where the resulting shape isn't obvious
-
-### Format
+For example, a comment can explain why the offset needs a singleton axis when
+each simulated dataset contains many samples.
 
 ```python
-# variable: (input_shape) -> (output_shape)
+# Share each dataset's offset across its samples.
+# offset: (n_datasets, observation_dim) -> (n_datasets, 1, observation_dim)
+# mean: (n_datasets, n_samples, observation_dim)
+mean = signal + offset[:, None, :]
 ```
 
-Or for operations on multiple arrays:
+Use the names and shape convention of the surrounding code. An existing
+docstring or a nearby comment may already explain the transformation.
 
-```python
-# A: (m, k), B: (k, n) -> C: (m, n)
-```
+## Numerical choices
 
-## Section Comments
+Look for thresholds, tolerances, and constants whose purpose a reader would
+have to infer. A helpful explanation might connect a statistical tolerance to
+the sampling variability expected for the number of draws, or explain which
+numerical failure a variance floor prevents. Check the rationale against the
+calculation before suggesting a comment.
 
-For long modules, section headers can organize code when semantic groups are not already
-clear from classes and functions:
+## Maintenance notes
 
-```python
-# =============================================================================
-# Public API
-# =============================================================================
-
-def fit(...):
-    ...
-
-# =============================================================================
-# Internal helpers
-# =============================================================================
-
-def _validate_inputs(...):
-    ...
-```
-
-### Standard Section Names
-
-| Section | Contents |
-|---------|----------|
-| Public API | User-facing functions and classes |
-| Internal helpers | Private functions (prefixed with `_`) |
-| Constants | Module-level constants |
-| Type definitions | TypeVar, Protocol, type aliases |
-
-Section names can also semantically reflect the section's purpose.
-For example: "Inference functions for individual parameters" or
-"Lower bound computation".
-
-## TODO/FIXME/NOTE Comments
-
-Use these markers consistently:
-
-| Marker | Purpose | Example |
-|--------|---------|---------|
-| `TODO` | Planned improvements, not blocking | `# TODO: Add support for missing data` |
-| `FIXME` | Known issues that should be addressed | `# FIXME: Assumes positive-definite input` |
-| `NOTE` | Important context for understanding | `# NOTE: Order matters for numerical stability` |
-
-### Format
-
-Always include a brief description:
-
-```python
-# TODO: Add support for missing data (issue #42)
-# FIXME: This assumes positive-definite input; add validation
-# NOTE: Order matters here due to numerical stability
-```
-
-### Linking to Issues
-
-When a TODO or FIXME relates to a GitHub issue, include the issue number:
-
-```python
-# TODO: Implement batch processing (issue #123)
-```
-
-## Magic Numbers
-
-Explain numerical literals when their value encodes a scientific assumption, stability
-threshold, convergence rule, or other non-obvious policy. Either:
-
-1. Define as a named constant with a docstring
-2. Add an inline comment explaining the value
-
-**Bad**:
-```python
-if iterations > 1000:
-    ...
-```
-
-**Good**:
-```python
-MAX_ITERATIONS = 1000  # Default convergence limit
-if iterations > MAX_ITERATIONS:
-    ...
-```
-
-Or:
-
-```python
-if iterations > 1000:  # Default convergence limit
-    ...
-```
-
-## What NOT to Comment
-
-- **What the code does** (if the code is clear)
-- **Obvious operations** (`i += 1  # increment i`)
-- **Repeated information** from docstrings
-
-Comments should explain **why**, not **what**, unless the solution is convoluted or
-subtle.
+Check whether a comment still describes the current algorithm and assumptions.
+For a `TODO` or `FIXME`, identify the outstanding work. If it references an
+issue, verify the resolution before concluding that the note is stale.

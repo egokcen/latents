@@ -1,68 +1,83 @@
-name: Bug Report
-description: Report incorrect behavior in the latents package
-title: "[BUG] "
+name: Bug report
+description: Report incorrect behavior in Latents
 labels: [bug, needs-triage]
 
 body:
   - type: checkboxes
     id: prerequisites
     attributes:
-      label: Prerequisites
+      label: Before submitting
       options:
-        - label: I have searched the existing issues to ensure this bug has not already been reported.
+        - label: I have searched the existing issues for the same problem.
           required: true
 
   - type: input
     id: latents-version
     attributes:
-      label: Latents Version
-      description: Installed version of latents
-      placeholder: "0.1.0"
+      label: Latents version
+      description: Installed version of Latents
+      placeholder: "0.0.5"
     validations:
       required: true
 
   - type: dropdown
     id: python-version
     attributes:
-      label: Python Version
+      label: Python version
       description: Python version you are using
       options:
         - "3.11"
         - "3.12"
         - "3.13"
         - "3.14"
-        - Other (specify in description)
+        - "3.15"
+        - Other (specify below)
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: >
+        Provide your operating system, PyTorch version, and device type, such as a
+        central processing unit (CPU), CUDA-enabled graphics processing unit (GPU), or
+        Apple Metal Performance Shaders (MPS).
+      placeholder: |
+        Operating system:
+        PyTorch version:
+        Device type:
     validations:
       required: true
 
   - type: textarea
     id: reproducible-example
     attributes:
-      label: Reproducible Example
+      label: Reproducible example
       description: >
         Please provide a minimal, copy-pastable code example that reproduces the issue.
       placeholder: |
         from latents.gfa import GFAModel
 
-        model = GFAModel()
+        model = GFAModel(group_layout=(4, 6), latent_dim=3)
         # ...
       render: python
     validations:
       required: true
 
   - type: textarea
-    id: issue-description
+    id: observed-behavior
     attributes:
-      label: Issue Description
+      label: Observed behavior
       description: >
-        Describe the issue. If an exception is raised, include the full traceback.
+        Describe what happened. Include the full traceback if an exception was raised.
     validations:
       required: true
 
   - type: textarea
     id: expected-behavior
     attributes:
-      label: Expected Behavior
+      label: Expected behavior
       description: >
         What did you expect to happen?
     validations:
