@@ -3,7 +3,9 @@ message: "If you use this software, please cite it as below."
 type: software
 license: Apache-2.0
 title: "latents"
-abstract: "Python library for latent variable modeling and dimensionality reduction."
+abstract: >-
+  Latents provides PyTorch tools to discover, interpret, and simulate low-dimensional
+  structure in data with linear probabilistic models.
 authors:
   - family-names: "Gokcen"
     given-names: "Evren"
