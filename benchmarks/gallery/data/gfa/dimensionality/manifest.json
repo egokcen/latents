@@ -1,7 +1,7 @@
 {
   "benchmark_format_version": 1,
-  "benchmark_run_id": "gfa-dimensionality-20-403987f",
-  "created_at": "2026-12-14T04:16:04.620422+00:00",
+  "benchmark_run_id": "gfa-dimensionality-ad54f7e",
+  "created_at": "2026-12-31T19:31:35.403326+00:00",
   "study": {
     "name": "gfa_dimensionality",
     "configuration": {
@@ -31,16 +31,16 @@
     }
   },
   "source": {
-    "git_commit": "403987fd225fe6ff8ef1018eada5d8b02514e695",
+    "git_commit": "ad54f7e36cf3952407bab9b1cd1aa3267aba0b00",
     "git_dirty": false,
-    "latents_version": "0.1.dev224+g403987fd2"
+    "latents_version": "0.0.6"
   },
   "environment": {
     "software": {
       "python": "3.11.14",
-      "torch": "2.14.1+cu130",
-      "numpy": "2.3.5",
-      "scipy": "1.16.3",
+      "torch": "2.16.0+cu132",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
       "joblib": "1.6.0"
     },
     "operating_system": {
@@ -50,10 +50,10 @@
     },
     "hardware": {
       "machine": "x86_64",
-      "cpu_model": "AMD EPYC 7H12 64-Core Processor",
+      "cpu_model": "AMD EPYC 7J13 64-Core Processor",
       "cpu_count_physical": 30,
       "cpu_count_logical": 30,
-      "memory_bytes": 237485924352
+      "memory_bytes": 232205574144
     },
     "device": {
       "name": "cpu",

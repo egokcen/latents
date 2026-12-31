@@ -1,7 +1,7 @@
 {
   "benchmark_format_version": 1,
-  "benchmark_run_id": "gfa-execution-comparison-215d553",
-  "created_at": "2026-12-18T12:37:10.224944+00:00",
+  "benchmark_run_id": "gfa-execution-comparison-ad54f7e",
+  "created_at": "2026-12-31T19:42:16.556684+00:00",
   "study": {
     "name": "gfa_execution_comparison",
     "configuration": {
@@ -70,16 +70,16 @@
     }
   },
   "source": {
-    "git_commit": "215d553e85e7844d6d5f5da99de0f4f79ae9c787",
+    "git_commit": "ad54f7e36cf3952407bab9b1cd1aa3267aba0b00",
     "git_dirty": false,
-    "latents_version": "0.1.dev229+g215d553e8"
+    "latents_version": "0.0.6"
   },
   "environment": {
     "software": {
       "python": "3.11.14",
-      "torch": "2.14.1+cu130",
-      "numpy": "2.3.5",
-      "scipy": "1.16.3",
+      "torch": "2.16.0+cu132",
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
       "joblib": "1.6.0"
     },
     "operating_system": {
@@ -92,21 +92,21 @@
       "cpu_model": "AMD EPYC 7J13 64-Core Processor",
       "cpu_count_physical": 30,
       "cpu_count_logical": 30,
-      "memory_bytes": 232205578240
+      "memory_bytes": 232205574144
     },
     "device": {
       "name": "cuda",
       "type": "cuda",
       "index": 0,
       "model": "NVIDIA A100-SXM4-40GB",
-      "cuda_version": "13.0"
+      "cuda_version": "13.2"
     }
   },
   "execution": {
     "preparation_threads": 1,
     "torch_parallel_info_by_threads": {
-      "8": "ATen/Parallel:\n\tat::get_num_threads() : 8\n\tat::get_num_interop_threads() : 30\nOpenMP 201511 (a.k.a. OpenMP 4.5)\n\tomp_get_max_threads() : 8\nIntel(R) oneAPI Math Kernel Library Version 2024.2-Product Build 20240605 for Intel(R) 64 architecture applications\n\tmkl_get_max_threads() : 8\nIntel(R) MKL-DNN v3.12.0 (Git Hash 80afa71049cd69a3df32adcccb623b12cd7baa22)\nstd::thread::hardware_concurrency() : 30\nEnvironment variables:\n\tOMP_NUM_THREADS : [not set]\n\tMKL_NUM_THREADS : [not set]\nATen parallel backend: OpenMP\n",
-      "1": "ATen/Parallel:\n\tat::get_num_threads() : 1\n\tat::get_num_interop_threads() : 30\nOpenMP 201511 (a.k.a. OpenMP 4.5)\n\tomp_get_max_threads() : 1\nIntel(R) oneAPI Math Kernel Library Version 2024.2-Product Build 20240605 for Intel(R) 64 architecture applications\n\tmkl_get_max_threads() : 1\nIntel(R) MKL-DNN v3.12.0 (Git Hash 80afa71049cd69a3df32adcccb623b12cd7baa22)\nstd::thread::hardware_concurrency() : 30\nEnvironment variables:\n\tOMP_NUM_THREADS : [not set]\n\tMKL_NUM_THREADS : [not set]\nATen parallel backend: OpenMP\n"
+      "8": "ATen/Parallel:\n\tat::get_num_threads() : 8\n\tat::get_num_interop_threads() : 30\nOpenMP 201511 (a.k.a. OpenMP 4.5)\n\tomp_get_max_threads() : 8\nIntel(R) oneAPI Math Kernel Library Version 2026.2-Product Build 20260915 for Intel(R) 64 architecture applications\n\tmkl_get_max_threads() : 8\nIntel(R) MKL-DNN v3.14.1 (Git Hash a190d4ab9b001e930d91a9c323089602b6c3d730)\nstd::thread::hardware_concurrency() : 30\nEnvironment variables:\n\tOMP_NUM_THREADS : [not set]\n\tMKL_NUM_THREADS : [not set]\nATen parallel backend: OpenMP\n",
+      "1": "ATen/Parallel:\n\tat::get_num_threads() : 1\n\tat::get_num_interop_threads() : 30\nOpenMP 201511 (a.k.a. OpenMP 4.5)\n\tomp_get_max_threads() : 1\nIntel(R) oneAPI Math Kernel Library Version 2026.2-Product Build 20260915 for Intel(R) 64 architecture applications\n\tmkl_get_max_threads() : 1\nIntel(R) MKL-DNN v3.14.1 (Git Hash a190d4ab9b001e930d91a9c323089602b6c3d730)\nstd::thread::hardware_concurrency() : 30\nEnvironment variables:\n\tOMP_NUM_THREADS : [not set]\n\tMKL_NUM_THREADS : [not set]\nATen parallel backend: OpenMP\n"
     },
     "iterations_per_block": 100,
     "warmup_blocks": 1,

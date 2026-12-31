@@ -77,9 +77,11 @@ plt.show()
 # The curve steepens toward the upper end (bottom left), where those operations
 # are expected to account for more of each iteration's runtime.
 #
-# **Grouping has little effect at fixed observed dimensionality.** Iteration time
-# stays close to constant from one to 20 groups (bottom right) when the total number
-# of observed dimensions stays at 200.
+# **Iteration time varies little with group count.** Dividing 200 observed
+# dimensions among one to 20 groups gives iteration times of 5.8 to 6.9
+# milliseconds (bottom right). The four-group baseline is the slowest point.
+# We timed it first and the other group counts last, so measurement order
+# may also contribute to the peak.
 
 
 # %%

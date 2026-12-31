@@ -54,11 +54,12 @@ plt.show()
 
 # %%
 #
-# With only 32 observed features (left column), the GPU first overtakes the CPU
-# at 10,000 samples in eager mode and at 4,000 samples in compiled mode. At the
-# largest data size (top-right cell of each panel), the A100 is about 30 times faster
-# than the CPU in eager mode and 24 times faster in compiled mode. At that size,
-# GPU memory allocated to tensors peaked at about 408 MiB in eager mode.
+# With only 32 observed features (left column), the CPU is faster on small
+# datasets. The two devices are nearly tied at 10,000 samples in eager mode
+# and at 4,000 samples in compiled mode. At the largest data size (top-right
+# cell of each panel), the A100 is about 26 times faster than the CPU in eager
+# mode and 22 times faster in compiled mode. At that size, GPU memory allocated
+# to tensors peaked at about 403 MiB in eager mode.
 #
 # These speedups apply to individual iterations after warm-up. For a complete
 # analysis, the time saved also depends on data transfer, initialization,
@@ -69,7 +70,7 @@ plt.show()
 # :ref:`worked fitting example <sphx_glr_auto_examples_gfa_plot_2_fitting.py>`.
 # Eight threads are about 1.5 times faster on the 1,000-sample scaling baseline from
 # the :ref:`runtime benchmark <sphx_glr_auto_benchmarks_gfa_plot_3_runtime.py>`
-# and 2.5 times faster when fitting 100 latent dimensions.
+# and 2.7 times faster when fitting 100 latent dimensions.
 
 
 # %%
@@ -77,7 +78,7 @@ plt.show()
 # -------------------------------------------------
 #
 # Once compilation is complete, the median iteration time is lower in every setting
-# we tested. The first compiled call takes between 4.6 and 23.3 seconds. A fit can
+# we tested. The first compiled call takes between 4.7 and 22.0 seconds. A fit can
 # converge before the savings from faster iterations cover that initial cost.
 # We estimate the break-even point by counting the first call as one iteration,
 # then adding the cost of each remaining iteration at the warmed compiled rate.
@@ -97,15 +98,16 @@ format_compilation_table(EXECUTION_SUMMARY)
 # %%
 #
 # The break-even count depends on how much time each iteration saves. In double
-# precision, compilation speeds up the scaling baseline on the A100 by about
-# 1.8 times, saving 1.6 milliseconds per iteration. Breaking even takes about 8,900
-# iterations. With 100 fitted latent dimensions on the CPU, a 1.5-fold speedup saves
-# about 117 milliseconds per iteration and pays for compilation in about 50
-# iterations. For that workload, we measured iteration time only.
+# precision, compilation nearly halves the iteration time for the scaling
+# baseline on the A100. Yet each iteration saves only 1.8 milliseconds, so
+# breaking even takes about 7,850 iterations. With 100 fitted latent dimensions
+# on the CPU, a 1.6-fold speedup saves about 115 milliseconds per iteration
+# and pays for compilation in 45 iterations. For that workload, we measured
+# iteration time only.
 #
 # The three workloads timed through convergence in the eager, double-precision
 # runtime study took about 670 to 1,560 iterations. Across those workloads,
-# the lowest estimated break-even point in double precision was about 3,750
+# the lowest estimated break-even point in double precision was about 3,860
 # iterations. For a single fit at those sizes, eager execution is a good
 # starting point when compilation would occur at startup.
 # The :ref:`fitting guide <gfa-execution-mode>` shows how to enable compilation.
@@ -169,9 +171,8 @@ format_precision_table(pd.read_csv(PRECISION_DIRECTORY / "precision-summary.csv"
 # Benchmark environment
 # ---------------------
 #
-# The execution and precision studies ran on separate instances with the same
-# processor and GPU models and the same PyTorch build. Each study compared both
-# devices on one host. The main CPU comparisons used eight PyTorch threads, and
+# Both studies ran on the same machine, one workload at a time.
+# The main CPU comparisons used eight PyTorch threads, and
 # the GPU used full precision for ``float32`` matrix multiplication (the A100 can
 # also use `TensorFloat-32 <https://docs.pytorch.org/docs/stable/notes/cuda.html#tensorfloat-32-tf32-on-ampere-and-later-devices>`_
 # to accelerate matrix multiplication at reduced precision).
