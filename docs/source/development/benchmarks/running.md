@@ -133,12 +133,19 @@ uv run --group benchmark python -m benchmarks gfa scaling \
 The report already specifies the workload and devices. Leave out `--smoke` and
 `--device` when using `--from-report`.
 
+(refresh-benchmark-gallery)=
 ## Refreshing the Gallery
 
-**Before a full run.** Start from a clean checkout of the revision you want
-to measure. The manifest records the Git commit and whether you have local
-changes, but it cannot reconstruct those changes. Latents derives its version
-from Git, so check that the checkout includes the relevant tags.
+If you're preparing a release, follow the
+{ref}`release benchmark instructions <release-benchmarks>` to install the
+wheel and run the studies before tagging. Then return here to review the
+results and update the Gallery.
+
+**Measuring a development revision or an existing tag.** Start from a clean
+checkout of the revision you want to measure. The manifest records the Git
+commit and whether you have local changes, but it cannot reconstruct those
+changes. Latents derives its version from Git, so check that the checkout
+includes the relevant tags.
 
 uv normally rebuilds Latents when the commit or tags change. Local edits can
 also affect the version recorded at installation. To check exactly which

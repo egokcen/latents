@@ -36,6 +36,10 @@ capabilities, and maintainers responsible for the project as a whole.
 : Design and run benchmark studies, interpret recovery metrics, and refresh
   the Benchmark Gallery.
 
+{doc}`Releasing Latents <releasing>`
+: Prepare a release, decide which benchmarks to refresh, and verify publication
+  of the package and documentation.
+
 ```{toctree}
 :maxdepth: 1
 :hidden:
@@ -47,4 +51,5 @@ documentation
 architecture
 extending
 benchmarks/index
+releasing
 ```

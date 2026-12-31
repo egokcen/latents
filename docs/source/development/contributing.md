@@ -95,4 +95,5 @@ add an entry under the `[Unreleased]` section:
 - **Fixed** — bug fixes
 - **Security** — vulnerability fixes
 
-The release workflow uses this entry when preparing GitHub release notes.
+Maintainers review these entries when {doc}`preparing a release <releasing>`.
+The release workflow uses the versioned changelog section for GitHub release notes.
